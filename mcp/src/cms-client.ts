@@ -13,7 +13,8 @@ export interface ApiEnvelope<T = unknown> {
   code: number;
   data: T;
   message: string;
-  timestamp?: string;
+  /** 服务端 `Date.now()` 毫秒时间戳（**number**）——成功与失败分支都有，见 server/src/common/utils/envelope.ts */
+  timestamp?: number;
 }
 
 export class CmsApiError extends Error {

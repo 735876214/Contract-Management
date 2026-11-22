@@ -1,6 +1,8 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { mapPrismaError, prismaErrorCode } from '../utils/prisma-error';
+import { API_CODE } from '../error-codes';
+import { envelope } from '../utils/envelope';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -13,14 +15,28 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = '服务器内部错误';
-    let code = 1500;
+    let code: number = 1500;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       const res: any = exception.getResponse();
       message = typeof res === 'string' ? res : res?.message || exception.message;
       if (Array.isArray(message)) message = message.join('; ');
-      code = status === 401 ? 1401 : status === 403 ? 1403 : status === 400 ? 1001 : status;
+      /**
+       * 业务异常可以**显式带稳定 code**（`throw new ForbiddenException({ code: 1411, message })`）。
+       * 前端按 code 做控制流（刷新项目并重放请求等），文案只用于展示——改造前前端在
+       * `http.ts` 里 `msg.includes('项目不存在')`，后端改一个字自动恢复就静默失效。
+       */
+      const explicit = typeof res === 'object' && res ? Number((res as any).code) : NaN;
+      code = Number.isFinite(explicit) && explicit !== 0
+        ? explicit
+        : status === 401
+          ? API_CODE.UNAUTHORIZED
+          : status === 403
+            ? API_CODE.FORBIDDEN
+            : status === 400
+              ? API_CODE.BAD_REQUEST
+              : status;
     } else {
       /**
        * 非 HttpException（第 21 轮审计）：原来把 `exception.message` 原样回给前端。
@@ -45,10 +61,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.logger.warn(`${request.method} ${request.url} -> ${detail.split('\n')[0]}`);
     }
 
-    response.status(status).json({
-      code,
-      data: null,
-      message,
-    });
+    // 失败响应与成功响应**同一个信封**（含 timestamp）——铁律 2 此前只在成功分支成立
+    response.status(status).json(envelope(code, null, message));
   }
 }

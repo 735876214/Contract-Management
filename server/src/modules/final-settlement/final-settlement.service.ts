@@ -14,6 +14,8 @@ import { monthKey } from '../../common/utils/settlement-period';
 import { CONTRACT_EXECUTION_STATUS, FINAL_SETTLEMENT_STATUS } from '../../constants/statuses';
 import { FINAL_SETTLEMENT_MAX_ITEMS, renderFinalSettlementXlsx } from './final-settlement-excel';
 import { formatFinalSettlementDocNumber } from './final-settlement-doc-number';
+import { API_CODE } from '../../common/error-codes';
+import { MISSING_PROJECT_CONTEXT } from '../../common/utils/project-context-message';
 
 // 只允许改备注；审减金额一并只走 updateItems（自带「待上传附件」状态守卫），
 // 否则已结算（已冻结快照）后仍能经 PUT /:id 单改审减，绕过冻结口径。
@@ -75,7 +77,9 @@ export class FinalSettlementService {
    */
   async findOne(id: string, projectId?: string) {
     const pid = projectId ?? requestContext.projectId;
-    if (!pid) throw new BadRequestException('缺少项目上下文（x-project-id），请刷新页面或重新登录选择项目');
+    if (!pid) {
+      throw new BadRequestException({ code: API_CODE.PROJECT_CONTEXT_MISSING, message: MISSING_PROJECT_CONTEXT });
+    }
     const row = await this.prisma.finalSettlement.findFirst({
       where: { id, projectId: pid },
       include: {
