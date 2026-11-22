@@ -605,8 +605,9 @@ export class ContractService {
    * 合同级税率（需求修正2）：Tab2 合同清单物料税率统一来源于合同主表。
    * 全站税率单轨为百分数（13 = 13%），合同主表字段已改名 taxRatePct，无需再换算。
    */
-  private async contractTaxPct(contractId: string): Promise<number | null> {
-    const contract = await this.prisma.contract.findUnique({
+  private async contractTaxPct(contractId: string, tx?: TxClient): Promise<number | null> {
+    const db: any = tx || this.prisma;
+    const contract = await db.contract.findUnique({
       where: { id: contractId },
       select: { taxRatePct: true },
     });
@@ -614,15 +615,16 @@ export class ContractService {
   }
 
   /** 合同税率变更后：Tab2 合同清单所有物料税率同步更新，并按税前单价/数量重算含税金额 */
-  private async syncDraftTaxFromContract(contractId: string) {
-    const pct = await this.contractTaxPct(contractId);
-    const rows = await this.prisma.contractDraftMaterial.findMany({ where: { contractId } });
+  private async syncDraftTaxFromContract(contractId: string, tx?: TxClient) {
+    const db: any = tx || this.prisma;
+    const pct = await this.contractTaxPct(contractId, tx);
+    const rows = await db.contractDraftMaterial.findMany({ where: { contractId } });
     for (const r of rows) {
       const price = r.priceBeforeTax != null ? Number(r.priceBeforeTax) : null;
       const qty = r.qty != null ? Number(r.qty) : null;
       const priceWithTax = calcPriceWithTax(price, pct);
       const totalWithTax = calcTotalWithTax(priceWithTax, qty);
-      await this.prisma.contractDraftMaterial.update({
+      await db.contractDraftMaterial.update({
         where: { id: r.id },
         data: { taxRatePct: pct, priceWithTax, totalWithTax },
       });
@@ -1299,35 +1301,44 @@ export class ContractService {
     }
     this.assertAmountAndRate(data.amount, data.taxRatePct);
     const safeAttachments = this.safeAttachments(attachments);
-    const contract = await this.prisma.contract.update({
-      where: { id },
-      data: {
-        ...nextFields,
-        ...signDatePatch,
-        /**
-         * ⚠️ 必须**按"传了才写"**处理：`num(undefined)` 返回 `null`，无条件赋值会让任何部分更新
-         * （例如只改付款安排）把合同额/税率**静默清空**。显式传 `null` 仍然是"清空"（业务上要能改回空）。
-         */
-        ...(data.amount !== undefined ? { amount: num(data.amount) } : {}),
-        ...(data.taxRatePct !== undefined ? { taxRatePct: num(data.taxRatePct) } : {}),
-        version: { increment: 1 },
-      },
-    });
-    if (ext) await this.saveExt(id, ext);
-    // 付款安排 / 执行情况（execStatus）变更后重算「当前生效比例」
-    await this.syncPayRatio(id);
-    // 需求修正2：合同税率变更 → Tab2 合同清单所有物料税率同步更新并重算金额
-    if (data.taxRatePct !== undefined) {
-      await this.syncDraftTaxFromContract(id);
-    }
-    if (Array.isArray(attachments)) {
-      await this.prisma.contractAttachment.deleteMany({ where: { contractId: id } });
-      if (safeAttachments.length) {
-        await this.prisma.contractAttachment.createMany({
-          data: safeAttachments.map((a: any) => ({ contractId: id, fileName: a.fileName, url: a.url, size: a.size })),
-        });
+    /**
+     * 合同主体 + 扩展表 + 派生比例 + 清单税率 + 附件 = **一次逻辑写入**，必须同一个事务
+     * （2026-11-22 审计）：改造前这里是 6 次裸写，任一步失败都会留下"合同改了、税率/付款比例/
+     * 附件没跟上"的半成品，而前端只收到 4xx 以为没改成。变更日志 `logChanges` 留在事务外——
+     * 日志失败不该回滚业务（与操作日志拦截器同口径）。
+     */
+    const contract = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.contract.update({
+        where: { id },
+        data: {
+          ...nextFields,
+          ...signDatePatch,
+          /**
+           * ⚠️ 必须**按"传了才写"**处理：`num(undefined)` 返回 `null`，无条件赋值会让任何部分更新
+           * （例如只改付款安排）把合同额/税率**静默清空**。显式传 `null` 仍然是"清空"（业务上要能改回空）。
+           */
+          ...(data.amount !== undefined ? { amount: num(data.amount) } : {}),
+          ...(data.taxRatePct !== undefined ? { taxRatePct: num(data.taxRatePct) } : {}),
+          version: { increment: 1 },
+        },
+      });
+      if (ext) await this.saveExt(id, ext, tx as unknown as TxClient);
+      // 付款安排 / 执行情况（execStatus）变更后重算「当前生效比例」
+      await this.syncPayRatio(id, tx as unknown as TxClient);
+      // 需求修正2：合同税率变更 → Tab2 合同清单所有物料税率同步更新并重算金额
+      if (data.taxRatePct !== undefined) {
+        await this.syncDraftTaxFromContract(id, tx as unknown as TxClient);
       }
-    }
+      if (Array.isArray(attachments)) {
+        await tx.contractAttachment.deleteMany({ where: { contractId: id } });
+        if (safeAttachments.length) {
+          await tx.contractAttachment.createMany({
+            data: safeAttachments.map((a: any) => ({ contractId: id, fileName: a.fileName, url: a.url, size: a.size })),
+          });
+        }
+      }
+      return updated;
+    });
     await this.logChanges(before, { ...before, ...rest }, user);
     return this.findOne(contract.id);
   }
