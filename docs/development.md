@@ -94,8 +94,8 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（93 个 spec，无 DB，**CI 门禁**） |
-| server | `npm run test:int` | **DB 集成测试**（25 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（97 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test:int` | **DB 集成测试**（26 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run test:anomaly` | 6-9 预警的 5 个用例文件快速回归（规则/阈值/措辞/取数形状/评分，无 DB） |
 | server | `npm run anomaly:export -- --project <id>` | **只读**导出 6-9 评测数据集（8 张表 → JSON，含规则初判候选，供人工标注） |
 | server | `npm run anomaly:score -- --dataset <json> --truth <json>` | 用真值文件算召回/误报并出门槛（不达标退非 0），可 `--out` 写 Markdown 报告 |
@@ -158,6 +158,10 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
   | `test/ledgerDerived.spec.mts` | **台账派生金额口径**（**未填金额 ≠ 0**）：合同额 NULL 时「已结算占合同比例」返回 `null` 而不是 0/负数 · 显式填 0 是真实的 0 · 分母为 0 → 比例不可计算 · 常规数值与修复前逐位一致 · **「100% 欠款」= `finalSettleAmount ?? cumSettleAmount` − 已付款**（有已定案总结算书用其 totalAmount，否则退回开累结算额） |
   | `test/mask.spec.mts` | 敏感字段打码白名单（凭据/银行账号/证件号/联系方式；不修改入参） |
   | `test/pagedAndGuard.spec.mts` | **共用原语锁**（2026-11 收敛重复实现）：`pagedAll` 跨页取全不重不漏、整页边界、单页只查一次、无 total 靠「不足一页」终止、`maxPages` 保险丝；`assertInProject` 属于本项目原样返回、不存在与不属于本项目都 404（不暴露存在性）、未传 projectId 只校验存在、记录 projectId 为空时一律拒绝 |
+  | `test/envelope.spec.mts` | **统一响应信封锁**（铁律 2 的机器化）：`envelope()` 恰为 `{code,data,message,timestamp}`、`timestamp` 是 **number** · 成功/失败两个信封**字段完全一致** · `ResponseInterceptor` 与 `AllExceptionsFilter` 必须都用 `envelope()`（不许再就地 `Date.now()` / 手写 `{code,data,message}`，失败分支此前**没有** timestamp）· MCP 客户端把 timestamp 声明为 number |
+  | `test/errorCodesParity.spec.mts` | **错误码契约锁**：`server/src/common/error-codes.ts` ↔ `web/src/constants/apiCodes.ts` 逐条相等、「项目已失效」码集合一致 · 前端 `api/http.ts` **不得再用中文文案**（`项目不存在`/`无权访问该项目`/`缺少项目上下文`）做控制流，只认 `isProjectStaleCode()` · 项目上下文异常必须带 1410/1411/1412 · 异常过滤器采信业务异常自带的 `code` |
+  | `test/isolationFailClosed.spec.ts` | **隔离 fail-closed 锁**（2026-11-22 P1）：`requestContext.inRequest()` 区分"请求内没带项目头"与"请求外（seed/脚本/单测）" · `projectWhere()` **请求内缺上下文一律 400**（改造前是丢掉过滤 = 漏带头即可跨项目读）· `sharedScopeWhere()` 在 `PROJECT` 模式同样 400、`GLOBAL` 与请求外保持原行为 · 与 `main.ts` 中间件的 `run({projectId: projectId \|\| undefined})` 保持耦合（中间件改法一处红全链） |
+  | `test/writeBodyWhitelist.spec.ts` | **写请求入参白名单棘轮**：`@Body() xxx: any` 的处数**只许降不许升**（基线 88 处、逐文件登记）——`ValidationPipe({whitelist:true})` 对无类型 body 是空转，防批量赋值目前靠 service 里的 `pickFields`/显式映射；新增端点必须先 DTO 化或显式说明。`pagedAndGuard.spec.mts` 另锁 `buildResult` 的 `pageSize` 必须与真实切片同口径（放宽到 5000 时不许仍回 500） |
   | `test/importTask.spec.mts` | 导入任务僵尸判定（心跳阈值/终态不回收）与幂等去重键 |
   | `test/overdueSummary.spec.mts` | 逾期利息**汇总口径单一实现**（开累/上期开累/本期结算；含「手工期初填在较早月份」回归） |
   | `test/templateRender.spec.mts` | 合同模板占位符只认 `{{变量名}}`（**废弃写法不再被替换**的回归锁；值不转义、未取到值原样保留） |
@@ -295,6 +299,7 @@ eceivedQty 实收、单价/税率取明细、合价取明细综合总价）· �
 | `anomaly-payment.int.spec.ts` | **结算/付款异常预警的真库口径**（2026-10-23 审计补测，落地计划 §4.5 承诺项）：清单量按**合同链根**归集（结算挂母合同、明细跨补充协议）· 按补充协议**下钻时服务端展开整条链**（不得因收窄合同把链切断）· 付款按**链根**归集（结算挂母合同、付款记补充协议不得报超付）· 真超付时事实为**链级累计口径** · 区间上界取**当日末刻**（库里 14:30 的付款不得漏判） |
 | `cost-labor-receiving.int.spec.ts` | **分包领用数据准确性**（2026-11-13 审计修复）：**只认领用单位=分包商**（供应侧分包商不重复计入，防串户虚增）· 平均单价取**截至本期末**加权均价（后期补录不追溯改写历史期）· 单价**只读**（客户端回传不生效）· **未填实收 ≠ 0**（不建数量桶、不参与加权）· `options().periods` 供月度盈亏「新增」· 重新抓取按新价重算盈亏金额 |
 | `final-settlement.int.spec.ts` | **总结算单 生成/编辑明细/编号**（2026-11-21 审计修复回归）：生成抓该合同全部非草稿月度结算成明细快照、`totalAmount` = 明细合计、编号落库（`docNumber`）· 编辑明细（月份/金额）+ 审减保存即重算合计、编号不变 · 明细超过 36 行 → 400（模板槽位固定，防导出静默丢行）· 已上传附件（`SETTLED`）后不可再改明细 · 乐观锁 version 不匹配 → 冲突 |
+| `procurement-flow.int.spec.ts` | **采购工作流主链（真发布）+ 隔离 fail-closed**（2026-11-22 审计补测）：紧急采购**总清单未编制时 `publish()` 400** 且 stage 不变（门禁真的接在发布上，纯函数单测证不了）· 编制总清单 → 发布 → 阶段推进、**自动生成 1 份草稿合同**（类型由采购类型派生）、总清单量价**带入合同起草清单** · **跨项目按 id 读 → 404**、**请求内漏带 `x-project-id` → 400**（改造前会丢掉 projectId 过滤直接读到别人的任务） |
 
 ```bash
 # 1) 准备一个**专用测试库**（库名必须含 test 或 int，否则测试拒绝启动——防误连开发/生产库）

@@ -1,9 +1,20 @@
 /**
- * 采购工作流端到端模拟（临时脚本，跑完即删）
+ * 采购工作流端到端模拟（**手工验收脚本**，不进 CI：需要一套跑着的栈 + 已播种的库）
+ *
  * 覆盖：三种采购类型全阶段链 + 门禁 + 多合同 + 三处驳回 + 下游（收领单/结算）
- * 运行：node e2e-flow.tmp.mjs   （走 5173 前端代理，模拟真实用户路径）
+ *
+ * 运行（默认走前端 5173 的 /api 反代，模拟真实用户路径）：
+ *   CMS_BASE_URL=http://localhost:5173/api CMS_USERNAME=admin CMS_PASSWORD=admin123 \
+ *     node scripts/e2e-procurement-flow.mjs
+ *
+ * ⚠️ 原来这里写死 `localhost:5173` 且注释着「临时脚本、跑完即删」——脚本其实一直入库、
+ * 并被 docs/development.md §5 引用为采购链的回归手段，写死地址让它在别的端口（worktree 的
+ * 51xx）上直接跑不了。现改为 `CMS_BASE_URL` 可覆盖。
  */
-const BASE = 'http://localhost:5173/api';
+const BASE = process.env.CMS_BASE_URL || 'http://localhost:5173/api';
+/** 账号：默认值仅用于本地种子库；其他环境请显式传 CMS_USERNAME / CMS_PASSWORD */
+const USERNAME = process.env.CMS_USERNAME || 'admin';
+const PASSWORD = process.env.CMS_PASSWORD || 'admin123';
 const results = [];
 const ok = (name, cond, extra = '') => results.push([cond ? 'PASS' : 'FAIL', name, extra]);
 const today = () => new Date().toISOString().slice(0, 10);
@@ -210,7 +221,7 @@ async function flowDownstream(emergency) {
 // ---------- 主流程 ----------
 (async () => {
   try {
-    const login = await api('POST', '/auth/login', { username: 'admin', password: 'admin123' });
+    const login = await api('POST', '/auth/login', { username: USERNAME, password: PASSWORD });
     if (login.code !== 0) throw new Error('登录失败: ' + JSON.stringify(login).slice(0, 200));
     token = login.data.token;
     pid = (login.data.projects.find((p) => p.name.includes('滨江')) || login.data.projects[0]).id;

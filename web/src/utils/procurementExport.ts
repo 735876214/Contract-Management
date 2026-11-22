@@ -17,6 +17,8 @@ import {
   replaceProcurementVariables,
 } from '@/constants/procurementVariables';
 import { WORD_TPL } from '@/utils/docExport';
+// 显式 `.ts` + 零依赖实现：本文件会被 server/test/*.spec.mts 间接加载（Node ESM 不认 `@/` 别名）
+import { downloadBlob } from './blobDownload.ts';
 
 export interface ProcurementExportInput {
   /** 采购模块类型：PRE_MEETING/NOTICE/DOCUMENT/RESULT_REPORT/PRICE_COMPARE/FRAMEWORK… */
@@ -100,17 +102,6 @@ export async function buildProcurementDoc(
   return { html, templateUsed: !!tpl, templateName: tpl?.templateName };
 }
 
-function download(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 /**
  * 通用导出接口：构建（模板优先）→ 替换 → 图片内联 → 生成 Word Blob → 自动下载。
  * 各采购模块统一调用本接口完成 Word 导出。
@@ -120,7 +111,7 @@ export async function exportProcurementWord(input: ProcurementExportInput): Prom
   const filename = input.filename || `采购文档-${procurementModuleLabel(input.moduleType)}.docx`;
   const doc = WORD_TPL(filename.replace(/\.docx?$/, ''), html || '<p></p>');
   const blob = new Blob(['\ufeff' + doc], { type: 'application/msword;charset=utf-8' });
-  download(blob, filename);
+  downloadBlob(blob, filename);
   return blob;
 }
 
