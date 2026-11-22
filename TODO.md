@@ -37,8 +37,27 @@
 
 ## 可直接开工（工程项，按性价比排序）
 
-> 当前为空。前端 `:edit` 权限门禁（2026-11-13）与 `ProcurementTask` 乐观锁（2026-11-13）已完成，
-> 完成事项按文首规则已删除。
+> 以下 5 项来自 **2026-11-22 代码质量评审**（PR #32 只落地了其中的 P1 与低风险 P2，其余按
+> "影响面 / 需迁移 / 需前端全量回归"单独排期，故留在这里）。证据均为源码位置，可直接开工。
+
+- **写接口 DTO 化**（需前端回归）：`@Body() xxx: any` 88 处、`*.dto.ts` 0 个、`class-validator`
+  只在 `auth.controller.ts` 出现 → `main.ts` 的 `ValidationPipe({whitelist:true})` 对 88 个写接口**空转**，
+  防批量赋值靠 service 的 `pickFields`/显式映射。已有棘轮 `server/test/writeBodyWhitelist.spec.ts`
+  （基线 88，只许降）：按模块推进 DTO，每降一批就同步下调基线。
+- **TS 严格性 + lint/format 工具链**：`server/tsconfig.json` 关着 `strictNullChecks`/`noImplicitAny`，
+  `web/tsconfig.json` 关着 `strict`；全仓 `: any` 997 处（server）+ 884 处（web），
+  且**没有任何 eslint/prettier 配置**（56 处 `eslint-disable` 注释是死指令）。
+  建议顺序：先开 `noUnusedLocals` → 对已带 spec 的叶子（`common/calc`、`constants`）开 `strictNullChecks`
+  → 再上 lint 工具链（一次成型会把存量问题全暴露，要分批）。
+- **台账「合规」筛选的内存全扫**：`server/src/modules/ledger/ledger.service.ts` 的 `compliance` 是内存派生列，
+  带该筛选时 `findMany` 不带 `skip/take`（整项目合同进内存后再切片）。要根治需把判定落成可查询列（**迁移级**），
+  临时方案是加"该筛选下的上限/截断提示"。
+- **剩余模块的 DB 集成测试**：`payment` / `finance` / `labor` / `archive` / `auth` / `asset` / `payment-procedure` /
+  `other-project` 仍无 `test-integration/*.int.spec.ts`（`finance` 1.4k 行、0 spec 提及）。
+  照 `procurement-flow.int.spec.ts` 的写法补，记得首行写 `// @domains: <模块目录名>`。
+- **CORS 收敛为白名单**：`server/src/main.ts` 是 `enableCors({ origin: true, credentials: true })`
+  （反射任意来源 + 携带凭据）；与 cookie 鉴权组合时风险被 `SameSite=Lax` 限住，但仍应改为
+  `CORS_ORIGINS` 环境变量白名单，与部署文档同源。
 
 ## 四域扩展（已收口，不再立项）
 
