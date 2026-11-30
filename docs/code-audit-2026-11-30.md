@@ -90,8 +90,8 @@ secret === 'cms-super-secret-key' → throw Error(...)
 #### P3-2 `Number(x) || 0` 在阈值判定处（已知业务口径待澄清）
 31 处 `Number(...)||0`。求和场景"未填→0"是有意口径（`group-sum` 注释）；但 `dashboard/amount-alert.ts:73-74,133-134` 把"未填结算额/付款额"当 0 算**比率与阈值**，会误报/漏报预警（宁漏勿误场景应按"未知不参与判定"）。**已在 TODO.md「需业务澄清」登记**，属已知项，待业务确认后分两套写法。**非代码缺陷，需产品决策。**
 
-#### P3-3 前端页面同构重复（采购 6 单据页）
-`pages/Procurement/{FrameworkExplanation,PreMeetingMinutes,Notice,Document,ResultReport,PriceCompare}.tsx` 各 720–990 行，高度同构。variables/download helper 已收口，页面骨架仍可向 `ModuleListPage`+`EditorTabPage` 收敛。**TODO.md 已登记**，非阻塞。
+#### P3-3 前端页面同构重复（采购 6 单据页）— ✅ 已修复（见 §6）
+`pages/Procurement/{FrameworkExplanation,PreMeetingMinutes,Notice,Document,ResultReport,PriceCompare}.tsx` 各 720–990 行，高度同构。**注**：审计时"骨架向 `ModuleListPage`+`EditorTabPage` 收敛"其实早在 `4fc716e` 已完成，剩余为各页 JSX 外壳胶水。已抽 `ProcurementStagePage` 承载外壳、正文用 `children` 注入；六页合计 4287→3411（净减 876 行）。详见 §6。
 
 #### P3-4 `finance.contract` 类型层 optional→必现已修，但提示同类"可选 vs 必现键集"隐患
 本仓大量 `*_ROW_KEYS` 用「必现」语义（契约测试断言 `missing`），对应 TS 字段却是 `optional`（如已修的 `FinanceFactoringRow.contract`）。建议后续新类型默认"后端恒返 → 非可选"，减少类型与契约语义漂移。
@@ -151,7 +151,7 @@ secret === 'cms-super-secret-key' → throw Error(...)
 | **P3-1** | 业务 service 的 `console.*` 改 `Logger`（import-task/procurement-task/receipt-order/payment/settlement/import-runner/archive/doc-template/template）；`seed.ts`(CLI)、`pick-fields.ts`(纯 util) 保留 console | build ✓ |
 | **P3-4** | `web/src/api/types/common.ts` 补第 4 条硬约定：`*_ROW_KEYS` 是超集、`?` 只给"仅某些端点/形态才带"的键；后端恒返的键不写 `?` | — |
 | P3-2 | **保留**（需业务澄清：阈值判定是否把"未填"当 0） | 已知风险 |
-| P3-3 | **保留**（采购 6 页同构收敛，大改单独 PR） | TODO |
+| P3-3 | **已修复（2026-11-30 追加）**：先查明 P3-3 描述的"骨架向 ModuleListPage+EditorTabPage 收敛"早在 `4fc716e` 已完成；剩余的是各页 120–150 行 JSX 外壳胶水。抽 `web/src/components/procurement/ProcurementStagePage.tsx`（364 行）承载 sf 解构/文档四件套/ModuleListPage+逐字相同 rowMenuItems/EditorTabPage+预览导出发布/TaskViewModal/PreviewPublishModal，正文经 `children` 渲染函数注入（不抽正文）。六页逐一接入：Notice 567→423、Document 632→476、ResultReport 829→694、PriceCompare 602→439、PreMeeting 836→699、Framework 821→680，**合计 4287→3411，净减 876 行**。逃生舱口：`extraFooterLeft`(Document 合同模板按钮 / ResultReport 退回重发)、`renderAfterEditor`(Document 合同模板 Modal / PreMeeting 询价单 Modal)、`exportModuleType`(Framework)、`listEmptyText`(PreMeeting/Framework)。 | 逐页 web tsc 0 / eslint 0 / vite build 0；**Edge headless+CDP 真渲染逐页核验**列表态+编辑态（含 Document 合同模板 Modal、各页 extraFooterLeft 按钮、多表正文）均正常无破版无控制台报错（PreMeeting 因演示库无采前会任务，编辑态为只读态渲染） |
 
 **全量验证**：server build 0 / server test **1280 pass** / module-boundaries OK / web tsc 0 / web lint 0 / web vite build 0 / 关键 int spec 29/29。
 
