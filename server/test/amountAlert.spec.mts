@@ -146,6 +146,82 @@ describe('金额预警：红黄优先级与"未知不当 0"', () => {
 });
 
 /**
+ * **P3-2 契约锁：分子侧"未填 / 非有限数不参与判定"**（2026-11-30 补）。
+ *
+ * 背景：审计见 `amount-alert.ts` 里 `Number(x) || 0`，疑"未填当 0 算比率/阈值会误报漏报"。
+ * 回查调用方后确认：分母（`mainAmount`/`currentAmount`）走 `? :` 显式分流，未知直接返回 `null`；
+ * 分子（`settledTotal`/`paidTotal`/`supplementTotal`）在业务侧是求和/累加结果，当 0 即事实。
+ * 故 `|| 0` 不会把"未知"变 0 去触发预警。这里把该**不变量**写成测试，防将来调用方改成透传
+ * `null`/`NaN` 时悄悄破坏（那才是真会误报/漏报的时刻）。
+ *
+ * 断言原则：**阈值判定必须安全**（未知 → 不预警，宁漏勿误）；
+ * 展示比例（`settledRatioPct` 等）在分子非有限时按 0% 展示是可接受的实现细节，不当完美锁。
+ */
+describe('P3-2 契约锁：分子非有限数（null/NaN/undefined）不触发预警', () => {
+  const safeMolecules = [null, undefined, Number.NaN] as const;
+
+  it('金额预警：settledTotal 为 null/NaN/undefined → 不预警（分母有效也不编"超阈值"）', () => {
+    for (const settledTotal of safeMolecules) {
+      const r = evaluateAmountAlert({
+        mainAmount: 1_000_000,
+        supplementTotal: 0,
+        currentAmount: 1_000_000,
+        settledTotal: settledTotal as unknown as number,
+      });
+      assert.equal(r.level, null, `settledTotal=${String(settledTotal)} 不能误报`);
+    }
+  });
+
+  it('金额预警：supplementTotal 为 null/NaN/undefined → 当"无补充增量"= 0，不误报', () => {
+    for (const supplementTotal of safeMolecules) {
+      const r = evaluateAmountAlert({
+        mainAmount: 1_000_000,
+        supplementTotal: supplementTotal as unknown as number,
+        currentAmount: 1_000_000,
+        settledTotal: 0,
+      });
+      assert.equal(r.level, null, `supplementTotal=${String(supplementTotal)} 不能误报`);
+      assert.equal(r.supplementRatioPct, 0, '无补充协议 → 占比 0%（求和口径当 0 是事实）');
+    }
+  });
+
+  it('付款预警：paidTotal 为 null/NaN/undefined → 当"没付款"= 0，不报超付', () => {
+    for (const paidTotal of safeMolecules) {
+      const r = evaluatePaymentRatioAlert({
+        settledTotal: 100_000,
+        paidTotal: paidTotal as unknown as number,
+        payRatio: 0.65,
+      });
+      assert.equal(r.exceeded, false, `paidTotal=${String(paidTotal)} 不能误报超付`);
+    }
+  });
+
+  it('付款预警：settledTotal(分母) 为 null/NaN/undefined → 基准未知，不报', () => {
+    for (const settledTotal of safeMolecules) {
+      const r = evaluatePaymentRatioAlert({
+        settledTotal: settledTotal as unknown as number,
+        paidTotal: 50_000,
+        payRatio: 0.65,
+      });
+      assert.equal(r.exceeded, false, `settledTotal=${String(settledTotal)} 不能误报`);
+      assert.equal(r.limit, null, '结算基准未知 → 上限推不出（不是 0）');
+    }
+  });
+
+  it('反证：分子给正常有限数时判定照常生效（确保上面的"不报"不是因为判定失灵）', () => {
+    const r = evaluateAmountAlert({
+      mainAmount: 1_000_000,
+      supplementTotal: 0,
+      currentAmount: 1_000_000,
+      settledTotal: 1_200_000, // 120% → 红
+    });
+    assert.equal(r.level, 'RED', '有限数分子必须能触发预警，否则上面用例形同虚设');
+    const p = evaluatePaymentRatioAlert({ settledTotal: 100_000, paidTotal: 70_000, payRatio: 0.65 });
+    assert.equal(p.exceeded, true, '有限数付款超比例必须能报');
+  });
+});
+
+/**
  * **付款超比例预警**（业务口径 2026-10-16）：开累付款 > 开累结算 × 当前生效比例。
  * 与上面的金额预警是**两个信号**（一个问结算超没超合同，一个问钱是不是付多了）。
  */
