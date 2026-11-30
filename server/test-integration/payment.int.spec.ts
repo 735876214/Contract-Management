@@ -16,7 +16,8 @@ import { PaymentService } from '../src/modules/payment';
  * ② 非出资状态（`FAILED`/`REFUNDED`）既不计入累计付款，也不参与超付判定；
  * ③ `payMonth` 必须是 `YYYY-MM`（口径：台账/看板按字符串精确匹配月份，
  *    非规范值会让该笔付款在所有月度统计里**消失**）；
- * ④ 项目隔离 + 乐观锁：别项目合同 400；`updateRecord` 缺 version → 409。
+ * ④ 项目隔离 + 乐观锁：别项目合同 400；`updateRecord` 缺 version → 409；
+ * ⑥ 付款金额「填了却非有限数」→ 400，不静默存 null（空值仍允许 null）——回归 P3-12。
  */
 describe('集成 · 付款登记写路径', () => {
   let ctx: IntContext;
@@ -131,5 +132,42 @@ describe('集成 · 付款登记写路径', () => {
     const updated: any = await svc.updateRecord(rec.id, { amount: 200, version: rec.version, methodCode: 'TRANSFER', statusCode: 'PAID', payMonth: '2026-09' }, project.id);
     assert.equal(Number(updated.amount), 200);
     assert.ok(updated.version > rec.version, 'version 必须自增');
+  });
+
+  /**
+   * ⑥ 付款金额「填了但不是有限数」必须 400，不能静默存成 null。
+   *
+   * 回归 P3-12：`amount` 是 `Decimal?`（可空），此前 create/update 直接用 `num(data.amount)`
+   * 落库。`num('1e999')` 与 `num('abc')` 都返回 `null` —— 与「用户没填」无法区分，该笔付款
+   * 会静默存成 null 金额，从所有月度付款合计（按 payMonth 求和、跳过 null）里消失，
+   * 而 CSV 导入分支对同一脏值早就 `throw RowError('付款金额为必填数字')`（导入拒、表单吞，前后矛盾）。
+   * 口径：空值仍可 null（付款行允许先不填金额），填了却非有限数 → 400。
+   */
+  it('⑥ 付款金额填了却不是有限数 → 400（空值仍允许 null）', async () => {
+    const project = await makeProject(ctx.prisma, 'PAY-AMT');
+    const contract = await makeContract(ctx.prisma, { projectId: project.id, amount: 1000 });
+
+    // 脏金额：溢出串 / 非数字串 —— 均不可静默落成 null
+    for (const bad of ['1e999', 'abc', 'Infinity']) {
+      await assert.rejects(
+        () => svc.createRecord(base(contract.id, { amount: bad }), project.id),
+        (e: any) => e instanceof BadRequestException && /付款金额必须是有效数字/.test(e.message),
+        `非法付款金额「${bad}」必须 400，不能静默存 null`,
+      );
+    }
+
+    // 空金额仍允许为 null（三态：未填 ≠ 0 ≠ 非法）
+    for (const blank of ['', null, undefined]) {
+      const rec: any = await svc.createRecord(base(contract.id, { amount: blank }), project.id);
+      assert.equal(rec.amount, null, `空金额「${String(blank)}」应允许存 null`);
+    }
+
+    // update 同样收紧
+    const ok: any = await svc.createRecord(base(contract.id, { amount: 100 }), project.id);
+    await assert.rejects(
+      () => svc.updateRecord(ok.id, { amount: '1e999', version: ok.version, methodCode: 'TRANSFER', statusCode: 'PAID', payMonth: '2026-09' }, project.id),
+      (e: any) => e instanceof BadRequestException && /付款金额必须是有效数字/.test(e.message),
+      'update 也须拦非法付款金额',
+    );
   });
 });

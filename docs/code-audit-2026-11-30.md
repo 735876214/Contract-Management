@@ -130,6 +130,11 @@ P3-5/6/7 三处金额核心（`amount-alert`/`ledger-derived`/`overdue-calculato
 **缺陷**：`normalizeItem` 的 `out.qty = round4(out.qty)`——`round4(Infinity)` 兜底返回 **0**（`round` 对非有限返回 null、`round4 ?? 0`），于是用户填的巨大/脏数量被**静默改成 0**（金额随之为 0），无任何报错；且量级闸门用 `Number(qty)||0`（=Infinity）判"本单超量"、落库却是 0，两者口径相反（WARN 下告警文案与实存数据打架）。这是"数据的隐性丢失"，比报错更难查。
 **修复**：`normalizeItem` 对 `qty` 非 null 且非有限 → **抛 400**（`结算明细第 N 行数量（qty）非法`），与「明细缺物资抛 400」同一风格——脏输入明确拒绝而非猜测。`priceBeforeTax`/`taxRatePct` 走 `num()`（Infinity→null）已安全，无需改。验证：`test-integration/settlement-item.int.spec.ts` 新增 ⑧（qty `"1e999"`→400 且不留单）/⑨（负数量退货合法不误伤）；该 spec 9/9 ✓，settlement 全家族 int **51/51** ✓（item/link/period-link/final），`npm test` 1327/1327 ✓、`nest build` exit 0 ✓。
 
+#### P3-12 沿线深挖：付款登记（交互式）金额填了却非法被静默存 null — ✅ 已修复（2026-12-01 追加）
+沿着 P3-11「请求体脏值可达」这条线，深挖 `@Body() body: any` 不经 DTO 校验的写路径（全仓 85 处），聚焦"由人手工录金额"的资金入口。`finance` 模块已用 `finiteNumber`（空→null、非法→400）守得很严（保理/逾期/应付款/付款均覆盖）；`payment` 模块的**交互式**写入是缺口。
+**缺陷**：`PaymentRecord.amount` 是 `Decimal?`（可空）。`createRecord` / `updateRecord` 后端 `amount: num(data.amount)` —— `num('1e999')` 与 `num('abc')` 都返回 `null`，与「用户没填」**无法区分**，于是"填了却溢出/是脏串"的金额被**静默存成 null**，该笔付款随后从所有月度付款合计（按 `payMonth` 求和、跳过 null）里消失。更矛盾：**同一文件的 CSV 导入分支**（`importRecords#plan`）对脏值早用 `if (amount === null) throw RowError('付款金额为必填数字')` 拒绝了 —— **导入拒、表单吞，前后矛盾**。另一处不一致：`createRecord` 传 `num(data.amount) ?? 0` 给超付闸门（脏值→0，闸门看不出来），`updateRecord` 却传 `num`=null 给闸门，两条路径对同一脏值态度相反。
+**修复**：新增模块内 `finiteAmount(v,label)`（空值→null 允许，付款行可为空；填了却非有限数→400），`createRecord`/`updateRecord` 的 `amount` 统一走它，闸门也拿归一后的值。与 `finance#finiteNumber` 同口径（`num` 的三态糖 + 非法即拒）。验证：`test-integration/payment.int.spec.ts` 新增 ⑥（`'1e999'`/`'abc'`/`'Infinity'`→400 且不留单；空值仍 null；update 同拦）；该 spec 6/6 ✓，`npm test` 1327/1327 ✓、`nest build` exit 0 ✓。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）

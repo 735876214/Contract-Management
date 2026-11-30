@@ -24,6 +24,25 @@ const RECORD_FIELDS = [
 /** update 白名单：不含 projectId —— 归属只能由 create 决定（前端会整包回传表单种子） */
 const RECORD_UPDATE_FIELDS = RECORD_FIELDS.filter((f) => f !== 'projectId');
 
+/**
+ * 付款金额归一（结合金额三态口径：**未填 ≠ 0，也 ≠ 非法**）。
+ *
+ * `num()` 会把「空值」和「非法值（NaN / ±Infinity / 非数字串）」都压成 `null`
+ * （`Number('1e999') === Infinity`、`Number('abc') === NaN`）。直接 `amount: num(data.amount)`
+ * 会把一个「用户明明填了、只是溢出了/是脏串」的金额**静默存成 null**——该笔付款随后从所有
+ * 月度付款合计（按 `payMonth` 求和、跳过 null）里消失，与「用户没填」无法区分。
+ *
+ * 本模块的 CSV 导入分支已经用 `if (amount === null) throw RowError('付款金额为必填数字')`
+ * 挡住了这个值（`num`→null 即拒），因此同一个非法金额「导入拒、表单吞」前后矛盾。
+ * 这里补齐交互式写入：空值仍允许为 null（付款行可以先不填金额），但**填了却不是有限数 → 400**。
+ */
+function finiteAmount(v: unknown, label = '付款金额'): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) throw new BadRequestException(`${label}必须是有效数字`);
+  return n;
+}
+
 @Injectable()
 export class PaymentService {
   private readonly logger = new Logger(PaymentService.name);
@@ -147,12 +166,14 @@ export class PaymentService {
     await this.dict.validate(DICT_TYPES.PAYMENT_STATUS, data.statusCode);
     // 台账/看板按字符串精确匹配 payMonth，非 YYYY-MM 会让该笔付款在所有月度统计里消失
     const payMonth = this.resolvePayMonth(data.payMonth, data.payDate);
+    // 填了却不是有限数（'1e999' / 'abc' 等）→ 400，避免被 num() 静默压成 null 存库后从合计里消失
+    const amount = finiteAmount(data.amount);
     const warn = tx
       ? {}
-      : await this.checkOverPayment(data.contractId, num(data.amount) ?? 0, data.statusCode);
+      : await this.checkOverPayment(data.contractId, amount, data.statusCode);
     const created: any = await db.paymentRecord.create({
       // payMonth 放在展开之后：空月份按付款日期推出来的值要覆盖掉空串
-      data: { ...pickFields(data, RECORD_FIELDS, { label: '付款记录' }), payMonth, projectId, amount: num(data.amount), payDate: toDate(data.payDate) },
+      data: { ...pickFields(data, RECORD_FIELDS, { label: '付款记录' }), payMonth, projectId, amount, payDate: toDate(data.payDate) },
     });
     return { ...created, ...warn };
   }
@@ -174,7 +195,7 @@ export class PaymentService {
     const payload: any = pickFields(data, RECORD_UPDATE_FIELDS, { label: '付款记录' });
     if (nextPayMonth !== undefined) payload.payMonth = nextPayMonth;
     await this.assertContractInProject(payload.contractId, projectId ?? before.projectId);
-    if (payload.amount !== undefined) payload.amount = num(payload.amount);
+    if (payload.amount !== undefined) payload.amount = finiteAmount(payload.amount);
     if (payload.payDate) payload.payDate = toDate(payload.payDate);
     delete payload.version;
     const warn = await this.checkOverPayment(
