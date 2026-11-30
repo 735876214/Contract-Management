@@ -1,22 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { formatNumber } from '@/utils/money';
-import { Alert, Button, Card, Input, InputNumber, Select, Space, Spin, Table, Upload } from 'antd';
+import { Alert, Button, Card, Input, InputNumber, Select, Space, Table, Upload } from 'antd';
 import { message } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
 import type { UploadFile } from 'antd/es/upload/interface';
-import { DeleteOutlined, EyeOutlined, FileWordOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
+import { DeleteOutlined, FileWordOutlined, PlusOutlined } from '@ant-design/icons';
 import http from '@/api/http';
 import { procurementTaskApi } from '@/api/modules';
-import PreviewPublishModal from '@/components/PreviewPublishModal';
-import TaskViewModal from '@/components/procurement/TaskViewModal';
-import ModuleListPage, { moduleStatusOf, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
-import { exportProcurementWord } from '@/utils/procurementExport';
-import EditorTabPage from '@/components/editor/EditorTabPage';
+import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
+import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/procurement/framework';
-import { buildExplanationDocHtml, buildExplanationVariableValues, type CostRow, type InquiryRow, type PriceCompareRow } from '@/utils/frameworkExplanation';
+import {
+  buildExplanationDocHtml,
+  buildExplanationVariableValues,
+  type CostRow,
+  type InquiryRow,
+  type PriceCompareRow,
+} from '@/utils/frameworkExplanation';
 // 询价最低价规则收敛到统一引擎（前后端单一实现，避免前端 Math.min 与服务端口径漂移）
 import { lowestPriceSuppliers } from '@cms/calc/procurement';
 
@@ -90,6 +93,16 @@ const EMPTY_FORM: ExplanationForm = {
 };
 
 export default function FrameworkExplanation() {
+  const [fileList, setFileList] = useState<UploadFile[]>([]);
+  /** 从采购价格对比表导入「价格对比表」明细 */
+  const [importing, setImporting] = useState(false);
+
+  /** 附表：Upload fileList 中的成功响应即附件元数据 */
+  const attachmentsFromList = (list: UploadFile[]) =>
+    list
+      .map((f) => f.response as { fileName?: string; url?: string; size?: number | null } | undefined)
+      .filter((f): f is { fileName?: string; url?: string; size?: number | null } => !!f?.url);
+
   const sf = useProcurementStageForm<ExplanationDetail, ExplanationForm>({
     moduleType: 'FRAMEWORK_EXPLANATION',
     exportModuleType: 'FRAMEWORK',
@@ -139,38 +152,7 @@ export default function FrameworkExplanation() {
     },
     publishSuccessMessage: '已发布，框架协议事前说明状态变更为「已完成」',
   });
-  const {
-    tabRefresh,
-    taskId,
-    listRefresh,
-    handleDeleteModule,
-    handleViewRow,
-    editRow,
-    handleRowExport,
-    detail,
-    detailLoading,
-    form,
-    setForm,
-    patchForm,
-    currentTask: currentTaskRaw,
-    editable,
-    dirty,
-    saving,
-    publishing,
-    modalMode,
-    setModalMode,
-    openPublishPreview,
-    handlePublish,
-    handleSave,
-    project,
-    viewRow,
-    setViewRow,
-  } = sf;
-  const currentTask = currentTaskRaw as ExplanationDetail['task'] | null;
-
-  const [fileList, setFileList] = useState<UploadFile[]>([]);
-  /** 从采购价格对比表导入「价格对比表」明细 */
-  const [importing, setImporting] = useState(false);
+  const { taskId, form, setForm, patchForm, editable } = sf;
 
   const updateRow = (
     field: 'inquiryRows' | 'priceCompareRows' | 'costRows' | 'referenceSuppliers',
@@ -192,12 +174,6 @@ export default function FrameworkExplanation() {
     }));
   };
 
-  /** 附表：Upload fileList 中的成功响应即附件元数据 */
-  const attachmentsFromList = (list: UploadFile[]) =>
-    list
-      .map((f) => f.response as { fileName?: string; url?: string; size?: number | null } | undefined)
-      .filter((f): f is { fileName?: string; url?: string; size?: number | null } => !!f?.url);
-
   /** 从采购价格对比表导入「价格对比表」明细（任务 3.6；幂等覆盖本表） */
   const handleImportPriceCompare = async () => {
     if (!taskId) return;
@@ -216,53 +192,6 @@ export default function FrameworkExplanation() {
     }
   };
 
-  /** 模块内置文档 HTML（含 {{占位符}}，未替换；统一管线内完成模板优先与变量替换） */
-  const rawDocHtml = useMemo(() => {
-    if (!currentTask) return '';
-    const ctx = {
-      projectName: project.name,
-      projectAbbr: project.nameAbbr,
-      undertaker: project.undertaker,
-      provinceCity: project.provinceCity,
-      siteLocation: project.siteLocation,
-      projectAddress: project.projectAddress,
-      content: currentTask.content,
-    };
-    const title = `${project.nameAbbr || project.name || ''}-${currentTask.content}-框架协议事前说明`;
-    return buildExplanationDocHtml(form, ctx, title);
-  }, [form, currentTask, project]);
-
-  /** 变量取值（统一预览 / 导出共用） */
-  const varValues = useMemo(() => {
-    const ctx = {
-      projectName: project.name,
-      projectAbbr: project.nameAbbr,
-      undertaker: project.undertaker,
-      provinceCity: project.provinceCity,
-      siteLocation: project.siteLocation,
-      projectAddress: project.projectAddress,
-      content: currentTask?.content,
-    };
-    return buildExplanationVariableValues(form, ctx);
-  }, [form, currentTask, project]);
-
-  const exportFilename = `${
-    project.nameAbbr || project.name || '项目'
-  }-${currentTask?.content || '采购'}-框架协议事前说明.docx`;
-
-  const handleExport = async () => {
-    if (!currentTask) return;
-    await exportProcurementWord({
-      moduleType: 'FRAMEWORK',
-      taskId: taskId ?? undefined,
-      docHtml: rawDocHtml,
-      values: varValues,
-      filename: exportFilename,
-    });
-    message.success(`已导出：${exportFilename}`);
-  };
-
-  /** 只读详情文档（模板优先 + 变量替换，需求修正 · 修改二） */
   /** ---------- 表格编辑渲染 ---------- */
   const numberCell = (
     value: number | null | undefined,
@@ -572,8 +501,6 @@ export default function FrameworkExplanation() {
     </Card>
   );
 
-  /* ---------------- 渲染 ---------------- */
-
   /** 问题五：模块特有筛选（采购内容为公共筛选，这里补「供应商」） */
   const extraFilters: ModuleListFilterField[] = [
     { key: 'supplier', label: '供应商', control: 'input', placeholder: '请输入供应商' },
@@ -608,214 +535,146 @@ export default function FrameworkExplanation() {
   ];
 
   return (
-    <Space direction="vertical" size={12} style={{ width: '100%' }}>
-      {/* 标准列表页（批次五）：筛选区 + 工具栏 + 数据表格（无模块特有列/筛选项） */}
-      <ModuleListPage
-        moduleKey="FRAMEWORK_EXPLANATION"
-        baseParams={{ type: 'FRAMEWORK' }}
-        extraFilters={extraFilters}
-        extraColumns={extraColumns}
-        toolbarLeft={
-          <span style={{ color: 'var(--cms-muted-soft)', fontSize: 13 }}>
-            仅显示引用框架协议类型的任务；编辑与发布以任务所处阶段为准
-          </span>
-        }
-        refreshKey={listRefresh + tabRefresh}
-        editPermission="procurement:edit"
-        onView={handleViewRow}
-        onEdit={editRow}
-        onDelete={handleDeleteModule}
-        emptyText="暂无数据（仅「引用框架协议」类型的采购任务可使用框架协议事前说明模块）"
-        rowMenuItems={(row, { canEdit }) => {
-          const published = moduleStatusOf(row).value === 'PUBLISHED';
-          return published
-            ? [
-                {
-                  key: 'exportWord',
-                  label: (
-                    <span>
-                      <FileWordOutlined /> 导出Word
-                    </span>
-                  ),
-                  onClick: () => handleRowExport(row),
-                },
-                ...(canEdit ? [{ key: 'reEdit', label: '重新编辑', onClick: () => editRow(row, true) }] : []),
-              ]
-            : [];
-        }}
-      />
-
-      {/* 任务查看弹窗（问题一：已完成行「查看」→ 居中弹窗：任务信息+采购明细+Word 文档） */}
-      <TaskViewModal task={viewRow} open={!!viewRow} onClose={() => setViewRow(null)} />
-
-      {/* 编辑弹窗（问题一：未填写/编辑中行「编辑」直接进入；问题三：居中弹窗） */}
-      {/* 编辑器页签（未填写/编辑中行「编辑」直接进入；底部操作栏 sticky） */}
-      {taskId && (
-        <EditorTabPage
-          listPath={LIST_PATH}
-          title={`框架协议事前说明 · 编辑${currentTask ? ` · ${currentTask.taskNo}` : ''}`}
-          saving={saving}
-          saveText="保 存"
-          onSave={editable ? handleSave : undefined}
-          // 本页有独立的「发布」流程，保存不关标签
-          closeOnSave={false}
-          dirty={dirty}
-          footerLeft={
-            <Space wrap size={8}>
-              {currentTask && (
-                <Button icon={<EyeOutlined />} onClick={() => setModalMode('preview')}>
-                  预览
-                </Button>
-              )}
-              {currentTask && (
-                <Button icon={<FileWordOutlined />} onClick={handleExport}>
-                  导出Word
-                </Button>
-              )}
-            </Space>
-          }
-          footerExtra={
-            detail && !detail.published && editable ? (
-              <Button type="primary" icon={<SendOutlined />} onClick={openPublishPreview}>
-                发布
-              </Button>
-            ) : null
-          }
-        >
-        <Spin spinning={detailLoading}>
-          {!currentTask && !detailLoading && (
-            <Alert type="warning" showIcon message="任务详情加载失败，请关闭后重试。" />
+    <ProcurementStagePage<ExplanationDetail, ExplanationForm>
+      sf={sf}
+      moduleKey="FRAMEWORK_EXPLANATION"
+      exportModuleType="FRAMEWORK"
+      listPath={LIST_PATH}
+      listBaseParams={{ type: 'FRAMEWORK' }}
+      listToolbarText="仅显示引用框架协议类型的任务；编辑与发布以任务所处阶段为准"
+      listEmptyText="暂无数据（仅「引用框架协议」类型的采购任务可使用框架协议事前说明模块）"
+      extraFilters={extraFilters}
+      extraColumns={extraColumns}
+      editorTitle={(t) => `框架协议事前说明 · 编辑${t ? ` · ${t.taskNo}` : ''}`}
+      content={(d) => d?.task?.content || ''}
+      buildDocData={(f) => f}
+      buildDocCtx={(p, _content: string, d) => ({
+        projectName: p.name,
+        projectAbbr: p.nameAbbr,
+        undertaker: p.undertaker,
+        provinceCity: p.provinceCity,
+        siteLocation: p.siteLocation,
+        projectAddress: p.projectAddress,
+        content: d?.task?.content,
+      })}
+      docTitleSuffix="框架协议事前说明"
+      filenameSuffix="框架协议事前说明"
+      buildDocHtml={(docData, docCtx, title) =>
+        buildExplanationDocHtml(docData as ExplanationForm, docCtx, title)
+      }
+      buildVarValues={(docData, docCtx) =>
+        buildExplanationVariableValues(docData as ExplanationForm, docCtx)
+      }
+      previewModalTexts={{
+        confirmTitle: '确认发布框架协议事前说明？',
+        confirmDescription: '发布前将自动保存当前内容；发布后状态变更为「已完成」，仍可预览与重新编辑。',
+      }}
+    >
+      {({ detail: det }) => (
+        <>
+          {editable && det?.published && (
+            <Alert type="warning" showIcon message="重新编辑模式：修改后请保存，发布状态保持「已完成」。" />
           )}
-          {currentTask && (
-            <Space direction="vertical" size={12} style={{ width: '100%' }}>
-            {editable && detail?.published && (
-              <Alert
-                type="warning"
-                showIcon
-                message="重新编辑模式：修改后请保存，发布状态保持「已完成」。"
-              />
-            )}
 
-            {textSection('一、框架简介', 'frameworkIntro', 6)}
-            {textSection('二、谈判情况', 'negotiation')}
-            {tableSection('三、询价情况', 'inquiryRows', inquiryColumns)}
-            {refSupplierSection}
-            {/* 四、价格对比表：支持从采购价格对比表一键导入（任务 3.6） */}
-            <Card
-              size="small"
-              title="四、同城/相邻城市局其他单位执行合同价"
-              extra={
-                editable && (
-                  <Space size={8}>
-                    <Button
-                      size="small"
-                      loading={importing}
-                      onClick={handleImportPriceCompare}
-                      title="从本任务的「采购价格对比表」导入明细"
-                    >
-                      从价格对比表导入
-                    </Button>
-                    <Button size="small" icon={<PlusOutlined />} onClick={() => addRow('priceCompareRows')}>
-                      添加行
-                    </Button>
-                  </Space>
-                )
-              }
-            >
-              <Table
-                size="small"
-                rowKey="key"
-                columns={priceColumns}
-                dataSource={form.priceCompareRows as unknown as any[]}
-                scroll={{ x: 'max-content' }}
-                pagination={false}
-                locale={{ emptyText: '暂无数据，可点击「从价格对比表导入」带出，或手动添加行' }}
-              />
-            </Card>
-            {textSection('五、执行情况', 'execution')}
-            {tableSection('六、成本分析', 'costRows', costColumns)}
-
-            <Card
-              size="small"
-              title="七、附表"
-              extra={
-                editable && (
-                  <Upload
-                    name="files"
-                    multiple
-                    showUploadList={false}
-                    customRequest={async (options: any) => {
-                      try {
-                        const fd = new FormData();
-                        fd.append('files', options.file);
-                        const res: any = await http.post('/files/upload', fd);
-                        const arr = Array.isArray(res) ? res : res?.data ?? [];
-                        options.onSuccess?.(arr[0]);
-                      } catch (e) {
-                        options.onError?.(e);
-                      }
-                    }}
-                    onChange={(info) => {
-                      const list = info.fileList.filter((f) => f.status !== 'removed');
-                      setFileList(list);
-                      if (info.file.status === 'done') message.success(`「${info.file.name}」上传成功`);
-                      if (info.file.status === 'error') message.error(`「${info.file.name}」上传失败`);
-                    }}
+          {textSection('一、框架简介', 'frameworkIntro', 6)}
+          {textSection('二、谈判情况', 'negotiation')}
+          {tableSection('三、询价情况', 'inquiryRows', inquiryColumns)}
+          {refSupplierSection}
+          {/* 四、价格对比表：支持从采购价格对比表一键导入（任务 3.6） */}
+          <Card
+            size="small"
+            title="四、同城/相邻城市局其他单位执行合同价"
+            extra={
+              editable && (
+                <Space size={8}>
+                  <Button
+                    size="small"
+                    loading={importing}
+                    onClick={handleImportPriceCompare}
+                    title="从本任务的「采购价格对比表」导入明细"
                   >
-                    <Button size="small" icon={<PlusOutlined />}>
-                      上传附件
-                    </Button>
-                  </Upload>
-                )
-              }
-            >
-              {fileList.length === 0 ? (
-                <span style={{ color: 'var(--cms-muted-soft)' }}>（无附表）</span>
-              ) : (
-                <Space direction="vertical" size={4}>
-                  {fileList.map((f) => (
-                    <Space key={f.uid}>
-                      <FileWordOutlined />
-                      <span>{f.name}</span>
-                      {editable && (
-                        <Button
-                          type="link"
-                          size="small"
-                          danger
-                          icon={<DeleteOutlined />}
-                          onClick={() => setFileList((l) => l.filter((x) => x.uid !== f.uid))}
-                        >
-                          移除
-                        </Button>
-                      )}
-                    </Space>
-                  ))}
+                    从价格对比表导入
+                  </Button>
+                  <Button size="small" icon={<PlusOutlined />} onClick={() => addRow('priceCompareRows')}>
+                    添加行
+                  </Button>
                 </Space>
-              )}
-            </Card>
-          </Space>
-          )}
-        </Spin>
-        </EditorTabPage>
-      )}
+              )
+            }
+          >
+            <Table
+              size="small"
+              rowKey="key"
+              columns={priceColumns}
+              dataSource={form.priceCompareRows as unknown as any[]}
+              scroll={{ x: 'max-content' }}
+              pagination={false}
+              locale={{ emptyText: '暂无数据，可点击「从价格对比表导入」带出，或手动添加行' }}
+            />
+          </Card>
+          {textSection('五、执行情况', 'execution')}
+          {tableSection('六、成本分析', 'costRows', costColumns)}
 
-      {/* 统一预览 / 发布流程（批次四 · 任务 4.2）：发布前确认与发布后预览共用 */}
-      <PreviewPublishModal
-        open={modalMode !== null}
-        mode={modalMode ?? 'preview'}
-        moduleType="FRAMEWORK"
-        taskId={taskId ?? undefined}
-        docHtml={rawDocHtml}
-        values={varValues}
-        publishing={publishing}
-        filename={exportFilename}
-        projectAbbr={project.nameAbbr}
-        content={currentTask?.content}
-        confirmTitle="确认发布框架协议事前说明？"
-        confirmDescription="发布前将自动保存当前内容；发布后状态变更为「已完成」，仍可预览与重新编辑。"
-        onPublish={handlePublish}
-        onClose={() => setModalMode(null)}
-      />
-    </Space>
+          <Card
+            size="small"
+            title="七、附表"
+            extra={
+              editable && (
+                <Upload
+                  name="files"
+                  multiple
+                  showUploadList={false}
+                  customRequest={async (options: any) => {
+                    try {
+                      const fd = new FormData();
+                      fd.append('files', options.file);
+                      const res: any = await http.post('/files/upload', fd);
+                      const arr = Array.isArray(res) ? res : res?.data ?? [];
+                      options.onSuccess?.(arr[0]);
+                    } catch (e) {
+                      options.onError?.(e);
+                    }
+                  }}
+                  onChange={(info) => {
+                    const list = info.fileList.filter((f) => f.status !== 'removed');
+                    setFileList(list);
+                    if (info.file.status === 'done') message.success(`「${info.file.name}」上传成功`);
+                    if (info.file.status === 'error') message.error(`「${info.file.name}」上传失败`);
+                  }}
+                >
+                  <Button size="small" icon={<PlusOutlined />}>
+                    上传附件
+                  </Button>
+                </Upload>
+              )
+            }
+          >
+            {fileList.length === 0 ? (
+              <span style={{ color: 'var(--cms-muted-soft)' }}>（无附表）</span>
+            ) : (
+              <Space direction="vertical" size={4}>
+                {fileList.map((f) => (
+                  <Space key={f.uid}>
+                    <FileWordOutlined />
+                    <span>{f.name}</span>
+                    {editable && (
+                      <Button
+                        type="link"
+                        size="small"
+                        danger
+                        icon={<DeleteOutlined />}
+                        onClick={() => setFileList((l) => l.filter((x) => x.uid !== f.uid))}
+                      >
+                        移除
+                      </Button>
+                    )}
+                  </Space>
+                ))}
+              </Space>
+            )}
+          </Card>
+        </>
+      )}
+    </ProcurementStagePage>
   );
 }
