@@ -2,26 +2,32 @@ import { sanitizeHtml } from '@/utils/sanitizeHtml';
 
 import { useCallback, useMemo, useState } from 'react';
 import { formatNumber } from '@/utils/money';
-import { Alert, Button, Card, Col, DatePicker, Descriptions, InputNumber, Modal, Row, Space, Spin, Table } from 'antd';
+import { Alert, Button, Card, Col, DatePicker, Descriptions, InputNumber, Modal, Row, Space, Table } from 'antd';
 import { message } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
-import { EyeOutlined, FileWordOutlined, SendOutlined } from '@ant-design/icons';
+import { EyeOutlined, FileWordOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { procurementTaskApi } from '@/api/modules';
 import { taskStatusLabel, taskTypeLabel } from '@/constants/procurementWorkflow';
 import { getProcurementVariableGroups } from '@/constants/procurementVariables';
 import RichTextEditor from '@/components/RichTextEditor';
-import PreviewPublishModal from '@/components/PreviewPublishModal';
-import TaskViewModal from '@/components/procurement/TaskViewModal';
-import ModuleListPage, { moduleStatusOf, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
+import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
+import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
 import { buildProcurementDoc, exportProcurementWord } from '@/utils/procurementExport';
 import { highlightPlaceholders } from '@/utils/docExport';
-import EditorTabPage from '@/components/editor/EditorTabPage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/procurement/document';
-import { buildDocumentDocHtml, buildDocumentVariableValues, fmtAmount, stripHtml, sumAmount, type DocumentData, type DocumentPurchaseItem } from '@/utils/procurementDocument';
+import {
+  buildDocumentDocHtml,
+  buildDocumentVariableValues,
+  fmtAmount,
+  stripHtml,
+  sumAmount,
+  type DocumentData,
+  type DocumentPurchaseItem,
+} from '@/utils/procurementDocument';
 
 /** 模块类型（与采购模板 moduleType、变量占位符前缀一致） */
 const MODULE_TYPE = 'DOCUMENT';
@@ -146,32 +152,7 @@ export default function Document() {
     },
     publishSuccessMessage: '已发布，采购文件状态变更为「已完成」',
   });
-  const {
-    tabRefresh,
-    taskId,
-    listRefresh,
-    handleDeleteModule,
-    handleViewRow,
-    editRow,
-    handleRowExport,
-    detail,
-    detailLoading,
-    form,
-    patchForm,
-    currentTask: currentTaskRaw,
-    editable,
-    dirty,
-    saving,
-    publishing,
-    modalMode,
-    setModalMode,
-    openPublishPreview,
-    handlePublish,
-    handleSave,
-    project,
-    viewRow,
-    setViewRow,
-  } = sf;
+  const { taskId, detail, form, patchForm, editable, currentTask: currentTaskRaw, project } = sf;
   const currentTask = currentTaskRaw as DocumentDetail['task'] | null;
 
   /** 补充四：合同模板预览 */
@@ -183,62 +164,6 @@ export default function Document() {
 
   /** 采购清单（只读） */
   const purchaseItems = useMemo(() => detail?.purchaseItems ?? [], [detail]);
-
-  /* ---------------- 保存 / 发布 / 导出 ---------------- */
-
-  const docData = useMemo<DocumentData>(
-    () => ({
-      procurementTime: form.procurementTime,
-      responseDeposit: form.responseDeposit,
-      quoteDescription: form.quoteDescription,
-      purchaseItems,
-    }),
-    [form, purchaseItems],
-  );
-
-  const docCtx = useMemo(
-    () => ({
-      projectName: project.name,
-      projectAbbr: project.nameAbbr,
-      undertaker: project.undertaker,
-      provinceCity: project.provinceCity,
-      siteLocation: project.siteLocation,
-      projectAddress: project.projectAddress,
-      content,
-      procurementNo: detail?.notice?.procurementNo,
-      techQuality: detail?.notice?.techQuality,
-      acceptanceMethod: detail?.notice?.acceptanceMethod,
-      paymentMethod: detail?.notice?.paymentMethod,
-    }),
-    [project, content, detail],
-  );
-
-  /** 模块内置文档 HTML（含 {{占位符}}，未替换；统一管线内完成模板优先与变量替换） */
-  const rawDocHtml = useMemo(() => {
-    if (!currentTask) return '';
-    const title = `${project.nameAbbr || project.name || ''}-${content}-采购文件`;
-    return buildDocumentDocHtml(docData, docCtx, title);
-  }, [docData, docCtx, currentTask, project, content]);
-
-  /** 变量取值（统一预览 / 导出共用） */
-  const varValues = useMemo(
-    () => buildDocumentVariableValues(docData, docCtx),
-    [docData, docCtx],
-  );
-
-  const exportFilename = `${project.nameAbbr || project.name || '项目'}-${content}-采购文件.docx`;
-
-  const handleExport = async () => {
-    if (!currentTask) return;
-    await exportProcurementWord({
-      moduleType: MODULE_TYPE,
-      taskId: taskId ?? undefined,
-      docHtml: rawDocHtml,
-      values: varValues,
-      filename: exportFilename,
-    });
-    message.success(`已导出：${exportFilename}`);
-  };
 
   /**
    * 补充四：拉取「与采购文件关联的合同模板」内容，并把采购发起填写的
@@ -316,8 +241,6 @@ export default function Document() {
     { title: '备注', dataIndex: 'remark', width: 140, render: (v: string | null) => v || '-' },
   ];
 
-  /* ---------------- 渲染 ---------------- */
-
   /** 采购文件模块特有筛选项 */
   const extraFilters: ModuleListFilterField[] = [{ key: 'procTime', label: '采购时间', control: 'dateRange' }];
 
@@ -342,291 +265,212 @@ export default function Document() {
   ];
 
   return (
-    <Space direction="vertical" size={12} style={{ width: '100%' }}>
-      {/* 标准列表页（批次五）：筛选区 + 工具栏 + 数据表格 */}
-      <ModuleListPage
-        moduleKey="DOCUMENT"
-        baseParams={{ type: 'SINGLE' }}
-        extraFilters={extraFilters}
-        extraColumns={extraColumns}
-        toolbarLeft={
-          <span style={{ color: 'var(--cms-muted-soft)', fontSize: 13 }}>
-            仅显示单项采购类型的任务；编辑与发布以任务所处阶段为准（需先完成采购公告）
-          </span>
-        }
-        refreshKey={listRefresh + tabRefresh}
-        editPermission="procurement:edit"
-        onView={handleViewRow}
-        onEdit={editRow}
-        onDelete={handleDeleteModule}
-        rowMenuItems={(row, { canEdit }) => {
-          const published = moduleStatusOf(row).value === 'PUBLISHED';
-          return published
-            ? [
-                {
-                  key: 'exportWord',
-                  label: (
-                    <span>
-                      <FileWordOutlined /> 导出Word
-                    </span>
-                  ),
-                  onClick: () => handleRowExport(row),
-                },
-                ...(canEdit ? [{ key: 'reEdit', label: '重新编辑', onClick: () => editRow(row, true) }] : []),
-              ]
-            : [];
-        }}
-      />
-
-      {/* 任务查看弹窗（问题一：已完成行「查看」→ 居中弹窗：任务信息+采购明细+Word 文档） */}
-      <TaskViewModal task={viewRow} open={!!viewRow} onClose={() => setViewRow(null)} />
-
-      {/* 编辑弹窗（问题一：未填写/编辑中行「编辑」直接进入；问题三：居中弹窗） */}
-      {/* 编辑器页签（未填写/编辑中行「编辑」直接进入；底部操作栏 sticky） */}
-      {taskId && (
-        <EditorTabPage
-          listPath={LIST_PATH}
-          title={`采购文件 · 编辑${currentTask ? ` · ${currentTask.taskNo}` : ''}`}
-          saving={saving}
-          saveText="保 存"
-          onSave={editable ? handleSave : undefined}
-          // 本页有独立的「发布」流程，保存不关标签
-          closeOnSave={false}
-          dirty={dirty}
-          footerLeft={
-            <Space wrap size={8}>
-              {currentTask && (
-                <Button icon={<EyeOutlined />} onClick={() => setModalMode('preview')}>
-                  预览采购文件
-                </Button>
-              )}
-              {currentTask && (
-                <Button icon={<FileWordOutlined />} onClick={handleExport}>
-                  导出采购文件
-                </Button>
-              )}
-              {currentTask && (
-                <Button icon={<EyeOutlined />} onClick={handlePreviewContractTemplate}>
-                  预览合同模板
-                </Button>
-              )}
-              {currentTask && (
-                <Button icon={<FileWordOutlined />} onClick={handleExportContractTemplate}>
-                  导出合同模板
-                </Button>
-              )}
-            </Space>
-          }
-          footerExtra={
-            detail && !detail.published && editable ? (
-              <Button type="primary" icon={<SendOutlined />} onClick={openPublishPreview}>
-                发布
-              </Button>
-            ) : null
-          }
-        >
-        <Spin spinning={detailLoading}>
-          {!currentTask && !detailLoading && (
-            <Alert type="warning" showIcon message="任务详情加载失败，请关闭后重试。" />
+    <ProcurementStagePage<DocumentDetail, DocumentForm>
+      sf={sf}
+      moduleKey={MODULE_TYPE}
+      listPath={LIST_PATH}
+      listBaseParams={{ type: 'SINGLE' }}
+      listToolbarText="仅显示单项采购类型的任务；编辑与发布以任务所处阶段为准（需先完成采购公告）"
+      extraFilters={extraFilters}
+      extraColumns={extraColumns}
+      editorTitle={(t) => `采购文件 · 编辑${t ? ` · ${t.taskNo}` : ''}`}
+      content={(d) => d?.notice?.content || d?.task?.content || ''}
+      buildDocData={(f, d) => ({
+        procurementTime: f.procurementTime,
+        responseDeposit: f.responseDeposit,
+        quoteDescription: f.quoteDescription,
+        purchaseItems: d?.purchaseItems ?? [],
+      })}
+      buildDocCtx={(p, content: string, d) => ({
+        projectName: p.name,
+        projectAbbr: p.nameAbbr,
+        undertaker: p.undertaker,
+        provinceCity: p.provinceCity,
+        siteLocation: p.siteLocation,
+        projectAddress: p.projectAddress,
+        content,
+        procurementNo: d?.notice?.procurementNo,
+        techQuality: d?.notice?.techQuality,
+        acceptanceMethod: d?.notice?.acceptanceMethod,
+        paymentMethod: d?.notice?.paymentMethod,
+      })}
+      docTitleSuffix="采购文件"
+      filenameSuffix="采购文件"
+      buildDocHtml={(docData, docCtx, title) => buildDocumentDocHtml(docData as DocumentData, docCtx, title)}
+      buildVarValues={(docData, docCtx) => buildDocumentVariableValues(docData as DocumentData, docCtx)}
+      previewModalTexts={{
+        confirmTitle: '确认发布采购文件？',
+        confirmDescription: '发布前将自动保存当前内容；发布后状态变更为「已完成」，任务状态流转到下一阶段。',
+        tipMessage: '请核对采购文件内容与采购清单，确认无误后点击「确认发布」。',
+      }}
+      extraFooterLeft={({ currentTask: t }) => (
+        <>
+          {t && (
+            <Button icon={<EyeOutlined />} onClick={handlePreviewContractTemplate}>
+              预览合同模板
+            </Button>
           )}
-          {currentTask && (
-            <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              {detail && !detail.reached && (
-                <Alert
-                  type="info"
-                  showIcon
-                  message="该采购任务尚未进入采购文件阶段（需先完成采购公告）。"
-                />
-              )}
-              {detail?.published && editable && (
-                <Alert
-                  type="warning"
-                  showIcon
-                  message="重新编辑模式：修改后请保存，发布状态保持「已完成」。"
-                />
-              )}
-
-            {/* 展示信息 */}
-            <Card size="small" title="展示信息">
-              <Descriptions column={3} size="small" bordered>
-                <Descriptions.Item label="采购内容">{content || '-'}</Descriptions.Item>
-                <Descriptions.Item label="采购编号">
-                  {detail?.notice?.procurementNo || '-'}
-                </Descriptions.Item>
-                <Descriptions.Item label="采购时间">{form.procurementTime || '-'}</Descriptions.Item>
-                <Descriptions.Item label="采购类型">
-                  {taskTypeLabel(currentTask.type)}
-                </Descriptions.Item>
-                <Descriptions.Item label="任务状态">
-                  {taskStatusLabel(currentTask.status)}
-                </Descriptions.Item>
-                <Descriptions.Item label="发布时间">
-                  {detail?.data?.publishedAt
-                    ? dayjs(detail.data.publishedAt).format('YYYY-MM-DD HH:mm')
-                    : '-'}
-                </Descriptions.Item>
-              </Descriptions>
-            </Card>
-
-            {/* 一、采购文件基本信息 */}
-            <Card size="small" title="一、采购文件基本信息">
-              <Row gutter={[16, 16]}>
-                <Col xs={24} md={8}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购时间</div>
-                  {editable ? (
-                    <DatePicker
-                      style={{ width: '100%' }}
-                      value={form.procurementTime ? dayjs(form.procurementTime) : null}
-                      onChange={(d) =>
-                        patchForm({ procurementTime: d ? d.format('YYYY-MM-DD') : null })
-                      }
-                    />
-                  ) : (
-                    <div style={{ minHeight: 22 }}>{form.procurementTime || '-'}</div>
-                  )}
-                </Col>
-                <Col xs={24} md={8}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>
-                    响应保证金（元）
-                  </div>
-                  {editable ? (
-                    <InputNumber
-                      style={{ width: '100%' }}
-                      min={0}
-                      precision={2}
-                      placeholder="请输入响应保证金金额"
-                      value={form.responseDeposit}
-                      onChange={(v) => patchForm({ responseDeposit: v ?? null })}
-                    />
-                  ) : (
-                    <div style={{ minHeight: 22 }}>
-                      {form.responseDeposit == null ? '-' : `${fmtAmount(form.responseDeposit)} 元`}
-                    </div>
-                  )}
-                </Col>
-                <Col xs={24} md={8}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购编号</div>
-                  <div style={{ minHeight: 22 }}>{detail?.notice?.procurementNo || '-'}</div>
-                </Col>
-              </Row>
-            </Card>
-
-            {/* 二、采购清单（只读，来自总采购清单） */}
-            <Card
-              size="small"
-              title="二、采购清单"
-              extra={
-                <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
-                  数据来自总采购清单，不可编辑；价格列由投标方填写
-                </span>
-              }
-            >
-              <Table
-                size="small"
-                rowKey={(_r, i) => String(i)}
-                columns={purchaseColumns}
-                dataSource={purchaseItems}
-                pagination={false}
-                scroll={{ x: 1100 }}
-                locale={{ emptyText: '暂无数据（总采购清单为空或尚未编制）' }}
-                summary={() =>
-                  purchaseItems.length ? (
-                    <>
-                      <Table.Summary.Row>
-                        <Table.Summary.Cell index={0} colSpan={8} align="center">
-                          <strong>合价合计</strong>
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell index={8}>
-                          <strong>{sumAmount(purchaseItems) || '-'}</strong>
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell index={9} />
-                      </Table.Summary.Row>
-                      <Table.Summary.Row>
-                        <Table.Summary.Cell index={0} colSpan={2} align="center">
-                          <strong>报价说明</strong>
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell index={2} colSpan={8}>
-                          {stripHtml(form.quoteDescription) || '-'}
-                        </Table.Summary.Cell>
-                      </Table.Summary.Row>
-                    </>
-                  ) : null
-                }
-              />
-            </Card>
-
-            {/* 三、报价说明（富文本） */}
-            <Card size="small" title="三、报价说明">
-              <RichTextEditor
-                value={form.quoteDescription}
-                onChange={(html) => patchForm({ quoteDescription: html })}
-                variableGroups={getProcurementVariableGroups(MODULE_TYPE)}
-                variableScope="procurement"
-                disabled={!editable}
-                minHeight={200}
-                placeholder="请填写报价说明"
-              />
-            </Card>
-
-          </Space>
-          )}
-        </Spin>
-        </EditorTabPage>
-      )}
-
-      {/* 统一预览 / 发布流程（批次四 · 任务 4.2）：发布前确认与发布后预览共用 */}
-      <PreviewPublishModal
-        open={modalMode !== null}
-        mode={modalMode ?? 'preview'}
-        moduleType={MODULE_TYPE}
-        taskId={taskId ?? undefined}
-        docHtml={rawDocHtml}
-        values={varValues}
-        publishing={publishing}
-        filename={exportFilename}
-        projectAbbr={project.nameAbbr}
-        content={content}
-        confirmTitle="确认发布采购文件？"
-        confirmDescription="发布前将自动保存当前内容；发布后状态变更为「已完成」，任务状态流转到下一阶段。"
-        tipMessage="请核对采购文件内容与采购清单，确认无误后点击「确认发布」。"
-        onPublish={handlePublish}
-        onClose={() => setModalMode(null)}
-      />
-
-      {/* 补充四：合同模板预览（注入技术质量/验收/付款标准后渲染，与导出所见即所得） */}
-      <Modal
-        title={`合同模板 · 预览${currentTask ? ` · ${currentTask.taskNo}` : ''}`}
-        width={1000}
-        centered
-        open={contractPreviewOpen}
-        onCancel={() => setContractPreviewOpen(false)}
-        styles={{ body: { maxHeight: 'calc(100vh - 220px)', overflowY: 'auto' } }}
-        footer={
-          <Space style={{ float: 'right' }}>
-            <Button onClick={() => setContractPreviewOpen(false)}>关闭</Button>
+          {t && (
             <Button icon={<FileWordOutlined />} onClick={handleExportContractTemplate}>
               导出合同模板
             </Button>
-          </Space>
-        }
-      >
-        {/* 容器标记：预览区按**弹窗自身宽度**降级（DESIGN.md §10.2） */}
-        <div className="cq">
-          <div
-            className="doc-preview"
-            style={{
-              maxHeight: '60vh',
-              minHeight: 120,
-              overflow: 'auto',
-              border: '1px solid var(--cms-hairline-soft)',
-              // padding 交由 .doc-preview 做容器级收敛（DESIGN.md §10.2）
-            }}
-            dangerouslySetInnerHTML={{
-              __html: sanitizeHtml(highlightPlaceholders(contractHtml)) || '<p style="color:var(--cms-muted-soft)">暂无内容</p>',
-            }}
-          />
-        </div>
-      </Modal>
-    </Space>
+          )}
+        </>
+      )}
+      renderAfterEditor={({ currentTask: t }) => (
+        /* 补充四：合同模板预览（注入技术质量/验收/付款标准后渲染，与导出所见即所得） */
+        <Modal
+          title={`合同模板 · 预览${t ? ` · ${t.taskNo}` : ''}`}
+          width={1000}
+          centered
+          open={contractPreviewOpen}
+          onCancel={() => setContractPreviewOpen(false)}
+          styles={{ body: { maxHeight: 'calc(100vh - 220px)', overflowY: 'auto' } }}
+          footer={
+            <Space style={{ float: 'right' }}>
+              <Button onClick={() => setContractPreviewOpen(false)}>关闭</Button>
+              <Button icon={<FileWordOutlined />} onClick={handleExportContractTemplate}>
+                导出合同模板
+              </Button>
+            </Space>
+          }
+        >
+          <div className="cq">
+            <div
+              className="doc-preview"
+              style={{ maxHeight: '60vh', minHeight: 120, overflow: 'auto', border: '1px solid var(--cms-hairline-soft)' }}
+              dangerouslySetInnerHTML={{
+                __html: sanitizeHtml(highlightPlaceholders(contractHtml)) || '<p style="color:var(--cms-muted-soft)">暂无内容</p>',
+              }}
+            />
+          </div>
+        </Modal>
+      )}
+    >
+      {({ currentTask }) => (
+        <>
+          {detail && !detail.reached && (
+            <Alert type="info" showIcon message="该采购任务尚未进入采购文件阶段（需先完成采购公告）。" />
+          )}
+          {detail?.published && editable && (
+            <Alert type="warning" showIcon message="重新编辑模式：修改后请保存，发布状态保持「已完成」。" />
+          )}
+
+          {/* 展示信息 */}
+          <Card size="small" title="展示信息">
+            <Descriptions column={3} size="small" bordered>
+              <Descriptions.Item label="采购内容">{content || '-'}</Descriptions.Item>
+              <Descriptions.Item label="采购编号">{detail?.notice?.procurementNo || '-'}</Descriptions.Item>
+              <Descriptions.Item label="采购时间">{form.procurementTime || '-'}</Descriptions.Item>
+              <Descriptions.Item label="采购类型">
+                {taskTypeLabel(currentTask.type)}
+              </Descriptions.Item>
+              <Descriptions.Item label="任务状态">
+                {taskStatusLabel(currentTask.status)}
+              </Descriptions.Item>
+              <Descriptions.Item label="发布时间">
+                {detail?.data?.publishedAt ? dayjs(detail.data.publishedAt).format('YYYY-MM-DD HH:mm') : '-'}
+              </Descriptions.Item>
+            </Descriptions>
+          </Card>
+
+          {/* 一、采购文件基本信息 */}
+          <Card size="small" title="一、采购文件基本信息">
+            <Row gutter={[16, 16]}>
+              <Col xs={24} md={8}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购时间</div>
+                {editable ? (
+                  <DatePicker
+                    style={{ width: '100%' }}
+                    value={form.procurementTime ? dayjs(form.procurementTime) : null}
+                    onChange={(d) => patchForm({ procurementTime: d ? d.format('YYYY-MM-DD') : null })}
+                  />
+                ) : (
+                  <div style={{ minHeight: 22 }}>{form.procurementTime || '-'}</div>
+                )}
+              </Col>
+              <Col xs={24} md={8}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>响应保证金（元）</div>
+                {editable ? (
+                  <InputNumber
+                    style={{ width: '100%' }}
+                    min={0}
+                    precision={2}
+                    placeholder="请输入响应保证金金额"
+                    value={form.responseDeposit}
+                    onChange={(v) => patchForm({ responseDeposit: v ?? null })}
+                  />
+                ) : (
+                  <div style={{ minHeight: 22 }}>
+                    {form.responseDeposit == null ? '-' : `${fmtAmount(form.responseDeposit)} 元`}
+                  </div>
+                )}
+              </Col>
+              <Col xs={24} md={8}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购编号</div>
+                <div style={{ minHeight: 22 }}>{detail?.notice?.procurementNo || '-'}</div>
+              </Col>
+            </Row>
+          </Card>
+
+          {/* 二、采购清单（只读，来自总采购清单） */}
+          <Card
+            size="small"
+            title="二、采购清单"
+            extra={
+              <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
+                数据来自总采购清单，不可编辑；价格列由投标方填写
+              </span>
+            }
+          >
+            <Table
+              size="small"
+              rowKey={(_r, i) => String(i)}
+              columns={purchaseColumns}
+              dataSource={purchaseItems}
+              pagination={false}
+              scroll={{ x: 1100 }}
+              locale={{ emptyText: '暂无数据（总采购清单为空或尚未编制）' }}
+              summary={() =>
+                purchaseItems.length ? (
+                  <>
+                    <Table.Summary.Row>
+                      <Table.Summary.Cell index={0} colSpan={8} align="center">
+                        <strong>合价合计</strong>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={8}>
+                        <strong>{sumAmount(purchaseItems) || '-'}</strong>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={9} />
+                    </Table.Summary.Row>
+                    <Table.Summary.Row>
+                      <Table.Summary.Cell index={0} colSpan={2} align="center">
+                        <strong>报价说明</strong>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={2} colSpan={8}>
+                        {stripHtml(form.quoteDescription) || '-'}
+                      </Table.Summary.Cell>
+                    </Table.Summary.Row>
+                  </>
+                ) : null
+              }
+            />
+          </Card>
+
+          {/* 三、报价说明（富文本） */}
+          <Card size="small" title="三、报价说明">
+            <RichTextEditor
+              value={form.quoteDescription}
+              onChange={(html) => patchForm({ quoteDescription: html })}
+              variableGroups={getProcurementVariableGroups(MODULE_TYPE)}
+              variableScope="procurement"
+              disabled={!editable}
+              minHeight={200}
+              placeholder="请填写报价说明"
+            />
+          </Card>
+        </>
+      )}
+    </ProcurementStagePage>
   );
 }
