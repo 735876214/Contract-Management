@@ -65,6 +65,11 @@ export interface FinanceFactoringRow {
   supplierName: string;
   contractCode: string;
   contractName: string;
+  /**
+   * `include.contract` 的原始关联对象（后端 `...r` 把关系一并铺平下发）：
+   * `{ id, code, name, supplier: { name } }`。序列化后保留在行上，故列入键集。
+   */
+  contract?: { id: Id; code: string; name: string; supplier: { name: string } | null } | null;
 }
 
 /** 保理费用台账行**可能出现**的全部键（序列化后的 literal 键）。 */
@@ -86,6 +91,7 @@ export const FINANCE_FACTORING_ROW_KEYS = [
   'supplierName',
   'contractCode',
   'contractName',
+  'contract',
 ] as const;
 
 /** 保理台账合计（`totals`，已过 num+round → number）。 */

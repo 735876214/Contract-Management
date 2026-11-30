@@ -87,11 +87,15 @@ describe('集成 · 采购任务域接口契约（响应字段集 / 请求参数
     assert.equal(total.frozen, false, 'stage=0 时未冻结');
     assert.ok(Array.isArray(total.items), 'items 应为数组');
     // 无明细时用一条手工行验证键集（list 为空不构成「键集」证据）
+    // ⚠️ materialBaseId 是必填外键（→ MaterialBase），必须先建真实基础库记录，不能塞假 id（否则 FK 违反）
+    const material = await ctx.prisma.materialBase.create({
+      data: { name: `集成测试物资 ${Date.now()}`, spec: '规格' } as any,
+    });
     await ctx.prisma.procurementTotalItem.create({
       data: {
         projectId: project.id,
         taskId: task.id,
-        materialBaseId: 'mb-x',
+        materialBaseId: material.id,
         materialName: '测试物资',
         spec: '规格',
         unit: '吨',

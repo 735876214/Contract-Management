@@ -53,14 +53,18 @@ describe('集成 · 多域接口契约（响应行字段集）', () => {
   it('分包商行字段集与声明一致（列表项含 ledgerCount）', async () => {
     const project = await makeProject(ctx.prisma, 'shape-subcontractor');
     const svc = ctx.get<SubcontractorService>(SubcontractorService);
+    const name = `分包商 ${Date.now()}`;
     await ctx.prisma.subcontractor.create({
-      data: { projectId: project.id, name: `分包商 ${Date.now()}`, status: 1 } as any,
+      data: { projectId: project.id, name, status: 1 } as any,
     });
-    const res: any = await svc.findAll({ page: 1, pageSize: 10 }, project.id);
-    assert.equal(res.list.length, 1);
+    const res: any = await svc.findAll({ page: 1, pageSize: 50 }, project.id);
+    // ⚠️ supplier.share.scope 默认 GLOBAL：findAll 不按 projectId 过滤，会看到同一次运行里
+    // 其它 spec 建的分包商，故不能断言列表恰好 1 条——按名字定位自建的那行做键集校验即可。
+    const row = res.list.find((r: any) => r.name === name);
+    assert.ok(row, '应能取到本用例创建的分包商行');
     const declared = readWebTypeKeys('web/src/api/types/subcontractor.ts', 'SUBCONTRACTOR_ROW_KEYS');
     // projectId 可空、ledgerCount 列表项恒有；其余按声明
-    assertRowKeys(res.list[0], declared, '分包商行');
+    assertRowKeys(row, declared, '分包商行');
   });
 
   it('保理费用台账行字段集与声明一致（金额是 Decimal string）', async () => {
