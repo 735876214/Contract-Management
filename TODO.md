@@ -63,11 +63,6 @@
 阻塞原因：需业务明确承担「AI 写库出错」的责任边界，并确认上述 5 条作为产品口径写进
 `.claude/rules/product-decisions.md`。在那之前只做只读。
 
-- **采购 6 个单据页面仍高度同构**：`web/src/pages/Procurement/{FrameworkExplanation,PreMeetingMinutes,Notice,
-  Document,ResultReport,PriceCompare}.tsx` 各 720–990 行，跨文件 10 行以上的重复窗口 24–44 处/对。
-  变量映射与下载 helper 已收口（`utils/projectVars.ts` / `utils/blobDownload.ts`），页面骨架仍应向
-  `components/procurement/ModuleListPage` + `EditorTabPage` 继续收敛。
-
 - **前端剩余约 180 个 API 端点仍是 `any`**（2026-11-24 类型化收口的剩余面）：
   台账 / 付款 / 结算 / 合同 5 个域的主路径已 typed（`web/src/api/types/`），其余仍是 `http.get<any, any>`，
   集中在 `procurementTaskApi`(30) / `aiApi`(25) / `financeApi`(19) / `invoiceApi`(15) / `receiptOrderApi`(13) /

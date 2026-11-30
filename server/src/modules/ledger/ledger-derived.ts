@@ -36,10 +36,24 @@ export function isFilledNumber(v: unknown): boolean {
   return Number.isFinite(Number(v));
 }
 
-/** 百分比（两位小数）；分母缺失或为 0 时返回 `null`（**不返回 0**，0 是个断言） */
+/**
+ * 数值归一：非有限（`NaN`/`±Infinity`）→ `0`，与 `@cms/calc` 的 `num()`/求和口径一致。
+ *
+ * 为什么必须有它：`round2(Infinity)` / `round2(NaN)` **都返回 0**（`round` 对非有限返回 `null`，
+ * `round2` 兜 `?? 0`）。若直接把非有限输入喂进 `deriveLedgerAmounts` 的算式，脏数据会被**静默
+ * 变成"0 元"**——比"未知(null)"更危险（隐瞒了数据异常，产出一个看起来正常的错数）。
+ * 归一成 0 后：`settleRatio` 的分母为 0 → `null`（不可计算），不会谎报"结算 0%"。
+ * （正常的 `0` 不受影响，仍与 `isFilledNumber` 的"显式 0 是真实 0"口径并存。）
+ */
+function finiteOr0(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** 百分比（两位小数）；分母缺失、为 0 或非有限时返回 `null`（**不返回 0**，0 是个断言） */
 export function ratioPctOrNull(numerator: number, denominator: number): number | null {
-  if (!denominator) return null;
-  return round2(((Number(numerator) || 0) / denominator) * 100);
+  if (!denominator || !Number.isFinite(denominator)) return null;
+  return round2(((Number.isFinite(numerator) ? numerator : 0) / denominator) * 100);
 }
 
 export interface LedgerDerivedInput {
@@ -86,17 +100,17 @@ export interface LedgerDerivedFields {
 // @metric: ledger-derived-amounts
 export function deriveLedgerAmounts(input: LedgerDerivedInput): LedgerDerivedFields {
   const amountFilled = isFilledNumber(input.amount);
-  const amount = amountFilled ? round2(Number(input.amount)) : 0;
-  const cumPaid = round2(input.cumPaidAmount);
-  const cumSettle = round2(input.cumSettleAmount);
-  const audited = round2(input.auditedSettleAmount);
+  const amount = amountFilled ? round2(finiteOr0(input.amount)) : 0;
+  const cumPaid = round2(finiteOr0(input.cumPaidAmount));
+  const cumSettle = round2(finiteOr0(input.cumSettleAmount));
+  const audited = round2(finiteOr0(input.auditedSettleAmount));
   const payRatioFilled = isFilledNumber(input.payRatio);
 
   /**
    * 100% 欠款基数 = 审定结算额，其权威来源是**总结算书中的结算额**；无总结算书时退回「开累结算额」。
    * （业务口径 2026-11-19，用户确认。与合同额无关 → 不再依赖 amountFilled，合同未填金额也能算。）
    */
-  const debtBase = isFilledNumber(input.finalSettleAmount) ? round2(Number(input.finalSettleAmount)) : cumSettle;
+  const debtBase = isFilledNumber(input.finalSettleAmount) ? round2(finiteOr0(input.finalSettleAmount)) : cumSettle;
 
   const payableAmount = payRatioFilled ? round2(audited * Number(input.payRatio)) : null;
 
@@ -128,7 +142,7 @@ export function deriveTaxSplit(
   // 税率单轨百分数（13 = 13%）：含税 = 税前 × (1 + pct/100)
   const denominator = 1 + Number(taxRatePct) / 100;
   if (!Number.isFinite(denominator) || denominator === 0) return { beforeTax: null, inputTax: null };
-  const total = round2(amountWithTax);
+  const total = round2(finiteOr0(amountWithTax));
   const beforeTax = round2(total / denominator);
   return { beforeTax, inputTax: round2(total - beforeTax) };
 }

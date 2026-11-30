@@ -103,6 +103,9 @@ secret === 'cms-super-secret-key' → throw Error(...)
 3. **付款文案「65.00 超过 = 65.00」**：`paid`/`limit` 都 `toFixed(2)` 时差 <0.005 会显示相等却称超过（如 `paid=65.001`、`limit=65`）。**修复**：默认 2 位，2 位相等时提 4 位，仍相等退化为「略高于上限」，绝不「X 超过 X」。
 验证：`npm test` 1305/1305 ✓、`nest build` exit 0 ✓。回归锁见 `test/amountAlert.spec.mts` 的「深度A/深度B」两个 describe。
 
+#### P3-6 `ledger-derived` 深测发现：非有限输入被 `round2` 静默变"0 元" — ✅ 已修复（2026-11-30 追加）
+P3-5 同款缺陷模式在台账核心口径 `modules/ledger/ledger-derived.ts` 的孪生代码。根因：`round2(Infinity)` 与 `round2(NaN)` **都返回 0**（`round` 对非有限返回 `null`、`round2` 兜 `?? 0`），而 `deriveLedgerAmounts` 的数值入参直接 `round2`——脏数据会被**静默变成"0 元"错数**（比"未知 null"更危险，隐瞒数据异常、产出看起来正常的错数）。`ratioPctOrNull` 也只有 `Number(x)||0`（不挡 `Infinity`）、`deriveTaxSplit` 的 `round2(amountWithTax)` 同理。虽真实调用链的值都经 `num()`/SQL 归一（Infinity 不可达），但作为 `@metric` 登记的**核心口径单一实现**，加固输入防御是合理工程。**修复**：新增 `finiteOr0()`（非有限→0，与 `num()` 同口径），应用到 `deriveLedgerAmounts`（amount/cumPaid/cumSettle/audited/finalSettle）、`deriveTaxSplit`、`ratioPctOrNull`（分子+分母都防）。验证：`npm test` 1314/1314 ✓、`nest build` exit 0 ✓。回归锁：`test/ledgerDerived.spec.mts` 两个「深度」describe（9 用例）。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）

@@ -252,3 +252,121 @@ describe('台账 · 开累发票税前金额与进项税额（发票派生）', 
     assert.deepEqual(got, { beforeTax: 0, inputTax: 0, incomplete: 0 });
   });
 });
+
+/**
+ * ============================================================================
+ * 深度边界测试（2026-11-30，结合源码逐行对照 · 仿 amount-alert P3-5）
+ * ============================================================================
+ *
+ * 核心锁一个根因：`round2(Infinity)` 和 `round2(NaN)` **都返回 0**（`round` 对非有限返回 null，
+ * `round2` 兜 `?? 0`）。若把非有限值直接喂进算式，脏数据会被**静默变成"0 元"**——比"未知(null)"
+ * 更危险（产出看起来正常的错数、隐瞒数据异常）。修复后所有数值入参先经 `finiteOr0` 归一
+ * （与 `@cms/calc` 的 `num()`/求和口径一致：非有限 → 0 = "没有这笔钱"）。
+ *
+ * 另一层：`ratioPctOrNull` 是导出函数，未来可能被直接调用，分子也要防非有限（不只靠 `|| 0`）。
+ */
+describe('深度：非有限输入（NaN/Infinity）不得静默变"0 元"错数', () => {
+  it('cumSettleAmount=Infinity/NaN → 归 0；结算比例按分母 0 判不可计算，不谎报 0%', () => {
+    for (const bad of [Infinity, -Infinity, Number.NaN]) {
+      const r = deriveLedgerAmounts({
+        amount: 1_000_000,
+        cumSettleAmount: bad,
+        cumPaidAmount: 0,
+        auditedSettleAmount: 0,
+        payRatio: 1,
+      });
+      // 结算额归 0 → 占合同比例 0%（"没结算"是事实表达）；但绝不产出 Infinity/NaN 数值。
+      assert.equal(r.settleRatio, 0, `cumSettle=${String(bad)} 归 0 后占合同比例 0%`);
+      assert.equal(Number.isFinite(r.debt100 as number), true, '派生金额不得是 NaN/Infinity');
+      assert.equal(Number.isFinite(r.payableAmount as number), true);
+    }
+  });
+
+  it('auditedSettleAmount=NaN/Infinity → 归 0；应付款不再凭空算出 NaN', () => {
+    const r = deriveLedgerAmounts({
+      amount: 1_000_000,
+      cumSettleAmount: 0,
+      cumPaidAmount: 0,
+      auditedSettleAmount: Number.NaN,
+      payRatio: 0.8,
+    });
+    assert.equal(r.payableAmount, 0, '审定结算坏值归 0 → 应付 0（不是 NaN）');
+    assert.equal(Number.isFinite(r.unpaidAmount as number), true);
+  });
+
+  it('cumPaidAmount=Infinity → 归 0（当作"没付款"），而非让欠款变 -Infinity', () => {
+    const r = deriveLedgerAmounts({
+      amount: 1_000_000,
+      cumSettleAmount: 1_000_000,
+      cumPaidAmount: Infinity,
+      auditedSettleAmount: 1_000_000,
+      payRatio: 1,
+    });
+    assert.equal(Number.isFinite(r.unpaidAmount as number), true, '已付款坏值不得让应付未付变 -Infinity');
+    assert.equal(r.debt100, 1_000_000, '付款归 0 → 100% 欠款 = 结算 100万 − 0');
+  });
+
+  it('finalSettleAmount=Infinity → 归 0 后作为 100% 欠款基数（不产出 Infinity）', () => {
+    const r = deriveLedgerAmounts({
+      amount: 1_000_000,
+      cumSettleAmount: 1_000_000,
+      cumPaidAmount: 0,
+      auditedSettleAmount: 1_000_000,
+      finalSettleAmount: Infinity,
+      payRatio: 1,
+    });
+    assert.equal(Number.isFinite(r.debt100 as number), true);
+  });
+
+  it('ratioPctOrNull：分子为 Infinity/NaN → 当 0；分母为 Infinity → 不可计算', () => {
+    assert.equal(ratioPctOrNull(Infinity, 100), 0, '分子坏值归 0');
+    assert.equal(ratioPctOrNull(Number.NaN, 100), 0);
+    assert.equal(ratioPctOrNull(50, Infinity), null, '分母 ∞ / 0 都判不可计算');
+    assert.equal(ratioPctOrNull(50, 0), null);
+  });
+
+  it('deriveTaxSplit：含税为 Infinity/NaN → 归 0（不产出 NaN 税额）', () => {
+    for (const bad of [Infinity, Number.NaN]) {
+      const r = deriveTaxSplit(bad, 13);
+      assert.equal(Number.isFinite(r.beforeTax as number), true, `含税=${String(bad)} 不得产 NaN`);
+      assert.equal(Number.isFinite(r.inputTax as number), true);
+    }
+  });
+});
+
+describe('深度：大额与浮点边界（不因舍入丢分/失真）', () => {
+  it('两倍于 2^53 的合同额：比例仍按两位小数、派生金额不崩', () => {
+    // 9007199254740993 超出 IEEE754 精确整数范围，但 round2 后仍应是有限数值
+    const r = deriveLedgerAmounts({
+      amount: 9_007_199_254_740_993,
+      cumSettleAmount: 9_007_199_254_740_993,
+      cumPaidAmount: 0,
+      auditedSettleAmount: 9_007_199_254_740_993,
+      payRatio: 1,
+    });
+    assert.equal(r.settleRatio, 100, '结算 = 合同额 → 100%');
+    assert.equal(Number.isFinite(r.debt100 as number), true);
+  });
+
+  it('1/3 这类比例按 round2 收敛（33.33，不是 33.3333）', () => {
+    const r = deriveLedgerAmounts({
+      amount: 3,
+      cumSettleAmount: 1,
+      cumPaidAmount: 0,
+      auditedSettleAmount: 1,
+      payRatio: 0.3333,
+    });
+    assert.equal(r.settleRatio, 33.33);
+  });
+
+  it('负数欠款不被抹平（0 元合同却付款 → 负数暴露数据异常）', () => {
+    const r = deriveLedgerAmounts({
+      amount: 0,
+      cumSettleAmount: 0,
+      cumPaidAmount: 500,
+      auditedSettleAmount: 0,
+      payRatio: 1,
+    });
+    assert.equal(r.debt100, -500, '负数是该被看见的异常，不能抹平成 0');
+  });
+});
