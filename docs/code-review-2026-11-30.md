@@ -79,8 +79,11 @@ export type ProjectWritePayload = Partial<Pick<ProjectRow,
 ### 建议 1：`FinanceFactoringRow.contract` 声明为可选但列入"必现"键集
 `web/src/api/types/finance.ts`：`contract?` 是 optional，却加入 `FINANCE_FACTORING_ROW_KEYS`（契约测试按「必现」断言 `missing`）。当前后端 `FactoringCost.contractId` 非空 + `include.contract`，故恒存在、测试通过。**潜在脆弱**：若将来允许无合同保理行，测试会误红。建议：要么去掉 `?`（既然恒在），要么契约测试对该键单独放宽。一行注释说明即可。
 
-### 建议 2：`archive()` 重复计算 `chainIds`
-`contract.service.ts` `archive()` 先调 `archiveCheck()`（内部已 `contractChainIds`），随后又 `contractChainIds` 一次。属**重构前既有**的行为，本次未引入，但既然在动这块，可顺手复用（非阻塞，可留作后续）。
+### 建议 2：`archive()` 重复计算 `chainIds` ✅ 已修复
+`contract.service.ts` `archive()` 原先调 `archiveCheck()`（内部已 `contractChainIds`），随后又 `contractChainIds` 一次。
+**已修**：抽出私有 `runArchiveCheckCore()` 返回 `{ check, chainIds }`，`archive()` 复用同一次 `chainIds`
+（公开 `archiveCheck()` 仍只返 `check`，不把 `chainIds` 泄进 HTTP 响应）；归档链路 `contractChainIds` 由 2 次降为 1 次。
+验证：build ✓ / contract-archive int 6/6 ✓ / npm test 1276 ✓。
 
 ### 建议 3：`business.ts` 28 个 `unknown` 端点无集中清单
 便于后续「按域收口」追踪，建议在 TODO 或代码注释里列一份「尚未真正类型化的端点清单」，避免「0 any」给人已完成的错觉。

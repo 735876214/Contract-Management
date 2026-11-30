@@ -205,6 +205,21 @@ export class ContractService {
    * 口径见 `.claude/rules/document-relationships.md` §5.2。
    */
   async archiveCheck(id: string, projectId: string) {
+    return (await this.runArchiveCheckCore(id, projectId)).check;
+  }
+
+  /**
+   * `archiveCheck` 的核心实现：返回检查结果**与**链成员 `chainIds`。
+   *
+   * 拆出来是为了让 `archive()` 复用同一次 `contractChainIds` 结果（归档要按链锁定，
+   * 检查也要按链取下游）——否则 `archive()` → `archiveCheck()` → 再 `contractChainIds()`，
+   * 同一份链要查两遍。公开的 `archiveCheck()` 只返回 `check`（不把 `chainIds` 泄进 HTTP 响应，
+   * 保持 `ContractArchiveCheckResult` 契约不外扩）。
+   */
+  private async runArchiveCheckCore(
+    id: string,
+    projectId: string,
+  ): Promise<{ check: { canArchive: boolean; blockers: string[]; warnings: string[]; archivedAt: any; archivedBy: any; execStatus: any }; chainIds: string[] }> {
     const c = await this.prisma.contract.findFirst({ where: { id, projectId } });
     if (!c) throw new NotFoundException('合同不存在');
     const chainIds = await contractChainIds(this.prisma, id);
@@ -243,7 +258,10 @@ export class ContractService {
       pendingInvoiceCount: scan.pendingInvoices,
       unpaidAmount,
     });
-    return { ...result, archivedAt: c.archivedAt, archivedBy: c.archivedBy, execStatus: c.execStatus };
+    return {
+      check: { ...result, archivedAt: c.archivedAt, archivedBy: c.archivedBy, execStatus: c.execStatus },
+      chainIds,
+    };
   }
 
   /** 归档（单向）：检查通过后写入 archivedAt/archivedBy，并记一条变更日志 */
@@ -254,13 +272,13 @@ export class ContractService {
     });
     if (!c) throw new NotFoundException('合同不存在');
     if (c.archivedAt) throw new BadRequestException('合同已归档（单向归档，不提供解除归档）');
-    const check = await this.archiveCheck(id, projectId);
+    // 检查与链成员一次算清：归档要按链锁定，检查也要按链取下游——复用同一次 contractChainIds
+    const { check, chainIds } = await this.runArchiveCheckCore(id, projectId);
     if (!check.canArchive) {
       throw new BadRequestException(`合同归档前需先完成以下事项：${check.blockers.join('；')}`);
     }
     const operator = user?.realName || user?.username || '系统';
     // 归档以**合同链**为单位：主合同与其补充协议一起锁定（否则归档后可继续新增/修改补充协议）
-    const chainIds = await contractChainIds(this.prisma, id);
     await this.prisma.$transaction(async (tx) => {
       await tx.contract.updateMany({
         where: { id: { in: chainIds } },
