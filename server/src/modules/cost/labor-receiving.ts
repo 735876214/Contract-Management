@@ -19,6 +19,7 @@
 // 舍入唯一实现在 calc 引擎（字符串位移，半值远离零）；此前私有 r() 用 Math.round(v*p)/p，
 // 8.165→8.16、1234567.005 丢 1 分，与全站口径漂移。money.ts 零第三方依赖，不破坏 .mts 可加载性。
 import { round } from '@cms/calc/money';
+import { num } from '@cms/calc/numeric';
 
 export interface DeriveReceivingInput {
   /** 上期末累计（由 service 按期链式推出；首期 0） */
@@ -56,17 +57,15 @@ export interface DerivedReceivingRow {
   actualLossRate: number | null;
 }
 
-/** 数值清洗：null/undefined/''/NaN → null，否则 Number */
-function n(v: unknown): number | null {
-  if (v === null || v === undefined || v === '') return null;
-  const x = Number(v);
-  return Number.isFinite(x) ? x : null;
-}
-
-/** 四舍五入到指定位数；入参 null → null（委托 calc 统一引擎） */
-function r(v: number | null, digits: number): number | null {
-  return round(v, digits);
-}
+/**
+ * 数值清洗 `n` 与舍入 `r` 直接复用 `@cms/calc` 的单一实现（不在此处复制一份）。
+ *
+ * 曾各自手写：`n()` 与 `num()` 逻辑逐字相同（`null/undefined/'' → null`、`Number.isFinite` 守非有限），
+ * `r(v,d)` 就是 `round(v,d)`（`round` 对非有限已 null 透传）。复制两份=口径漂移隐患
+ * （将来 calc 的 `num`/`round` 改了而这里没跟上，就会悄悄分叉）。别名保留调用点可读性。
+ */
+const n = num;
+const r = round;
 
 export function deriveReceivingRow(input: DeriveReceivingInput): DerivedReceivingRow {
   const prevCum = n(input.prevCum);

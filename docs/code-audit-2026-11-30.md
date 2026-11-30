@@ -121,6 +121,10 @@ P3-5/6/7 三处金额核心（`amount-alert`/`ledger-derived`/`overdue-calculato
 
 > 顺带核查（**未改，非真 bug**）：`contract-chain-queries`/`settlement.service` 的 `(map.get||0)+(Number(qty)||0)` 求和、`cost/monthly-profit-loss` 的 `round2(Number(x)||0)`、`procurement-task-shared#toWan` 的 `round2((yuan||0)/10000)`——这些的 `qty`/金额均来自 Prisma `Decimal` 列（DB 保证有限或 NULL，Infinity 不可达），且 `round2` 在末端兜底把非有限值收成 0（静默清零而非爆炸/误判），无实际影响，按"精准修改"原则不动。
 
+#### P3-10 维度切换：`cost` 模块派生层审查 — ✅ 健全 + `n/r` 去重（2026-11-30 追加）
+对 `monthly-profit-loss.service` / `labor-receiving.ts`（甲供材节超、加权单价、月度盈亏）做深度审查。**结论：口径实现健全，无 Infinity/NaN 缺陷**——与前几个模块"先 `Number||0` 后补 `finiteOr`"不同，这些**从一开始**就用清洗函数：`labor-receiving` 的 `n()`（≡ `num()`，`null/''/NaN → null`）、`r()`（≡ `round()`）；`monthly-profit-loss` 的 `amountOf()` 用 `Number.isFinite` 严判、`nullableSum()` 任一行未知即 null（未知≠0）、`weightedUnitPrice()` 用 `num` + 分母 0 守卫。这些是**正确范式**，无需加固。
+**唯一收敛**：`labor-receiving.ts` 的私有 `n`/`r` 是 `@cms/calc` 的 `num`/`round` 的逐字复制品（逐值验证 20 个边界值完全等价，含 `''`/`'  '`/`true`/`[]`/`-0`）。复制两份=口径漂移隐患（calc 改了而这里没跟上就分叉）。**修复**：删本地实现，`const n = num; const r = round;`（别名保留调用点可读性）。锁定：`laborReceiving.spec.mts`（12 用例，三态/负数/边界）行为逐位不变。验证：`npm test` 1327/1327 ✓、`nest build` exit 0 ✓。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）
