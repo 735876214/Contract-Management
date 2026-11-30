@@ -151,6 +151,10 @@ export interface ProcurementStagePageProps<TDetail extends StageFormDetailBase, 
     detail: TDetail | null;
     currentTask: TDetail['task'];
     editable: boolean;
+    /** 当前任务 id（导入等操作需要） */
+    taskId: string | null;
+    /** 重新拉详情（导入完成后刷新用） */
+    loadDetail: (id: string) => void;
   }) => ReactNode;
 }
 
@@ -204,6 +208,7 @@ export default function ProcurementStagePage<TDetail extends StageFormDetailBase
     project,
     viewRow,
     setViewRow,
+    loadDetail,
   } = sf;
   const currentTask = currentTaskRaw as TDetail['task'];
 
@@ -323,7 +328,7 @@ export default function ProcurementStagePage<TDetail extends StageFormDetailBase
             )}
             {currentTask && (
               <Space direction="vertical" size={12} style={{ width: '100%' }}>
-                {children({ docData, docCtx, content, form, detail, currentTask, editable })}
+                {children({ docData, docCtx, content, form, detail, currentTask, editable, taskId, loadDetail })}
               </Space>
             )}
           </Spin>

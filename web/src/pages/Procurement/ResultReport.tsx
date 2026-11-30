@@ -1,23 +1,31 @@
 import { useMemo, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Col, DatePicker, Descriptions, Input, InputNumber, Row, Space, Spin, Table, Tag, Tooltip } from 'antd';
+import { Alert, Button, Card, Checkbox, Col, DatePicker, Descriptions, Input, InputNumber, Row, Space, Table, Tag, Tooltip } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
-import { EyeOutlined, FileWordOutlined, SendOutlined, RollbackOutlined } from '@ant-design/icons';
+import { RollbackOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { procurementTaskApi } from '@/api/modules';
 import { taskStatusLabel, taskTypeLabel } from '@/constants/procurementWorkflow';
 import ImportButton from '@/components/ImportButton';
-import PreviewPublishModal from '@/components/PreviewPublishModal';
 import BidderPanel from '@/components/procurement/BidderPanel';
-import TaskViewModal from '@/components/procurement/TaskViewModal';
-import ModuleListPage, { moduleStatusOf, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
-import { exportProcurementWord } from '@/utils/procurementExport';
-import EditorTabPage from '@/components/editor/EditorTabPage';
+import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
+import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/procurement/result-report';
-import { buildResultReportDocHtml, buildResultReportVariableValues, defaultFinalPrice, fmtAmount, rankByFirstRound, rankBySecondRound, type RankedSupplier, type ResultCandidate, type ResultReportData, type ResultSupplier } from '@/utils/procurementResultReport';
+import {
+  buildResultReportDocHtml,
+  buildResultReportVariableValues,
+  defaultFinalPrice,
+  fmtAmount,
+  rankByFirstRound,
+  rankBySecondRound,
+  type RankedSupplier,
+  type ResultCandidate,
+  type ResultReportData,
+  type ResultSupplier,
+} from '@/utils/procurementResultReport';
 
 /** 模块类型（与采购模板 moduleType、变量占位符前缀一致） */
 const MODULE_TYPE = 'RESULT_REPORT';
@@ -91,6 +99,9 @@ const EMPTY_FORM: ResultForm = {
 };
 
 export default function ResultReport() {
+  const [suppliers, setSuppliers] = useState<ResultSupplier[]>([]);
+  const [candidates, setCandidates] = useState<ResultCandidate[]>([]);
+
   const sf = useProcurementStageForm<ResultDetail, ResultForm>({
     moduleType: MODULE_TYPE,
     listPath: LIST_PATH,
@@ -133,39 +144,18 @@ export default function ResultReport() {
     publishSuccessMessage: '已发布，成交报告状态变更为「已完成」',
   });
   const {
-    tabRefresh,
     taskId,
-    listRefresh,
-    handleDeleteModule,
-    handleViewRow,
-    editRow,
-    handleRowExport,
     detail,
-    detailLoading,
     form,
     patchForm,
     currentTask: currentTaskRaw,
     editable,
-    dirty,
-    saving,
-    publishing,
-    modalMode,
     setModalMode,
-    openPublishPreview,
-    handlePublish,
-    handleSave,
-    project,
-    viewRow,
-    setViewRow,
     editorTab,
     setDirty,
-    loadDetail,
   } = sf;
   const currentTask = currentTaskRaw as ResultDetail['task'] | null;
   const content = detail?.content || currentTask?.content || '';
-
-  const [suppliers, setSuppliers] = useState<ResultSupplier[]>([]);
-  const [candidates, setCandidates] = useState<ResultCandidate[]>([]);
 
   /** 开启报价情况表（第一轮报价不含税总额升序） */
   const firstRoundRows = useMemo(() => rankByFirstRound(suppliers), [suppliers]);
@@ -225,63 +215,6 @@ export default function ResultReport() {
         }
       },
     });
-  };
-
-  const reportData = useMemo<ResultReportData>(
-    () => ({
-      unitCount: form.unitCount,
-      openTime: form.openTime,
-      openPlace: form.openPlace,
-      reviewMembers: form.reviewMembers,
-      approvedCount: form.approvedCount,
-      participantCount: form.participantCount,
-      abstainCount: form.abstainCount,
-      validFileCount: form.validFileCount,
-      suppliers,
-      candidates,
-    }),
-    [form, suppliers, candidates],
-  );
-
-  const reportCtx = useMemo(
-    () => ({
-      projectName: project.name,
-      projectAbbr: project.nameAbbr,
-      undertaker: project.undertaker,
-      provinceCity: project.provinceCity,
-      siteLocation: project.siteLocation,
-      projectAddress: project.projectAddress,
-      content,
-      estimatedAmount: detail?.estimatedAmount ?? null,
-    }),
-    [project, content, detail],
-  );
-
-  /** 模块内置文档 HTML（含 {{占位符}}，未替换；统一管线内完成模板优先与变量替换） */
-  const rawDocHtml = useMemo(() => {
-    if (!currentTask) return '';
-    const title = `${project.nameAbbr || project.name || ''}-${content}-成交报告`;
-    return buildResultReportDocHtml(reportData, reportCtx, title);
-  }, [reportData, reportCtx, currentTask, project, content]);
-
-  /** 变量取值（统一预览 / 导出共用） */
-  const varValues = useMemo(
-    () => buildResultReportVariableValues(reportData, reportCtx),
-    [reportData, reportCtx],
-  );
-
-  const exportFilename = `${project.nameAbbr || project.name || '项目'}-${content}-成交报告.docx`;
-
-  const handleExport = async () => {
-    if (!currentTask) return;
-    await exportProcurementWord({
-      moduleType: MODULE_TYPE,
-      taskId: taskId ?? undefined,
-      docHtml: rawDocHtml,
-      values: varValues,
-      filename: exportFilename,
-    });
-    message.success(`已导出：${exportFilename}`);
   };
 
   /* ---------------- 表格列 ---------------- */
@@ -402,8 +335,6 @@ export default function ResultReport() {
     },
   ];
 
-  /* ---------------- 渲染 ---------------- */
-
   /** 成交报告模块特有筛选项 */
   const extraFilters: ModuleListFilterField[] = [
     { key: 'open', label: '开启时间', control: 'dateRange' },
@@ -448,382 +379,316 @@ export default function ResultReport() {
   ];
 
   return (
-    <Space direction="vertical" size={12} style={{ width: '100%' }}>
-      {/* 标准列表页（批次五）：筛选区 + 工具栏 + 数据表格 */}
-      <ModuleListPage
-        moduleKey="RESULT_REPORT"
-        baseParams={{ type: 'SINGLE' }}
-        extraFilters={extraFilters}
-        extraColumns={extraColumns}
-        toolbarLeft={
-          <span style={{ color: 'var(--cms-muted-soft)', fontSize: 13 }}>
-            仅显示单项采购类型的任务；编辑与发布以任务所处阶段为准（需先完成采购文件）
-          </span>
-        }
-        refreshKey={listRefresh + tabRefresh}
-        editPermission="procurement:edit"
-        onView={handleViewRow}
-        onEdit={editRow}
-        onDelete={handleDeleteModule}
-        rowMenuItems={(row, { canEdit }) => {
-          const published = moduleStatusOf(row).value === 'PUBLISHED';
-          return published
-            ? [
-                {
-                  key: 'exportWord',
-                  label: (
-                    <span>
-                      <FileWordOutlined /> 导出Word
-                    </span>
-                  ),
-                  onClick: () => handleRowExport(row),
-                },
-                ...(canEdit ? [{ key: 'reEdit', label: '重新编辑', onClick: () => editRow(row, true) }] : []),
-              ]
-            : [];
-        }}
-      />
-
-      {/* 任务查看弹窗（问题一：已完成行「查看」→ 居中弹窗：任务信息+采购明细+Word 文档） */}
-      <TaskViewModal task={viewRow} open={!!viewRow} onClose={() => setViewRow(null)} />
-
-      {/* 编辑弹窗（问题一：未填写/编辑中行「编辑」直接进入；问题三：居中弹窗） */}
-      {/* 编辑器页签（未填写/编辑中行「编辑」直接进入；底部操作栏 sticky） */}
-      {taskId && (
-        <EditorTabPage
-          listPath={LIST_PATH}
-          title={`成交报告 · 编辑${currentTask ? ` · ${currentTask.taskNo}` : ''}`}
-          saving={saving}
-          saveText="保 存"
-          onSave={editable ? handleSave : undefined}
-          // 本页有独立的「发布 / 退回重发」流程，保存不关标签
-          closeOnSave={false}
-          dirty={dirty}
-          footerLeft={
-            <Space wrap size={8}>
-              {currentTask && (
-                <Button icon={<EyeOutlined />} onClick={() => setModalMode('preview')}>
-                  预览
-                </Button>
-              )}
-              {currentTask && (
-                <Button icon={<FileWordOutlined />} onClick={handleExport}>
-                  导出Word
-                </Button>
-              )}
-              {/* 任务 7：成交报告「退回 → 重发」（仅已发布且单项采购类型） */}
-              {detail?.published && currentTask?.type === 'SINGLE' && (
-                <Button danger icon={<RollbackOutlined />} onClick={handleRejectResultReport}>
-                  退回重发
-                </Button>
-              )}
-            </Space>
-          }
-          footerExtra={
-            detail && !detail.published && editable ? (
-              <Button type="primary" icon={<SendOutlined />} onClick={openPublishPreview}>
-                发布
-              </Button>
-            ) : null
-          }
-        >
-        <Spin spinning={detailLoading}>
-          {!currentTask && !detailLoading && (
-            <Alert type="warning" showIcon message="任务详情加载失败，请关闭后重试。" />
+    <ProcurementStagePage<ResultDetail, ResultForm>
+      sf={sf}
+      moduleKey={MODULE_TYPE}
+      listPath={LIST_PATH}
+      listBaseParams={{ type: 'SINGLE' }}
+      listToolbarText="仅显示单项采购类型的任务；编辑与发布以任务所处阶段为准（需先完成采购文件）"
+      extraFilters={extraFilters}
+      extraColumns={extraColumns}
+      editorTitle={(t) => `成交报告 · 编辑${t ? ` · ${t.taskNo}` : ''}`}
+      content={(d) => d?.content || d?.task?.content || ''}
+      buildDocData={(f, d) => ({
+        unitCount: f.unitCount,
+        openTime: f.openTime,
+        openPlace: f.openPlace,
+        reviewMembers: f.reviewMembers,
+        approvedCount: f.approvedCount,
+        participantCount: f.participantCount,
+        abstainCount: f.abstainCount,
+        validFileCount: f.validFileCount,
+        suppliers: d?.suppliers ?? [],
+        candidates: d?.candidates ?? [],
+      })}
+      buildDocCtx={(p, content: string, d) => ({
+        projectName: p.name,
+        projectAbbr: p.nameAbbr,
+        undertaker: p.undertaker,
+        provinceCity: p.provinceCity,
+        siteLocation: p.siteLocation,
+        projectAddress: p.projectAddress,
+        content,
+        estimatedAmount: d?.estimatedAmount ?? null,
+      })}
+      docTitleSuffix="成交报告"
+      filenameSuffix="成交报告"
+      buildDocHtml={(docData, docCtx, title) =>
+        buildResultReportDocHtml(docData as ResultReportData, docCtx, title)
+      }
+      buildVarValues={(docData, docCtx) =>
+        buildResultReportVariableValues(docData as ResultReportData, docCtx)
+      }
+      previewModalTexts={{
+        confirmTitle: '确认发布成交报告？',
+        confirmDescription: '发布前将自动保存当前内容；发布后状态变更为「已完成」，任务状态流转到下一阶段。',
+        tipMessage: '请核对成交报告内容与四张表，确认无误后点击「确认发布」。',
+      }}
+      extraFooterLeft={({ currentTask: t }) => (
+        <>
+          {/* 任务 7：成交报告「退回 → 重发」（仅已发布且单项采购类型） */}
+          {detail?.published && t?.type === 'SINGLE' && (
+            <Button danger icon={<RollbackOutlined />} onClick={handleRejectResultReport}>
+              退回重发
+            </Button>
           )}
-          {currentTask && (
-            <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              {detail && !detail.reached && (
-                <Alert
-                  type="info"
-                  showIcon
-                  message="该采购任务尚未进入成交报告阶段（需先完成采购文件）。"
-                />
-              )}
-              {detail?.published && editable && (
-                <Alert
-                  type="warning"
-                  showIcon
-                  message="重新编辑模式：修改后请保存，发布状态保持「已完成」。"
-                />
-              )}
-
-            {/* 展示信息 */}
-            <Card size="small" title="展示信息">
-              <Descriptions column={3} size="small" bordered>
-                <Descriptions.Item label="采购内容">{content || '-'}</Descriptions.Item>
-                <Descriptions.Item label="预计采购金额">
-                  {detail?.estimatedAmount == null ? '-' : `${estAmount} 元`}
-                </Descriptions.Item>
-                <Descriptions.Item label="采购开启时间">{form.openTime || '-'}</Descriptions.Item>
-                <Descriptions.Item label="采购类型">
-                  {taskTypeLabel(currentTask.type)}
-                </Descriptions.Item>
-                <Descriptions.Item label="任务状态">
-                  {taskStatusLabel(currentTask.status)}
-                </Descriptions.Item>
-                <Descriptions.Item label="发布时间">
-                  {detail?.data?.publishedAt
-                    ? dayjs(detail.data.publishedAt).format('YYYY-MM-DD HH:mm')
-                    : '-'}
-                </Descriptions.Item>
-              </Descriptions>
-            </Card>
-
-            {/* 一、成交报告基本信息 */}
-            <Card size="small" title="一、成交报告基本信息">
-              <Row gutter={[16, 16]}>
-                <Col xs={24} md={6}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>成交单位数量</div>
-                  {editable ? (
-                    <InputNumber
-                      style={{ width: '100%' }}
-                      min={0}
-                      precision={0}
-                      value={form.unitCount}
-                      placeholder="请输入"
-                      onChange={(v) => patchForm({ unitCount: v ?? null })}
-                    />
-                  ) : (
-                    <div style={{ minHeight: 22 }}>{form.unitCount ?? '-'}</div>
-                  )}
-                </Col>
-                <Col xs={24} md={6}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购开启时间</div>
-                  {editable ? (
-                    <DatePicker
-                      style={{ width: '100%' }}
-                      value={form.openTime ? dayjs(form.openTime) : null}
-                      onChange={(d) => patchForm({ openTime: d ? d.format('YYYY-MM-DD') : null })}
-                    />
-                  ) : (
-                    <div style={{ minHeight: 22 }}>{form.openTime || '-'}</div>
-                  )}
-                </Col>
-                <Col xs={24} md={6}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>开启地点</div>
-                  {editable ? (
-                    <Input
-                      value={form.openPlace}
-                      placeholder="请输入"
-                      onChange={(e) => patchForm({ openPlace: e.target.value })}
-                    />
-                  ) : (
-                    <div style={{ minHeight: 22 }}>{form.openPlace || '-'}</div>
-                  )}
-                </Col>
-                <Col xs={24} md={6}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>评审小组成员</div>
-                  {editable ? (
-                    <Input
-                      value={form.reviewMembers}
-                      placeholder="请输入"
-                      onChange={(e) => patchForm({ reviewMembers: e.target.value })}
-                    />
-                  ) : (
-                    <div style={{ minHeight: 22 }}>{form.reviewMembers || '-'}</div>
-                  )}
-                </Col>
-                <Col xs={24} md={6}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>
-                    审核通过响应单位数量
-                  </div>
-                  {editable ? (
-                    <InputNumber
-                      style={{ width: '100%' }}
-                      min={0}
-                      precision={0}
-                      value={form.approvedCount}
-                      placeholder="请输入"
-                      onChange={(v) => patchForm({ approvedCount: v ?? null })}
-                    />
-                  ) : (
-                    <div style={{ minHeight: 22 }}>{form.approvedCount ?? '-'}</div>
-                  )}
-                </Col>
-                <Col xs={24} md={6}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>
-                    参与响应单位数量
-                  </div>
-                  {editable ? (
-                    <InputNumber
-                      style={{ width: '100%' }}
-                      min={0}
-                      precision={0}
-                      value={form.participantCount}
-                      placeholder="请输入"
-                      onChange={(v) => patchForm({ participantCount: v ?? null })}
-                    />
-                  ) : (
-                    <div style={{ minHeight: 22 }}>{form.participantCount ?? '-'}</div>
-                  )}
-                </Col>
-                <Col xs={24} md={6}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>
-                    弃权响应单位数量
-                  </div>
-                  {editable ? (
-                    <InputNumber
-                      style={{ width: '100%' }}
-                      min={0}
-                      precision={0}
-                      value={form.abstainCount}
-                      placeholder="请输入"
-                      onChange={(v) => patchForm({ abstainCount: v ?? null })}
-                    />
-                  ) : (
-                    <div style={{ minHeight: 22 }}>{form.abstainCount ?? '-'}</div>
-                  )}
-                </Col>
-                <Col xs={24} md={6}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>
-                    有效响应文件数量
-                  </div>
-                  {editable ? (
-                    <InputNumber
-                      style={{ width: '100%' }}
-                      min={0}
-                      precision={0}
-                      value={form.validFileCount}
-                      placeholder="请输入"
-                      onChange={(v) => patchForm({ validFileCount: v ?? null })}
-                    />
-                  ) : (
-                    <div style={{ minHeight: 22 }}>{form.validFileCount ?? '-'}</div>
-                  )}
-                </Col>
-              </Row>
-            </Card>
-
-            {/* 二、导入响应单位情况汇总表 */}
-            <Card
-              size="small"
-              title="二、响应单位情况汇总表（导入）"
-              extra={
-                <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
-                  导入后自动生成下方四张表；重复导入将覆盖已有明细
-                </span>
-              }
-            >
-              <Space wrap>
-                <ImportButton
-                  moduleName="响应单位情况汇总表"
-                  templateUrl={
-                    taskId ? () => procurementTaskApi.resultReportTemplateUrl(taskId) : undefined
-                  }
-                  onUpload={(file) => procurementTaskApi.importResultReport(taskId!, file)}
-                  onDone={() => taskId && loadDetail(taskId)}
-                  disabled={!editable}
-                  extraHint="导入将覆盖已有的响应单位明细。"
-                />
-                <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
-                  已导入 {suppliers.length} 家响应单位
-                </span>
-              </Space>
-              <Table
-                style={{ marginTop: 12 }}
-                size="small"
-                rowKey={(_r, i) => String(i)}
-                columns={summaryColumns}
-                dataSource={suppliers}
-                pagination={false}
-                scroll={{ x: 900 }}
-                locale={{ emptyText: '暂无数据，请点击上方「导入」上传响应单位情况汇总表' }}
-              />
-            </Card>
-
-            {/* 三、开启报价情况表 */}
-            <Card
-              size="small"
-              title="三、开启报价情况表"
-              extra={
-                <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
-                  排序规则：按第一轮报价不含税总额由小到大
-                </span>
-              }
-            >
-              <Table
-                size="small"
-                rowKey={(r) => `first-${r.index}`}
-                columns={firstRoundColumns}
-                dataSource={firstRoundRows}
-                pagination={false}
-                scroll={{ x: 900 }}
-                locale={{ emptyText: '暂无数据' }}
-              />
-            </Card>
-
-            {/* 四、第二轮报价情况表（勾选生成候选人） */}
-            <Card
-              size="small"
-              title="四、第二轮报价情况表"
-              extra={
-                <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
-                  仅「通过第一轮报价=是」的单位；按第二轮报价不含税总额由小到大；勾选后生成候选人表
-                </span>
-              }
-            >
-              <Table
-                size="small"
-                rowKey={(r) => `second-${r.index}`}
-                columns={secondRoundColumns}
-                dataSource={secondRoundRows}
-                pagination={false}
-                scroll={{ x: 950 }}
-                locale={{ emptyText: '暂无通过第一轮报价的单位' }}
-              />
-            </Card>
-
-            {/* 五、拟推荐成交候选人表 */}
-            <Card
-              size="small"
-              title="五、拟推荐成交候选人表"
-              extra={
-                <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
-                  在第二轮报价情况表中勾选后自动填入
-                </span>
-              }
-            >
-              <Table
-                size="small"
-                rowKey={(r) => `cand-${r.supplierIndex ?? r.name}`}
-                columns={candidateColumns}
-                dataSource={candidates}
-                pagination={false}
-                scroll={{ x: 800 }}
-                locale={{ emptyText: '暂无数据，请在第二轮报价情况表中勾选' }}
-              />
-            </Card>
-
-            {/* 六、七、招标域结构化：投标单位状态/投标文件 + 评标记录（与 JSON 快照双写） */}
-            {taskId ? (
-              <BidderPanel taskId={taskId} editable={editable} />
-            ) : null}
-
-          </Space>
-          )}
-        </Spin>
-        </EditorTabPage>
+        </>
       )}
+    >
+      {({ currentTask, taskId, loadDetail }) => (
+        <>
+          {detail && !detail.reached && (
+            <Alert type="info" showIcon message="该采购任务尚未进入成交报告阶段（需先完成采购文件）。" />
+          )}
+          {detail?.published && editable && (
+            <Alert type="warning" showIcon message="重新编辑模式：修改后请保存，发布状态保持「已完成」。" />
+          )}
 
-      {/* 统一预览 / 发布流程（批次四 · 任务 4.2）：发布前确认与发布后预览共用 */}
-      <PreviewPublishModal
-        open={modalMode !== null}
-        mode={modalMode ?? 'preview'}
-        moduleType={MODULE_TYPE}
-        taskId={taskId ?? undefined}
-        docHtml={rawDocHtml}
-        values={varValues}
-        publishing={publishing}
-        filename={exportFilename}
-        projectAbbr={project.nameAbbr}
-        content={content}
-        confirmTitle="确认发布成交报告？"
-        confirmDescription="发布前将自动保存当前内容；发布后状态变更为「已完成」，任务状态流转到下一阶段。"
-        tipMessage="请核对成交报告内容与四张表，确认无误后点击「确认发布」。"
-        onPublish={handlePublish}
-        onClose={() => setModalMode(null)}
-      />
-    </Space>
+          {/* 展示信息 */}
+          <Card size="small" title="展示信息">
+            <Descriptions column={3} size="small" bordered>
+              <Descriptions.Item label="采购内容">{content || '-'}</Descriptions.Item>
+              <Descriptions.Item label="预计采购金额">
+                {detail?.estimatedAmount == null ? '-' : `${estAmount} 元`}
+              </Descriptions.Item>
+              <Descriptions.Item label="采购开启时间">{form.openTime || '-'}</Descriptions.Item>
+              <Descriptions.Item label="采购类型">{taskTypeLabel(currentTask.type)}</Descriptions.Item>
+              <Descriptions.Item label="任务状态">{taskStatusLabel(currentTask.status)}</Descriptions.Item>
+              <Descriptions.Item label="发布时间">
+                {detail?.data?.publishedAt ? dayjs(detail.data.publishedAt).format('YYYY-MM-DD HH:mm') : '-'}
+              </Descriptions.Item>
+            </Descriptions>
+          </Card>
+
+          {/* 一、成交报告基本信息 */}
+          <Card size="small" title="一、成交报告基本信息">
+            <Row gutter={[16, 16]}>
+              <Col xs={24} md={6}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>成交单位数量</div>
+                {editable ? (
+                  <InputNumber
+                    style={{ width: '100%' }}
+                    min={0}
+                    precision={0}
+                    value={form.unitCount}
+                    placeholder="请输入"
+                    onChange={(v) => patchForm({ unitCount: v ?? null })}
+                  />
+                ) : (
+                  <div style={{ minHeight: 22 }}>{form.unitCount ?? '-'}</div>
+                )}
+              </Col>
+              <Col xs={24} md={6}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购开启时间</div>
+                {editable ? (
+                  <DatePicker
+                    style={{ width: '100%' }}
+                    value={form.openTime ? dayjs(form.openTime) : null}
+                    onChange={(d) => patchForm({ openTime: d ? d.format('YYYY-MM-DD') : null })}
+                  />
+                ) : (
+                  <div style={{ minHeight: 22 }}>{form.openTime || '-'}</div>
+                )}
+              </Col>
+              <Col xs={24} md={6}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>开启地点</div>
+                {editable ? (
+                  <Input
+                    value={form.openPlace}
+                    placeholder="请输入"
+                    onChange={(e) => patchForm({ openPlace: e.target.value })}
+                  />
+                ) : (
+                  <div style={{ minHeight: 22 }}>{form.openPlace || '-'}</div>
+                )}
+              </Col>
+              <Col xs={24} md={6}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>评审小组成员</div>
+                {editable ? (
+                  <Input
+                    value={form.reviewMembers}
+                    placeholder="请输入"
+                    onChange={(e) => patchForm({ reviewMembers: e.target.value })}
+                  />
+                ) : (
+                  <div style={{ minHeight: 22 }}>{form.reviewMembers || '-'}</div>
+                )}
+              </Col>
+              <Col xs={24} md={6}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>
+                  审核通过响应单位数量
+                </div>
+                {editable ? (
+                  <InputNumber
+                    style={{ width: '100%' }}
+                    min={0}
+                    precision={0}
+                    value={form.approvedCount}
+                    placeholder="请输入"
+                    onChange={(v) => patchForm({ approvedCount: v ?? null })}
+                  />
+                ) : (
+                  <div style={{ minHeight: 22 }}>{form.approvedCount ?? '-'}</div>
+                )}
+              </Col>
+              <Col xs={24} md={6}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>
+                  参与响应单位数量
+                </div>
+                {editable ? (
+                  <InputNumber
+                    style={{ width: '100%' }}
+                    min={0}
+                    precision={0}
+                    value={form.participantCount}
+                    placeholder="请输入"
+                    onChange={(v) => patchForm({ participantCount: v ?? null })}
+                  />
+                ) : (
+                  <div style={{ minHeight: 22 }}>{form.participantCount ?? '-'}</div>
+                )}
+              </Col>
+              <Col xs={24} md={6}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>
+                  弃权响应单位数量
+                </div>
+                {editable ? (
+                  <InputNumber
+                    style={{ width: '100%' }}
+                    min={0}
+                    precision={0}
+                    value={form.abstainCount}
+                    placeholder="请输入"
+                    onChange={(v) => patchForm({ abstainCount: v ?? null })}
+                  />
+                ) : (
+                  <div style={{ minHeight: 22 }}>{form.abstainCount ?? '-'}</div>
+                )}
+              </Col>
+              <Col xs={24} md={6}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>
+                  有效响应文件数量
+                </div>
+                {editable ? (
+                  <InputNumber
+                    style={{ width: '100%' }}
+                    min={0}
+                    precision={0}
+                    value={form.validFileCount}
+                    placeholder="请输入"
+                    onChange={(v) => patchForm({ validFileCount: v ?? null })}
+                  />
+                ) : (
+                  <div style={{ minHeight: 22 }}>{form.validFileCount ?? '-'}</div>
+                )}
+              </Col>
+            </Row>
+          </Card>
+
+          {/* 二、导入响应单位情况汇总表 */}
+          <Card
+            size="small"
+            title="二、响应单位情况汇总表（导入）"
+            extra={
+              <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
+                导入后自动生成下方四张表；重复导入将覆盖已有明细
+              </span>
+            }
+          >
+            <Space wrap>
+              <ImportButton
+                moduleName="响应单位情况汇总表"
+                templateUrl={
+                  taskId ? () => procurementTaskApi.resultReportTemplateUrl(taskId) : undefined
+                }
+                onUpload={(file) => procurementTaskApi.importResultReport(taskId!, file)}
+                onDone={() => taskId && loadDetail(taskId)}
+                disabled={!editable}
+                extraHint="导入将覆盖已有的响应单位明细。"
+              />
+              <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
+                已导入 {suppliers.length} 家响应单位
+              </span>
+            </Space>
+            <Table
+              style={{ marginTop: 12 }}
+              size="small"
+              rowKey={(_r, i) => String(i)}
+              columns={summaryColumns}
+              dataSource={suppliers}
+              pagination={false}
+              scroll={{ x: 900 }}
+              locale={{ emptyText: '暂无数据，请点击上方「导入」上传响应单位情况汇总表' }}
+            />
+          </Card>
+
+          {/* 三、开启报价情况表 */}
+          <Card
+            size="small"
+            title="三、开启报价情况表"
+            extra={
+              <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
+                排序规则：按第一轮报价不含税总额由小到大
+              </span>
+            }
+          >
+            <Table
+              size="small"
+              rowKey={(r) => `first-${r.index}`}
+              columns={firstRoundColumns}
+              dataSource={firstRoundRows}
+              pagination={false}
+              scroll={{ x: 900 }}
+              locale={{ emptyText: '暂无数据' }}
+            />
+          </Card>
+
+          {/* 四、第二轮报价情况表（勾选生成候选人） */}
+          <Card
+            size="small"
+            title="四、第二轮报价情况表"
+            extra={
+              <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
+                仅「通过第一轮报价=是」的单位；按第二轮报价不含税总额由小到大；勾选后生成候选人表
+              </span>
+            }
+          >
+            <Table
+              size="small"
+              rowKey={(r) => `second-${r.index}`}
+              columns={secondRoundColumns}
+              dataSource={secondRoundRows}
+              pagination={false}
+              scroll={{ x: 950 }}
+              locale={{ emptyText: '暂无通过第一轮报价的单位' }}
+            />
+          </Card>
+
+          {/* 五、拟推荐成交候选人表 */}
+          <Card
+            size="small"
+            title="五、拟推荐成交候选人表"
+            extra={
+              <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
+                在第二轮报价情况表中勾选后自动填入
+              </span>
+            }
+          >
+            <Table
+              size="small"
+              rowKey={(r) => `cand-${r.supplierIndex ?? r.name}`}
+              columns={candidateColumns}
+              dataSource={candidates}
+              pagination={false}
+              scroll={{ x: 800 }}
+              locale={{ emptyText: '暂无数据，请在第二轮报价情况表中勾选' }}
+            />
+          </Card>
+
+          {/* 六、七、招标域结构化：投标单位状态/投标文件 + 评标记录（与 JSON 快照双写） */}
+          {taskId ? <BidderPanel taskId={taskId} editable={editable} /> : null}
+        </>
+      )}
+    </ProcurementStagePage>
   );
 }
