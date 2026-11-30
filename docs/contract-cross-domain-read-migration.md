@@ -1,6 +1,10 @@
 # 迁移方案：`contract.service` 跨域只读查询迁入 `src/query`
 
-> 状态：**方案待评审**（未动代码）。
+> 状态：**已实施完成**（2026-11-30）。
+> 落地产物：`query/contract-lookup-queries.ts`（C/D）+ `query/contract-lifecycle-queries.ts`（A/B），
+> `contract.service.ts` 已无任何跨域 `prisma.<他域模型>` 直读；build + npm test(1276) + test:int(240) +
+> module-boundaries 检查器全绿。下文为当时方案原文（保留作决策留痕）。
+>
 > 目标：把 `contract.service.ts` 里散写的、对**其他业务域表**的只读查询，收敛到
 > `server/src/query/contract-*-queries.ts`（或复用既有查询层），使 contract 模块的 service
 > 不再直接 `prisma.<他域模型>.findMany/count/aggregate`。

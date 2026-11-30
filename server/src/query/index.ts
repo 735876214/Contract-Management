@@ -81,3 +81,15 @@ export {
   loadLedgerContractPage,
   loadProjectBrief,
 } from './ledger-queries';
+
+export {
+  findSupplierByName,
+  loadProcurementTaskStage,
+  loadProjectCodeAbbr,
+  loadProjectShortName,
+  loadSupplierNameById,
+  procurementTaskBelongs,
+} from './contract-lookup-queries';
+
+export { countContractDownstream, scanContractArchiveDownstream } from './contract-lifecycle-queries';
+export type { ContractArchiveScan, ContractDownstreamCounts } from './contract-lifecycle-queries';

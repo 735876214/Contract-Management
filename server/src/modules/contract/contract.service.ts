@@ -18,7 +18,17 @@ import { ExcelService } from '../../common/services/excel.service';
 import { StorageService } from '../../common/services/storage.service';
 import { ContractLockService } from '../../common/services/contract-lock.service';
 import { collectArchiveBlockers } from './contract-archive';
-import { chainSettledTotal, contractChainIds } from '../../query';
+import {
+  contractChainIds,
+  countContractDownstream,
+  findSupplierByName,
+  loadProcurementTaskStage,
+  loadProjectCodeAbbr,
+  loadProjectShortName,
+  loadSupplierNameById,
+  procurementTaskBelongs,
+  scanContractArchiveDownstream,
+} from '../../query';
 import { periodKeyOf, startDayOf } from '../../domain/settlement-period';
 import { ImportTemplateService, TemplateColumn } from '../../common/services/import-template.service';
 import { MaterialService, replaceContractMaterials } from '../material';
@@ -28,7 +38,7 @@ import { pickSupplierSnapshot } from '../supplier';
 import { dateRange, keywordWhere } from '../../common/utils/list-where';
 // 付款安排与「当前生效比例」的单一事实源（零依赖纯函数；台账列/逾期引擎/付款预警共用同一判定）
 import { paymentModeViolation, resolveEffectivePayRatio } from './pay-ratio';
-import { CONTRACT_EXECUTION_STATUS, CONTRACT_STATUS, FINAL_SETTLEMENT_STATUS, INVOICE_STATUS, LEGACY_CONTRACT_STATUS_COMPLETED, paidPaymentWhere, SETTLEMENT_STATUS, SITE_CONFIRM_STATUS } from '../../constants/statuses';
+import { CONTRACT_EXECUTION_STATUS, CONTRACT_STATUS, FINAL_SETTLEMENT_STATUS, LEGACY_CONTRACT_STATUS_COMPLETED, SETTLEMENT_STATUS } from '../../constants/statuses';
 import { contractStageTaskStatus, stageChain } from '../../constants/procurementFlow';
 import { TemplateService } from '../template';
 import { ContractDraftService } from './contract-draft.service';
@@ -198,80 +208,39 @@ export class ContractService {
     const c = await this.prisma.contract.findFirst({ where: { id, projectId } });
     if (!c) throw new NotFoundException('合同不存在');
     const chainIds = await contractChainIds(this.prisma, id);
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
-      select: { settlementStartDate: true },
-    });
-    const startDay = startDayOf(project?.settlementStartDate);
     // 结算口径开关：关闭时未确认日报也参与结算，归档检查必须同样统计它们
     const gated = String(await this.sysParam.get('settlement.require_confirmed', 'true')).toLowerCase() !== 'false';
 
-    const [settlements, receiptsTotal, unsettledReceipts, finals, invoiceCount, pendingInvoices, paymentCount, dailyRows, paidSum, settledAmount] =
-      await Promise.all([
-        this.prisma.settlement.findMany({
-          where: { projectId, contractId: { in: chainIds } },
-          select: { id: true, code: true, statusCode: true, settleDate: true },
-        }),
-        this.prisma.receiptOrder.count({ where: { projectId, materialContractId: { in: chainIds } } }),
-        this.prisma.receiptOrder.count({
-          where: { projectId, materialContractId: { in: chainIds }, settlementId: null },
-        }),
-        this.prisma.finalSettlement.findMany({
-          where: { projectId, contractId: { in: chainIds } },
-          select: { id: true, code: true, statusCode: true },
-        }),
-        this.prisma.invoice.count({ where: { projectId, contractId: { in: chainIds } } }),
-        this.prisma.invoice.count({
-          where: { projectId, contractId: { in: chainIds }, statusCode: INVOICE_STATUS.WAIT_VERIFY },
-        }),
-        this.prisma.paymentRecord.count({ where: { projectId, contractId: { in: chainIds } } }),
-        this.prisma.dailyReport.findMany({
-          where: {
-            projectId,
-            contractId: { in: chainIds },
-            ...(gated ? { confirmStatusCode: SITE_CONFIRM_STATUS.CONFIRMED } : {}),
-          },
-          // 只需要“哪些进场日期”，按日期去重避免把整份日报行加载进内存
-          select: { entryDate: true },
-          distinct: ['entryDate'],
-        }),
-        this.prisma.paymentRecord.aggregate({
-          where: {
-            projectId,
-            contractId: { in: chainIds },
-            ...paidPaymentWhere(),
-          },
-          _sum: { amount: true },
-        }),
-        chainSettledTotal(this.prisma, id),
-      ]);
+    // 下游取数统一走查询层（具名返回值，where/select/聚合口径逐字照搬）；判定仍在本方法内
+    const scan = await scanContractArchiveDownstream(this.prisma, projectId, id, chainIds, gated);
+    const startDay = startDayOf(scan.settlementStartDate);
 
     // 已纳入结算的结算期（任意状态；草稿结算本身另列为阻断项）
     const settledPeriods = new Set(
-      settlements.map((s: any) => periodKeyOf(startDay, s.settleDate)).filter(Boolean) as string[],
+      scan.settlements.map((s: any) => periodKeyOf(startDay, s.settleDate)).filter(Boolean) as string[],
     );
-    const dailyRowsWithoutSettlement = dailyRows.filter((r: any) => {
+    const dailyRowsWithoutSettlement = scan.entryDates.filter((r: any) => {
       const key = periodKeyOf(startDay, r.entryDate);
       return !key || !settledPeriods.has(key);
     }).length;
 
     const hasAnyDownstream =
-      receiptsTotal + settlements.length + finals.length + invoiceCount + paymentCount + dailyRows.length > 0;
-    const unpaidAmount = round2(settledAmount - (num(paidSum._sum.amount) ?? 0));
+      scan.receiptsTotal + scan.settlements.length + scan.finals.length + scan.invoiceCount + scan.paymentCount + scan.entryDates.length > 0;
+    const unpaidAmount = round2(scan.settledAmount - scan.paidSum);
 
     const result = collectArchiveBlockers({
       signed: c.status === CONTRACT_STATUS.SIGNED,
       execStatus: c.execStatus ?? null,
       hasAnyDownstream,
-      draftSettlementCodes: settlements
+      draftSettlementCodes: scan.settlements
         .filter((s: any) => s.statusCode === SETTLEMENT_STATUS.DRAFT)
         .map((s: any) => s.code || s.id),
-      pendingFinalSettlementCodes: finals
+      pendingFinalSettlementCodes: scan.finals
         .filter((f: any) => f.statusCode !== FINAL_SETTLEMENT_STATUS.SETTLED)
         .map((f: any) => f.code || f.id),
-      unsettledReceiptCount: unsettledReceipts,
+      unsettledReceiptCount: scan.unsettledReceipts,
       dailyRowsWithoutSettlement,
-      pendingInvoiceCount: pendingInvoices,
+      pendingInvoiceCount: scan.pendingInvoices,
       unpaidAmount,
     });
     return { ...result, archivedAt: c.archivedAt, archivedBy: c.archivedBy, execStatus: c.execStatus };
@@ -396,8 +365,8 @@ export class ContractService {
     // 第3段：项目字母简称（关联项目优先带出，否则用手填值）
     let seg3 = (params.codeAbbr || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (params.projectId) {
-      const proj = await this.prisma.project.findUnique({ where: { id: params.projectId } });
-      if (proj?.codeAbbr) seg3 = proj.codeAbbr;
+      const codeAbbr = await loadProjectCodeAbbr(this.prisma, params.projectId);
+      if (codeAbbr) seg3 = codeAbbr;
     }
     if (!seg3) missing.push('项目字母简称（关联项目或手动输入）');
 
@@ -516,14 +485,12 @@ export class ContractService {
 
     let projectShort = params.projectShortName || '';
     if (!projectShort && params.projectId) {
-      const proj = await this.prisma.project.findUnique({ where: { id: params.projectId } });
-      projectShort = proj?.nameAbbr || proj?.name || '';
+      projectShort = (await loadProjectShortName(this.prisma, params.projectId)) || '';
     }
 
     let supplierName = params.supplierName || '';
     if (!supplierName && params.supplierId) {
-      const sup = await this.prisma.supplier.findUnique({ where: { id: params.supplierId } });
-      supplierName = sup?.name || '';
+      supplierName = (await loadSupplierNameById(this.prisma, params.supplierId)) || '';
     }
 
     const parts = ['TMHB', typeAbbr, projectShort, params.materialDescription || '', typeName, supplierName];
@@ -699,8 +666,8 @@ export class ContractService {
   private async assertTaskInProject(taskId: unknown, projectId: string | null | undefined) {
     const id = taskId == null ? '' : String(taskId);
     if (!id || !projectId) return;
-    const t = await this.prisma.procurementTask.findFirst({ where: { id, projectId }, select: { id: true } });
-    if (!t) throw new BadRequestException('关联的采购任务不存在或不属于当前项目');
+    const belongs = await procurementTaskBelongs(this.prisma, id, projectId);
+    if (!belongs) throw new BadRequestException('关联的采购任务不存在或不属于当前项目');
   }
 
   /**
@@ -802,10 +769,7 @@ export class ContractService {
       select: { id: true, taskId: true, status: true },
     });
     if (!c?.taskId) return;
-    const task = await this.prisma.procurementTask.findUnique({
-      where: { id: c.taskId },
-      select: { id: true, type: true, stage: true, preMeetingRequired: true, status: true },
-    });
+    const task = await loadProcurementTaskStage(this.prisma, c.taskId);
     if (!task) return;
     // 未走完阶段链时不介入：任务状态仍由阶段进度决定
     if (task.stage < stageChain(task.type, task.preMeetingRequired).length) return;
@@ -914,8 +878,7 @@ export class ContractService {
     // 编号段落固化：yearSeq / codeAbbrUsed 未传时自动补齐
     if (!data.yearSeq) data.yearSeq = this.extractYearSeq(data.code);
     if (!data.codeAbbrUsed) {
-      const proj = await db.project.findUnique({ where: { id: projectId } });
-      data.codeAbbrUsed = proj?.codeAbbr || null;
+      data.codeAbbrUsed = await loadProjectCodeAbbr(db, projectId);
     }
 
     // 补充协议：未传编号/顺序码时按「原合同编号（N+1）」自动生成
@@ -1158,33 +1121,18 @@ export class ContractService {
      * 不先拦会由数据库抛 500；这里给出可操作的 400 提示。
      */
     const chainIds = await contractChainIds(this.prisma, id);
-    const [receipts, settlements, daily, finals, invoices, payments, milestones, factorings, overduePayables, overduePayments] =
-      await Promise.all([
-        this.prisma.receiptOrder.count({ where: { projectId, materialContractId: { in: chainIds } } }),
-        this.prisma.settlement.count({ where: { projectId, contractId: { in: chainIds } } }),
-        this.prisma.dailyReport.count({ where: { projectId, contractId: { in: chainIds } } }),
-        this.prisma.finalSettlement.count({ where: { projectId, contractId: { in: chainIds } } }),
-        this.prisma.invoice.count({ where: { projectId, contractId: { in: chainIds } } }),
-        this.prisma.paymentRecord.count({ where: { projectId, contractId: { in: chainIds } } }),
-        // 履约节点也是登记数据：删除合同会级联清掉，须与其他下游一样先提示
-        this.prisma.contractFulfillment.count({ where: { projectId, contractId: { in: chainIds } } }),
-        /**
-         * 资金费用 / 逾期利息（2026-11-19 审计 P2）：这两张表**没有 projectId**，
-         * 只靠 `contractId` 级联（`onDelete: Cascade`），删合同会静默清掉已计的融资费与逾期利息，
-         * 台账与月度盈亏随之漂移且无法复算 —— 必须和别的下游一样先拦。
-         */
-        this.prisma.factoringCost.count({ where: { contractId: { in: chainIds } } }),
-        // 逾期利息台账已改为主子表（应付款项 + 付款流水），两表都没有 projectId，都要拦
-        this.prisma.overduePayable.count({ where: { contractId: { in: chainIds } } }),
-        this.prisma.overduePayment.count({ where: { contractId: { in: chainIds } } }),
-      ]);
+    // 下游存在性计数统一走查询层（10 张跨域表各取行数）；是否放行与文案仍在本方法内判定
+    const counts = await countContractDownstream(this.prisma, projectId, chainIds);
+    const downstreamTotal =
+      counts.receipts + counts.settlements + counts.daily + counts.finals + counts.invoices +
+      counts.payments + counts.milestones + counts.factorings + counts.overduePayables + counts.overduePayments;
     // 补充协议：`Contract.parentContract` 外键是 ON DELETE SET NULL（schema 未声明 onDelete），
     // 删主合同不会删子合同，只会把 parentContractId 清空 → 留下无主的补充协议，
     // 其编号还占着「主编号（N）」的位，后续按 parentContractId 计数取号会撞 code 唯一键。
     // ⚠️ 只能数**直接下级**：`contractChainIds()` 返回的恒是 [链根, …链根的补充协议]，
     //    用 `in: chainIds` 会把被删对象自己（当它本身就是补充协议时）也数进去 → 补充协议永远删不掉。
     const supplements = await this.prisma.contract.count({ where: { projectId, parentContractId: id } });
-    if (receipts + settlements + daily + finals + invoices + payments + milestones + factorings + overduePayables + overduePayments > 0) {
+    if (downstreamTotal > 0) {
       throw new BadRequestException(
         '存在下游单据（收领单/总日报/结算/总结算/发票/付款/履约节点/资金费用/逾期利息），不能删除合同，请改为归档',
       );
@@ -1556,7 +1504,7 @@ export class ContractService {
         if (exists) throw new RowError(`唯一性校验失败：合同编号 ${code} 已存在`, '合同编号');
         const supplierName = String(r['供应商'] ?? '').trim();
         if (!supplierName) throw new RowError('供应商为必填项', '供应商');
-        const supplier = await this.prisma.supplier.findFirst({ where: { name: supplierName } });
+        const supplier = await findSupplierByName(this.prisma, supplierName);
         if (!supplier) throw new RowError(`关联校验失败：供应商库中不存在「${supplierName}」`, '供应商');
         // 停用供应商不能挂新合同（第 22 轮审计 P2-9）：这些单位多为已终止合作/进了黑名单的，
         // 原来不带 status 过滤照样能挂上，结算与付款就跟着一条已停用的账户走下去。
