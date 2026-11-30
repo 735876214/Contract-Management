@@ -21,6 +21,7 @@
  */
 
 import { round2, round4 } from '@cms/calc/money';
+import { finiteOr } from '@cms/calc/numeric';
 
 /** 阈值（倍数）。恰好等于阈值**不**预警，必须严格大于 */
 export const ALERT_THRESHOLDS = {
@@ -57,18 +58,12 @@ export interface AmountAlertResult {
 /**
  * 百分数（两位小数，走 calc.round2：与全站舍入同一实现，别再用 toFixed）。
  *
- * 分子先经 `finiteOr0` 过滤非有限值：`Number(x) || 0` **挡不住 `Infinity`**
+ * 分子先经 `finiteOr`（`@cms/calc/numeric`）过滤非有限值：`Number(x) || 0` **挡不住 `Infinity`**
  * （`Infinity || 0` 仍是 `Infinity`），会让脏数据透传进阈值比较导致误判、且比例显示崩成 0%。
- * 统一按 `@cms/calc` 的 `num()` 同口径（非有限 → 视为"未填"当 0）——与求和口径一致。
+ * 统一按 `num()` 同口径（非有限 → 视为"未填"当 0）——与求和口径一致。
  */
 const pct = (numerator: number, denominator: number): number =>
   round2(((Number.isFinite(numerator) ? numerator : 0) / denominator) * 100);
-
-/** 分子归一：非有限（NaN/±Infinity）→ 0（"未填"当 0，与 `@cms/calc` 的 `num()` 口径一致，绝不透传 Infinity）。 */
-const finiteOr0 = (v: unknown): number => {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
-};
 
 /**
  * 判定单个合同的预警级别。
@@ -82,8 +77,8 @@ export function evaluateAmountAlert(input: AmountAlertInput): AmountAlertResult 
   const reasons: string[] = [];
   const cur = input.currentAmount;
   const main = input.mainAmount;
-  const settled = finiteOr0(input.settledTotal);
-  const supplement = finiteOr0(input.supplementTotal);
+  const settled = finiteOr(input.settledTotal);
+  const supplement = finiteOr(input.supplementTotal);
 
   const settledRatioPct = cur ? pct(settled, cur) : null;
   const supplementRatioPct = main ? pct(supplement, main) : null;
@@ -147,8 +142,8 @@ export interface PaymentRatioAlertResult {
 }
 
 export function evaluatePaymentRatioAlert(input: PaymentRatioAlertInput): PaymentRatioAlertResult {
-  const settled = finiteOr0(input.settledTotal);
-  const paid = finiteOr0(input.paidTotal);
+  const settled = finiteOr(input.settledTotal);
+  const paid = finiteOr(input.paidTotal);
   const ratio = Number(input.payRatio);
   const paidRatioPct = settled > 0 ? pct(paid, settled) : null;
 

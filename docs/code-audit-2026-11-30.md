@@ -113,6 +113,9 @@ P3-5 同款缺陷模式在台账核心口径 `modules/ledger/ledger-derived.ts` 
 3. **`materialAmount=Infinity/NaN`** → `round(∞)||0=0` 生成 `payableAmount=0` 的幽灵期。**修复**：材料款经 `finiteOr(_,0)` 归一后 `<=0` 自然跳过。
 另 `monthlyRate=Infinity` 利息经乘除再兜底路径脆弱，一并经 `finiteOr(_,0)` 归一。验证：`npm test` 1323/1323 ✓、`nest build` exit 0 ✓。回归锁：`test/overdueCalculator.spec.ts` 两个「深度」describe（9 用例）。
 
+#### P3-8 `finiteOr` 收敛到 `@cms/calc/numeric` 共享原语（P3-5/6/7 的收尾）— ✅ 已完成（2026-11-30 追加）
+P3-5/6/7 三处金额核心（`amount-alert`/`ledger-derived`/`overdue-calculator`）各自写了一份"非有限值归一"的本地函数（`finiteOr0`/`finiteOr`），逻辑相同=复制口径，正是本仓最忌的"同一件事散落多份"。**收敛**：`@cms/calc/numeric` 新增 `finiteOr(v, fallback = 0) = num(v) ?? fallback`（与既有 `num` 同源，保留三态 `num` 不动），三模块删本地实现改为 `import { finiteOr } from '@cms/calc/numeric'`；`overdue-calculator` 的 `finiteOr(_, NaN)`（坏值应过滤而非当 0）仍是本原语的合法用法。产物 `packages/calc/numeric.{js,d.ts}` 已重建入库。锁定：`test/money.spec.ts` 的 `finiteOr` describe（4 用例：有限数原样 / 默认归 0 / 自定义 fallback / 与 num 关系）。验证：`npm test` 1327/1327 ✓、`nest build` exit 0 ✓、跨端 `frontendChainParity`/`docStats`/`mtsConstraints` 19/19 ✓。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）

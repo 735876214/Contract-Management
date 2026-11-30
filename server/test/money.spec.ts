@@ -19,6 +19,7 @@ import {
   settlementAmountOf,
   sortMonthKeys,
   sumRounded,
+  finiteOr,
 } from '@cms/calc';
 
 /**
@@ -224,5 +225,37 @@ describe('票面自洽：税前 × (1+税率) vs 含税（第 24 轮审计）', 
     // mulDecimal(8.165, 1) → 8.17（半值远离零），票面 8.16 差 -0.01，恰在 1 分容差边界
     assert.equal(taxAmountDiff(8.165, 0, 8.16), -0.01);
     assert.equal(taxAmountDiff(1234.567, 13, 1395.06), 0);
+  });
+});
+
+/**
+ * `finiteOr`（`@cms/calc/numeric`）= `num(v) ?? fallback`：数值进算式前统一归一。
+ * 背景（2026-11-30 深测）：`Number(x) || 0` **挡不住 `Infinity`**（`Infinity||0===Infinity`），
+ * 而 `round2(Infinity)=0`——两者叠加会让脏数据静默变错数/NaN。`amount-alert`/`ledger-derived`/
+ * `overdue-calculator` 三处金额核心曾各写一份，现收敛到本原语，用测试把它钉死。
+ */
+describe('finiteOr：非有限值统一归一（全仓数值入口的单一实现）', () => {
+  it('有限数原样返回', () => {
+    assert.equal(finiteOr(0), 0);
+    assert.equal(finiteOr(12.5), 12.5);
+    assert.equal(finiteOr(-3.2), -3.2);
+    assert.equal(finiteOr('1234.56'), 1234.56, '数字字符串按数处理（Prisma Decimal 落库后常见）');
+  });
+
+  it('默认 fallback=0：NaN / ±Infinity / 空值 / 非数字串 一律归 0', () => {
+    for (const bad of [Number.NaN, Infinity, -Infinity, null, undefined, '', '   ', 'abc']) {
+      assert.equal(finiteOr(bad), 0, `${String(bad)} 应归 0`);
+    }
+  });
+
+  it('可自定义 fallback（如 NaN，用于"坏值应被过滤而非当 0"的场景）', () => {
+    assert.ok(Number.isNaN(finiteOr(Infinity, Number.NaN)), 'fallback=NaN 时非有限值得到 NaN');
+    assert.equal(finiteOr(Infinity, 7), 7, 'fallback=7 → 非有限值退默认 7（宽限期那种）');
+    assert.equal(finiteOr(5, 7), 5, '有限数不受 fallback 影响');
+  });
+
+  it('与 num() 的关系：finiteOr = num ?? fallback（三态被压平为可参与运算的数）', () => {
+    assert.equal(finiteOr(Infinity), 0, 'num(Infinity)=null → ?? 0');
+    assert.equal(finiteOr(''), 0, "num('')=null → ?? 0（空串视为未填）");
   });
 });

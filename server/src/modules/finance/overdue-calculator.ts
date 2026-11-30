@@ -20,6 +20,7 @@
  */
 
 import { round } from '@cms/calc/money';
+import { finiteOr } from '@cms/calc/numeric';
 import { buildOverdueStats, summarizeOverdue, type OverdueStats } from './overdue-summary';
 import { modeTranchesOf } from '../contract';
 import { sumAmounts } from '@cms/calc';
@@ -27,17 +28,12 @@ import { sumAmounts } from '@cms/calc';
 export { round };
 
 /**
- * 数值归一：非有限（`NaN`/`±Infinity`）→ `fallback`。
+ * 数值归一用 `@cms/calc/numeric` 的 `finiteOr(v, fallback)`（`num(v) ?? fallback`）。
  *
  * 引擎是纯函数、也被「前端复算」复用（见 `Entry.srcIdx` 注释），入参可能来自导入/手填的脏值。
  * 关键算式（`round(x,2) || 0`）对 `Infinity` 的处置有歧义：`Infinity || 0 === Infinity`（不挡），
- * 要等进入 `x*rate/30` 再被 `round` 兜成 `null→0`，路径错且边角会产 `NaN`。统一在入口显式归一，
- * 与 `@cms/calc` 的 `num()`/前两轮 `amount-alert`、`ledger-derived` 的 `finiteOr0` 同口径。
+ * 要等进入 `x*rate/30` 再被 `round` 兜成 `null→0`，路径错且边角会产 `NaN`。统一在入口显式归一。
  */
-function finiteOr(v: unknown, fallback: number): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
 
 /** DAYS360（US 方法）：每月按 30 天、每年按 360 天计算两日期间天数 */
 export function days360(start: Date, end: Date): number {
