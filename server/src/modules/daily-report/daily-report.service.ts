@@ -28,6 +28,16 @@ const DECIMAL_FIELDS = [
   'amountBeforeTax', 'amountAfterTax', 'incomePrice', 'incomeAmount', 'stdPrice', 'stdAmount',
 ];
 
+/**
+ * Int 字段归一：空/非法（NaN/±Infinity/非数字串）→ null；有限数取整（截断）。
+ * 不能写 `Number(x) || null`：`Infinity || null === Infinity`（挡不住），`1.5 || null === 1.5`（Int 列拒绝）；
+ * 两者都会让一条脏「钢筋件数」把整批日报导入写成 500。钢筋件数是**件数**，小数按截断取整。
+ */
+function intOrNull(v: unknown): number | null {
+  const n = num(v);
+  return n === null ? null : Math.trunc(n);
+}
+
 @Injectable()
 export class DailyReportService {
   constructor(
@@ -555,7 +565,7 @@ export class DailyReportService {
           materialBaseId,
           materialName,
           steelBrand: r['钢筋品牌'] || null,
-          steelCount: Number(r['钢筋件数']) || null,
+          steelCount: intOrNull(r['钢筋件数']),
           spec,
           unit: codeOf(unit, r['计量单位'], '计量单位'),
           weighQty: num(r['过磅数量/t']),

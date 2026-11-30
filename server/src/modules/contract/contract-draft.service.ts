@@ -310,8 +310,11 @@ export class ContractDraftService {
     let saved = 0;
     for (const [i, r] of rows.entries()) {
       if (!r?.id) continue;
-      const qty = r.qty == null || r.qty === '' ? null : Number(r.qty);
-      const price = r.priceBeforeTax == null || r.priceBeforeTax === '' ? null : Number(r.priceBeforeTax);
+      // 必须用 num() 归一：qty/price 落的是 Prisma Decimal? 列，脏串 '1e999'（=Infinity）/ 'abc'（=NaN）
+      // 若经裸 Number() 直接进 Prisma，会分别「静默存成 null」或「抛 PrismaClientKnownRequestError→500」，
+      // 两种都不对（前面 seedDraftFromProcurementItems 已用 finite 兜底，这里是同一类输入必须同口径）。
+      const qty = num(r.qty);
+      const price = num(r.priceBeforeTax);
       const tax = contractPct;
       const priceWithTax = calcPriceWithTax(price, tax);
       const totalWithTax = calcTotalWithTax(priceWithTax, qty);

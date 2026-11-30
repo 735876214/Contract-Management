@@ -135,6 +135,19 @@ P3-5/6/7 三处金额核心（`amount-alert`/`ledger-derived`/`overdue-calculato
 **缺陷**：`PaymentRecord.amount` 是 `Decimal?`（可空）。`createRecord` / `updateRecord` 后端 `amount: num(data.amount)` —— `num('1e999')` 与 `num('abc')` 都返回 `null`，与「用户没填」**无法区分**，于是"填了却溢出/是脏串"的金额被**静默存成 null**，该笔付款随后从所有月度付款合计（按 `payMonth` 求和、跳过 null）里消失。更矛盾：**同一文件的 CSV 导入分支**（`importRecords#plan`）对脏值早用 `if (amount === null) throw RowError('付款金额为必填数字')` 拒绝了 —— **导入拒、表单吞，前后矛盾**。另一处不一致：`createRecord` 传 `num(data.amount) ?? 0` 给超付闸门（脏值→0，闸门看不出来），`updateRecord` 却传 `num`=null 给闸门，两条路径对同一脏值态度相反。
 **修复**：新增模块内 `finiteAmount(v,label)`（空值→null 允许，付款行可为空；填了却非有限数→400），`createRecord`/`updateRecord` 的 `amount` 统一走它，闸门也拿归一后的值。与 `finance#finiteNumber` 同口径（`num` 的三态糖 + 非法即拒）。验证：`test-integration/payment.int.spec.ts` 新增 ⑥（`'1e999'`/`'abc'`/`'Infinity'`→400 且不留单；空值仍 null；update 同拦）；该 spec 6/6 ✓，`npm test` 1327/1327 ✓、`nest build` exit 0 ✓。
 
+#### P3-13 沿线深挖：合同草稿清单保存 draftSave 用裸 `Number()`，脏量价进 Prisma Decimal 静默 null / 500 — ✅ 已修复（2026-12-01 追加）
+继续沿「请求体脏值 → Prisma Decimal」这条线，系统扫 85 处 `@Body():any` 写路径。`receipt-order` / `contract`（amount/taxRatePct）/ `invoice`（create/batchCreate/update，含 `isFilledNumber`+`assertAmountConsistent`）/ `final-settlement`（`Number.isFinite` 明确的 400）都已收口，**`contract-draft.service.ts#draftSave` 是缺口**。
+**缺陷**：`draftSave`（交互式保存草稿清单，用户主路径）第 313-314 行 `const qty = r.qty == null || r.qty === '' ? null : Number(r.qty)`——用**裸 `Number()`** 而非 `num()`。`qty/priceBeforeTax` 落的是 `Decimal?` 列：`Number('1e999')=Infinity`、`Number('abc')=NaN`。实测：`Infinity` 经 Prisma `Decimal?` **静默存成 null（返回 `{saved:1}` 成功，值凭空消失）**；`NaN` **抛 `PrismaClientKnownRequestError` → 500**。而同文件 `seedDraftFromProcurementItems` 的 `numOf`（`Number.isFinite(n) ? n : null`）已做对——同类输入两条路径口径不一。
+**修复**：`draftSave` 的 `qty`/`priceBeforeTax` 改用 `num()`（空/非法→null，有限数原样），与 `seedDraftFromProcurementItems` 同口径。验证：`test-integration/contract-flow.int.spec.ts` 新增「草稿清单保存 qty/price 脏串」用例（`1e999`/`abc`→存 null 且 `saved:1` 不 500；合法 `12.5`/`8.80` 原样落库）；该 spec 6/6 ✓，`npm test` 1327/1327 ✓、`nest build` exit 0 ✓。
+
+#### P3-14 同型扫描：Int 列传脏值（daily-report `steelCount`、material/dict `sortOrder`）— ✅ 已修复（2026-12-01 追加）
+把 P3-13 的「`Number(x) || 0/null` 挡不住 Infinity」反模式在 Int 列上全扫。`Int` 列对 `Infinity`/小数更脆：`Infinity || 0 === Infinity` 漏过去、`Math.trunc(Infinity)=Infinity`、`1.5` 也非整数——都让 Prisma 写 Int 列抛错变 500。
+- **`daily-report.service.ts` 导入 `steelCount: Number(r['钢筋件数']) || null`**：脏「钢筋件数」`1e999`→Infinity→Int 列→整批导入 500。改新增 `intOrNull()`（`num` 归一 + `Math.trunc`，空/非法→null、小数截断），钢筋件数是件数按截断取整。
+- **`material.service.ts#normalizeRow` / `sortRows` 的 `Math.trunc(Number(x) || 0)`**：`data.sortOrder`/`it.sortOrder` 来自请求体，`1e999`→Infinity→Int 500。改 `Math.trunc(num(x) ?? 0)`（非法/空→0，有限数截断）。
+- **`dict.service.ts` 导入 `sortOrder: Number(r['排序号']) || 0`**：同型。改 `Math.trunc(num(...) ?? 0)`（补 `import { num }`）。
+- 已确认**非缺陷**（不改）：`settlement-ledger` 的 `settleCount: Number(x) || null`——`settleCount` 在 `READONLY_LEDGER_FIELDS` 内，交互式写入被 `assertLedgerWritable` 先 400，导入侧置 undefined，实际不可达脏值；`final-settlement` 两处 `Number()` 已 `Number.isFinite` 明确 400；`receipt-order` 收领量走 `num()` 且 `calcTotalWithTax` 对 null 返回 null（不臆造 0），存在合法「手动填写」空态，不改。
+验证：`test-integration/material-row-write.int.spec.ts` 新增（`sortOrder:'1e999'`→0 不 500；`qty/price` 合法原样、脏串→null）；`npm test` 1327/1327 ✓、`nest build` exit 0 ✓、material+contract int 14/14 ✓。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）

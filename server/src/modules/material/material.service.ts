@@ -423,7 +423,9 @@ export class MaterialService {
     ['qty', 'priceBeforeTax', 'taxRatePct'].forEach((f) => {
       if (data[f] !== undefined) data[f] = num(data[f]);
     });
-    if (data.sortOrder !== undefined) data.sortOrder = Math.trunc(Number(data.sortOrder) || 0);
+    // sortOrder 是 Int 列：`Math.trunc(Number(x) || 0)` 挡不住 Infinity（`Infinity || 0 === Infinity`），
+    // 脏串 '1e999' 会让 Int 写入抛错变 500。走 num() 归一（非法/空 → 0，有限数截断）。
+    if (data.sortOrder !== undefined) data.sortOrder = Math.trunc(num(data.sortOrder) ?? 0);
     return { data, computed };
   }
 
@@ -606,7 +608,7 @@ export class MaterialService {
       items.map((it) =>
         this.prisma.contractMaterial.update({
           where: { id: it.id },
-          data: { sortOrder: Math.trunc(Number(it.sortOrder) || 0) },
+          data: { sortOrder: Math.trunc(num(it.sortOrder) ?? 0) },
         }),
       ),
     );

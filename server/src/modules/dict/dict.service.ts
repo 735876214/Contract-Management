@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { num } from '@cms/calc/numeric';
 import { paginate, buildResult } from '../../common/utils/helpers';
 import { ImportRunnerService } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';
@@ -422,7 +423,8 @@ export class DictService {
           itemCode,
           payload: {
             itemName,
-            sortOrder: Number(r['排序号']) || 0,
+            // Int 列：`Number(x) || 0` 挡不住 Infinity（`Infinity || 0 === Infinity`），脏串会让写入抛 500
+            sortOrder: Math.trunc(num(r['排序号']) ?? 0),
             // 状态口径（第 22 轮审计 P2-11）：原来只认 '停用'，'停用 '（尾随空格）/『0』/『禁用』都被当成启用
             status: DICT_DISABLED_WORDS.includes(String(r['状态'] ?? '').trim()) ? 0 : 1,
             color: r['颜色'] || null,

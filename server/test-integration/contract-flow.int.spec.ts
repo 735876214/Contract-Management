@@ -213,4 +213,48 @@ describe('集成 · 合同状态流转与任务联动', () => {
     const row = await ctx.prisma.contractDraftMaterial.findUnique({ where: { id: rowOfC2.id } });
     assert.equal(row?.qty, null);
   });
+
+  /**
+   * 草稿清单保存：数量/税前单价是**请求体**输入的脏串时，必须归一为 null 落库，
+   * 不能经裸 `Number()` 变成 Infinity / NaN 直接喂给 Prisma `Decimal?` 列——那会
+   * 「静默存成 null（成功返回、值凭空消失）」或「抛 PrismaClientKnownRequestError → 500」。
+   * 回归 P3-13：draftSave 此前用 `Number()`，而同文件 seedDraftFromProcurementItems 已用 finite 兜底。
+   */
+  it('草稿清单保存：qty/priceBeforeTax 脏串（1e999 / abc）归一为 null，不 500 也不臆造 0', async () => {
+    const project = await makeProject(ctx.prisma, 'DRAFT-DIRTY');
+    const c = await makeContract(ctx.prisma, { projectId: project.id });
+    // @@unique([contractId, materialBaseId])：每行用一个独立物资，避免唯一约束冲突
+    let seq = 0;
+    const mk = async () => {
+      const mb = await ctx.prisma.materialBase.create({ data: { name: uniq(`DRAFT-DIRTY-MAT-${seq++}`), spec: 'S' } });
+      return ctx.prisma.contractDraftMaterial.create({ data: { contractId: c.id, materialBaseId: mb.id, unit: '', sortOrder: 1 } });
+    };
+
+    // ① 溢出串 1e999（=Infinity）：此前 draftSave 直接 Number→Infinity→Prisma Decimal 静默存 null
+    const row1 = await mk();
+    await requestContext.run({ projectId: project.id }, async () => {
+      const r: any = await contract.draftSave(c.id, [{ id: row1.id, qty: '1e999', priceBeforeTax: 10 } as any]);
+      assert.equal(r.saved, 1, '非法 qty 不应抛 500，应正常保存（归一为 null）');
+    });
+    const a1 = await ctx.prisma.contractDraftMaterial.findUnique({ where: { id: row1.id } });
+    assert.equal(a1?.qty, null, '1e999 数量应归一为 null，不得静默存成别的值');
+
+    // ② 非数字串 abc（=NaN）：此前 Number→NaN→Prisma 抛 PrismaClientKnownRequestError（暴露为 500）
+    const row2 = await mk();
+    await requestContext.run({ projectId: project.id }, async () => {
+      const r: any = await contract.draftSave(c.id, [{ id: row2.id, qty: 1, priceBeforeTax: 'abc' } as any]);
+      assert.equal(r.saved, 1, '非法 price 不应抛 500，应正常保存（归一为 null）');
+    });
+    const a2 = await ctx.prisma.contractDraftMaterial.findUnique({ where: { id: row2.id } });
+    assert.equal(a2?.priceBeforeTax, null, 'abc 单价应归一为 null');
+
+    // ③ 合法值原样落库（不能被归一误伤）
+    const row3 = await mk();
+    await requestContext.run({ projectId: project.id }, async () => {
+      await contract.draftSave(c.id, [{ id: row3.id, qty: '12.5', priceBeforeTax: '8.80' } as any]);
+    });
+    const a3 = await ctx.prisma.contractDraftMaterial.findUnique({ where: { id: row3.id } });
+    assert.equal(Number(a3?.qty), 12.5, '合法数量须原样落库');
+    assert.equal(Number(a3?.priceBeforeTax), 8.8, '合法单价须原样落库');
+  });
 });

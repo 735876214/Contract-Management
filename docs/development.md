@@ -120,7 +120,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
 | server | `npm run test` | node:test **纯函数单测**（125 个 spec，无 DB，**CI 门禁**） |
-| server | `npm run test:int` | **DB 集成测试**（45 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
+| server | `npm run test:int` | **DB 集成测试**（46 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
 | server | `npm run test:anomaly` | 6-9 预警的 5 个用例文件快速回归（规则/阈值/措辞/取数形状/评分，无 DB） |
@@ -364,8 +364,9 @@ eceivedQty 实收、单价/税率取明细、合价取明细综合总价）· �
 | `contract-archive.int.spec.ts` | **合同归档锁定**（业务口径 2026-10-18，单向）：未签章/草稿结算阻断 · 下游收口后可归档 · 归档后合同/结算/收领单写入口 400、读取仍可用 · 不可重复归档 |
 | `contract-milestone.int.spec.ts` | **合同履约节点**（四域扩展按需项 2026-10-18）：CRUD 全链与 overdue 派生 · 跨项目 404 · 非法状态 400 · 归档合同禁止写 · 逾期节点进工作台 OVERDUE_MILESTONE 组 |
 | `material-categories.int.spec.ts` | **物资分类字典与基础库引用**（2026-10-18 分类表）：启动同步后一级 10/二级 67 项且二级挂一级 · 创建物资存名称、同名二级按一级归位 · 二级不属于所选一级/旧分类名 → 400 · 只传二级自动带出一级 · 导入模板的一/二级分类列**预置下拉**（隐藏选项表 + 数据验证） |
+| `material-row-write.int.spec.ts` | **合同物资清单行写路径的数值归一**（回归 P3-14）：`normalizeRow` 的 `sortOrder` 曾为 `Math.trunc(Number(x) \|\| 0)`（`Infinity \|\| 0 === Infinity` 挡不住，`Math.trunc(Infinity)` 写 Int 列 → 500），改 `num()` 归一——脏串 `1e999` → 0 不 500 · `qty`/`priceBeforeTax` 合法值原样落库、脏串（`1e999`/`abc`）→ null（`num()` 归一不误伤） |
 | `amount-guard.int.spec.ts` | 金额上限闸门：`BLOCK` 真的拦住超结/超付、`WARN` 放行、草稿豁免、**合同未填金额=无上限**、失败/退款不计入累计、**补充协议带符号增量进上限**（降价→上限下降拦住原本合法的单；增项→回升放行；求和用 `changeAmount` 而非手填 `amount`） |
-| `contract-flow.int.spec.ts` | 合同 草稿→审批中→签章→驳回 全链 + 采购任务状态联动 + 签章件落盘/下载 + 两条防误改规则（非主合同、阶段链未走完）· **合同子资源按 id 直达须校验项目归属**（跨项目详情/变更/扩展/草稿/发布/签章件 404、跨项目 `taskId` 400）· **已签章合同不得重新发布**（状态机不回退）· 草稿清单保存只能写本合同的行 |
+| `contract-flow.int.spec.ts` | 合同 草稿→审批中→签章→驳回 全链 + 采购任务状态联动 + 签章件落盘/下载 + 两条防误改规则（非主合同、阶段链未走完）· **合同子资源按 id 直达须校验项目归属**（跨项目详情/变更/扩展/草稿/发布/签章件 404、跨项目 `taskId` 400）· **已签章合同不得重新发布**（状态机不回退）· 草稿清单保存只能写本合同的行 · **草稿清单保存 qty/priceBeforeTax 脏串（`1e999`/`abc`）归一为 null**（此前裸 `Number()` 让 Infinity/NaN 进 Prisma `Decimal?` 列：静默存 null 或抛 P2023 变 500，回归 P3-13） |
 | `project-access.int.spec.ts` | **项目级访问控制（成员关系）**：非成员按 id 读详情/看成员名单/改删项目/增删成员一律 403，成员与超管按口径放行 · 成员管理只作用于 URL 指向的项目 |
 | `system-users.int.spec.ts` | **用户与角色维护**：角色新建/编辑时 `permissionIds` 真正落关联表且可整体替换 · 用户 `roleIds` 落关联表且可清空 · 用户名缺失 400（不再由 Prisma 抛 500） |
 | `ai-facts.int.spec.ts` | **AI 事实层金额口径**：累计合同金额按**链根**只算一次（主合同 `amount` + Σ 补充协议 `changeAmount`，补充协议的 `amount` 不参与）· 主合同金额未填时该链不计入（未知不兜 0） |
@@ -685,4 +686,5 @@ node scripts/check-import-integrity.mjs
 `statusCode: { not: 'DRAFT' }` / `notIn: ['FAILED','REFUNDED']` / `in: ['CANCELLED','RED']`），
 必须 import `notDraft` / `paidPaymentWhere()` / `countedInvoiceWhere()`。
 两类规则都由 `check-module-boundaries` 锁定。
+
 
