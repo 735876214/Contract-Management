@@ -1,23 +1,28 @@
 import { useMemo, useState } from 'react';
-import { Alert, Button, Card, Col, Descriptions, Input, InputNumber, Row, Select, Space, Spin, Table } from 'antd';
-import { message } from '@/utils/antdStatic';
+import { Alert, Card, Col, Descriptions, Input, InputNumber, Row, Select, Table } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { EyeOutlined, FileWordOutlined, SendOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { procurementTaskApi } from '@/api/modules';
 import { taskStatusLabel, taskTypeLabel } from '@/constants/procurementWorkflow';
 import { getProcurementVariableGroups } from '@/constants/procurementVariables';
 import RichTextEditor from '@/components/RichTextEditor';
-import PreviewPublishModal from '@/components/PreviewPublishModal';
-import TaskViewModal from '@/components/procurement/TaskViewModal';
-import ModuleListPage, { moduleStatusOf, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
-import { exportProcurementWord } from '@/utils/procurementExport';
-import EditorTabPage from '@/components/editor/EditorTabPage';
+import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
+import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/procurement/price-compare';
-import { buildPriceCompareDocHtml, buildPriceCompareVariableValues, deriveRow, fmtAmount, fmtQty, fmtRate, PRICING_METHODS, summarizePriceCompare, type PriceCompareItemRow } from '@/utils/procurementPriceCompare';
+import {
+  buildPriceCompareDocHtml,
+  buildPriceCompareVariableValues,
+  deriveRow,
+  fmtAmount,
+  fmtQty,
+  fmtRate,
+  PRICING_METHODS,
+  summarizePriceCompare,
+  type PriceCompareItemRow,
+} from '@/utils/procurementPriceCompare';
 
 /** 模块类型（与采购模板 moduleType、变量占位符前缀一致） */
 const MODULE_TYPE = 'PRICE_COMPARE';
@@ -71,6 +76,8 @@ interface PriceDetail {
 const EMPTY_FORM: PriceForm = { pricingMethod: '', benefitAnalysis: '' };
 
 export default function PriceCompare() {
+  const [rows, setRows] = useState<KeyedRow[]>([]);
+
   const sf = useProcurementStageForm<PriceDetail, PriceForm>({
     moduleType: MODULE_TYPE,
     listPath: LIST_PATH,
@@ -113,37 +120,9 @@ export default function PriceCompare() {
     },
     publishSuccessMessage: '已发布，采购价格对比表状态变更为「已完成」',
   });
-  const {
-    tabRefresh,
-    taskId,
-    listRefresh,
-    handleDeleteModule,
-    handleViewRow,
-    editRow,
-    handleRowExport,
-    detail,
-    detailLoading,
-    form,
-    setForm,
-    currentTask: currentTaskRaw,
-    editable,
-    dirty,
-    saving,
-    publishing,
-    modalMode,
-    setModalMode,
-    openPublishPreview,
-    handlePublish,
-    handleSave,
-    project,
-    viewRow,
-    setViewRow,
-    setDirty,
-  } = sf;
+  const { setForm, setDirty, form, currentTask: currentTaskRaw, editable, project } = sf;
   const currentTask = currentTaskRaw as PriceDetail['task'] | null;
-  const content = detail?.content || currentTask?.content || '';
-
-  const [rows, setRows] = useState<KeyedRow[]>([]);
+  const content = sf.detail?.content || currentTask?.content || '';
 
   /** 表底汇总（清单收入总金额 / 标准成本总金额 / 采购效益率 / 采购成本降低率） */
   const summary = useMemo(() => summarizePriceCompare(rows), [rows]);
@@ -153,59 +132,6 @@ export default function PriceCompare() {
     setDirty(true);
   };
 
-  const priceData = useMemo(
-    () => ({
-      pricingMethod: form.pricingMethod,
-      benefitAnalysis: form.benefitAnalysis,
-      items: rows,
-    }),
-    [form, rows],
-  );
-
-  const priceCtx = useMemo(
-    () => ({
-      projectName: project.name,
-      projectCode: project.code,
-      projectAbbr: project.nameAbbr,
-      undertaker: project.undertaker,
-      provinceCity: project.provinceCity,
-      siteLocation: project.siteLocation,
-      projectAddress: project.projectAddress,
-      content,
-    }),
-    [project, content],
-  );
-
-  /** 模块内置文档 HTML（含 {{占位符}}，未替换；统一管线内完成模板优先与变量替换） */
-  const rawDocHtml = useMemo(() => {
-    if (!currentTask) return '';
-    const title = `${project.nameAbbr || project.name || ''}-${content}-采购价格对比表`;
-    return buildPriceCompareDocHtml(priceData, priceCtx, title);
-  }, [priceData, priceCtx, currentTask, project, content]);
-
-  /** 变量取值（统一预览 / 导出共用） */
-  const varValues = useMemo(
-    () => buildPriceCompareVariableValues(priceData, priceCtx),
-    [priceData, priceCtx],
-  );
-
-  const exportFilename = `${
-    project.nameAbbr || project.name || '项目'
-  }-${content}-采购价格对比表.docx`;
-
-  const handleExport = async () => {
-    if (!currentTask) return;
-    await exportProcurementWord({
-      moduleType: MODULE_TYPE,
-      taskId: taskId ?? undefined,
-      docHtml: rawDocHtml,
-      values: varValues,
-      filename: exportFilename,
-    });
-    message.success(`已导出：${exportFilename}`);
-  };
-
-  /** 只读详情文档（模板优先 + 变量替换，需求修正 · 修改二） */
   /* ---------------- 表格列（18 列） ---------------- */
 
   const columns: ColumnsType<KeyedRow> = [
@@ -332,8 +258,6 @@ export default function PriceCompare() {
     },
   ];
 
-  /* ---------------- 渲染 ---------------- */
-
   /** 计价方式展示名 */
   const pricingMethodLabel = (v: string | null | undefined) =>
     v === 'FIXED' ? '固定价' : v === 'FLOATING' ? '浮动价' : '-';
@@ -363,240 +287,153 @@ export default function PriceCompare() {
   ];
 
   return (
-    <Space direction="vertical" size={12} style={{ width: '100%' }}>
-      {/* 标准列表页（批次五）：筛选区 + 工具栏 + 数据表格 */}
-      <ModuleListPage
-        moduleKey="PRICE_COMPARE"
-        extraFilters={extraFilters}
-        extraColumns={extraColumns}
-        toolbarLeft={
-          <span style={{ color: 'var(--cms-muted-soft)', fontSize: 13 }}>
-            显示「单项采购 / 引用框架协议」中已到达本阶段的任务；编辑与发布以任务所处阶段为准（单项采购需先完成成交报告，框架协议需先发布总清单）
-          </span>
-        }
-        refreshKey={listRefresh + tabRefresh}
-        editPermission="procurement:edit"
-        onView={handleViewRow}
-        onEdit={editRow}
-        onDelete={handleDeleteModule}
-        rowMenuItems={(row, { canEdit }) => {
-          const published = moduleStatusOf(row).value === 'PUBLISHED';
-          return published
-            ? [
-                {
-                  key: 'exportWord',
-                  label: (
-                    <span>
-                      <FileWordOutlined /> 导出Word
-                    </span>
-                  ),
-                  onClick: () => handleRowExport(row),
-                },
-                ...(canEdit ? [{ key: 'reEdit', label: '重新编辑', onClick: () => editRow(row, true) }] : []),
-              ]
-            : [];
-        }}
-      />
-
-      {/* 任务查看弹窗（问题一：已完成行「查看」→ 居中弹窗：任务信息+采购明细+Word 文档） */}
-      <TaskViewModal task={viewRow} open={!!viewRow} onClose={() => setViewRow(null)} />
-
-      {/* 编辑弹窗（问题一：未填写/编辑中行「编辑」直接进入；问题三：居中弹窗） */}
-      {/* 编辑器页签（未填写/编辑中行「编辑」直接进入；底部操作栏 sticky） */}
-      {taskId && (
-        <EditorTabPage
-          listPath={LIST_PATH}
-          title={`采购价格对比表 · 编辑${currentTask ? ` · ${currentTask.taskNo}` : ''}`}
-          saving={saving}
-          saveText="保 存"
-          onSave={editable ? handleSave : undefined}
-          // 本页有独立的「发布」流程，保存不关标签
-          closeOnSave={false}
-          dirty={dirty}
-          footerLeft={
-            <Space wrap size={8}>
-              {currentTask && (
-                <Button icon={<EyeOutlined />} onClick={() => setModalMode('preview')}>
-                  预览
-                </Button>
-              )}
-              {currentTask && (
-                <Button icon={<FileWordOutlined />} onClick={handleExport}>
-                  导出Word
-                </Button>
-              )}
-            </Space>
-          }
-          footerExtra={
-            detail && !detail.published && editable ? (
-              <Button type="primary" icon={<SendOutlined />} onClick={openPublishPreview}>
-                发布
-              </Button>
-            ) : null
-          }
-        >
-        <Spin spinning={detailLoading}>
-          {!currentTask && !detailLoading && (
-            <Alert type="warning" showIcon message="任务详情加载失败，请关闭后重试。" />
-          )}
-          {currentTask && (
-            <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              {detail && !detail.reached && (
-                <Alert
-                  type="info"
-                  showIcon
-                  message={
-                    currentTask?.type === 'FRAMEWORK'
-                      ? '该采购任务尚未进入采购价格对比表阶段（需先发布总采购清单）。'
-                      : '该采购任务尚未进入采购价格对比表阶段（需先完成成交报告）。'
-                  }
-                />
-              )}
-              {detail?.published && editable && (
-                <Alert
-                  type="warning"
-                  showIcon
-                  message="重新编辑模式：修改后请保存，发布状态保持「已完成」。"
-                />
-              )}
-
-            {/* 展示信息 */}
-            <Card size="small" title="展示信息">
-              <Descriptions column={3} size="small" bordered>
-                <Descriptions.Item label="项目名称及编码">
-                  {[project.name, project.code ? `（${project.code}）` : ''].join('') || '-'}
-                </Descriptions.Item>
-                <Descriptions.Item label="采购内容">{content || '-'}</Descriptions.Item>
-                <Descriptions.Item label="计价方式">
-                  {pricingMethodLabel(form.pricingMethod) || '-'}
-                </Descriptions.Item>
-                <Descriptions.Item label="采购类型">
-                  {taskTypeLabel(currentTask.type)}
-                </Descriptions.Item>
-                <Descriptions.Item label="任务状态">
-                  {taskStatusLabel(currentTask.status)}
-                </Descriptions.Item>
-                <Descriptions.Item label="发布时间">
-                  {detail?.data?.publishedAt
-                    ? dayjs(detail.data.publishedAt).format('YYYY-MM-DD HH:mm')
-                    : '-'}
-                </Descriptions.Item>
-              </Descriptions>
-            </Card>
-
-            {/* 一、项目基本情况 */}
-            <Card size="small" title="一、项目基本情况">
-              <Row gutter={[16, 16]}>
-                <Col xs={24} md={12}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>
-                    项目名称及编码
-                  </div>
-                  <div style={{ minHeight: 32, lineHeight: '32px' }}>
-                    {project.name || '-'}
-                    {project.code ? `（${project.code}）` : ''}
-                  </div>
-                </Col>
-                <Col xs={24} md={12}>
-                  <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>计价方式</div>
-                  {editable ? (
-                    <Select
-                      style={{ width: '100%' }}
-                      placeholder="请选择计价方式"
-                      value={form.pricingMethod || undefined}
-                      options={PRICING_METHODS.map((m) => ({ value: m.value, label: m.label }))}
-                      onChange={(v) => setForm((f) => ({ ...f, pricingMethod: v }))}
-                    />
-                  ) : (
-                    <div style={{ minHeight: 32, lineHeight: '32px' }}>
-                      {pricingMethodLabel(form.pricingMethod) || '-'}
-                    </div>
-                  )}
-                </Col>
-              </Row>
-            </Card>
-
-            {/* 二、采购效益分析说明 */}
-            <Card size="small" title="二、采购效益分析说明">
-              <RichTextEditor
-                value={form.benefitAnalysis}
-                onChange={(html) => setForm((f) => ({ ...f, benefitAnalysis: html }))}
-                variableGroups={getProcurementVariableGroups(MODULE_TYPE)}
-                variableScope="procurement"
-                disabled={!editable}
-                minHeight={180}
-                placeholder="请填写采购效益分析说明（可插入变量占位符）"
-              />
-            </Card>
-
-            {/* 三、采购价格对比明细表 */}
-            <Card
-              size="small"
-              title="三、采购价格对比明细表"
-              extra={
-                <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
-                  采购名称/规格/单位/数量/清单收入/标准成本/控制价/信息价来自总采购清单（只读）；成交价与备注由人工录入
-                </span>
+    <ProcurementStagePage<PriceDetail, PriceForm>
+      sf={sf}
+      moduleKey={MODULE_TYPE}
+      listPath={LIST_PATH}
+      listToolbarText="显示「单项采购 / 引用框架协议」中已到达本阶段的任务；编辑与发布以任务所处阶段为准（单项采购需先完成成交报告，框架协议需先发布总清单）"
+      extraFilters={extraFilters}
+      extraColumns={extraColumns}
+      editorTitle={(t) => `采购价格对比表 · 编辑${t ? ` · ${t.taskNo}` : ''}`}
+      content={(d) => d?.content || d?.task?.content || ''}
+      buildDocData={(f) => ({
+        pricingMethod: f.pricingMethod,
+        benefitAnalysis: f.benefitAnalysis,
+        items: rows,
+      })}
+      buildDocCtx={(p, content: string) => ({
+        projectName: p.name,
+        projectCode: p.code,
+        projectAbbr: p.nameAbbr,
+        undertaker: p.undertaker,
+        provinceCity: p.provinceCity,
+        siteLocation: p.siteLocation,
+        projectAddress: p.projectAddress,
+        content,
+      })}
+      docTitleSuffix="采购价格对比表"
+      filenameSuffix="采购价格对比表"
+      buildDocHtml={(docData, docCtx, title) => buildPriceCompareDocHtml(docData as any, docCtx, title)}
+      buildVarValues={(docData, docCtx) => buildPriceCompareVariableValues(docData as any, docCtx)}
+      previewModalTexts={{
+        confirmTitle: '确认发布采购价格对比表？',
+        confirmDescription: '发布前将自动保存当前内容；发布后状态变更为「已完成」，任务状态流转到下一阶段。',
+        tipMessage: '请核对明细表与表底汇总数据，确认无误后点击「确认发布」。',
+      }}
+    >
+      {({ currentTask }) => (
+        <>
+          {sf.detail && !sf.detail.reached && (
+            <Alert
+              type="info"
+              showIcon
+              message={
+                currentTask?.type === 'FRAMEWORK'
+                  ? '该采购任务尚未进入采购价格对比表阶段（需先发布总采购清单）。'
+                  : '该采购任务尚未进入采购价格对比表阶段（需先完成成交报告）。'
               }
-            >
-              <Table<KeyedRow>
-                size="small"
-                rowKey="key"
-                columns={columns}
-                dataSource={rows}
-                pagination={false}
-                scroll={{ x: 2450 }}
-                locale={{ emptyText: '暂无明细（请先编制并发布总采购清单）' }}
-              />
-              <Descriptions
-                style={{ marginTop: 12 }}
-                size="small"
-                bordered
-                column={4}
-                title="表底汇总"
-              >
-                <Descriptions.Item label="清单收入不含税总金额">
-                  {fmtAmount(summary.incomeAmount) || '0.00'} 元
-                </Descriptions.Item>
-                <Descriptions.Item label="标准成本不含税总金额">
-                  {fmtAmount(summary.stdAmount) || '0.00'} 元
-                </Descriptions.Item>
-                <Descriptions.Item label="采购效益率">
-                  {fmtRate(summary.benefitRate) || '-'}
-                </Descriptions.Item>
-                <Descriptions.Item label="采购成本降低率">
-                  {fmtRate(summary.costReduceRate) || '-'}
-                </Descriptions.Item>
-              </Descriptions>
-              <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginTop: 8 }}>
-                计算规则：利润额 = 清单收入 − 成交价；采购效益率 = 利润额 ÷ 清单收入；
-                采购成本降低率 =（标准成本 − 成交价）÷ 标准成本；信息价下浮率 =（信息价 − 成交价）÷ 信息价。
-              </div>
-            </Card>
-
-          </Space>
+            />
           )}
-        </Spin>
-        </EditorTabPage>
-      )}
+          {sf.detail?.published && editable && (
+            <Alert type="warning" showIcon message="重新编辑模式：修改后请保存，发布状态保持「已完成」。" />
+          )}
 
-      {/* 统一预览 / 发布流程（批次四 · 任务 4.2）：发布前确认与发布后预览共用 */}
-      <PreviewPublishModal
-        open={modalMode !== null}
-        mode={modalMode ?? 'preview'}
-        moduleType={MODULE_TYPE}
-        taskId={taskId ?? undefined}
-        docHtml={rawDocHtml}
-        values={varValues}
-        publishing={publishing}
-        filename={exportFilename}
-        projectAbbr={project.nameAbbr}
-        content={content}
-        confirmTitle="确认发布采购价格对比表？"
-        confirmDescription="发布前将自动保存当前内容；发布后状态变更为「已完成」，任务状态流转到下一阶段。"
-        tipMessage="请核对明细表与表底汇总数据，确认无误后点击「确认发布」。"
-        onPublish={handlePublish}
-        onClose={() => setModalMode(null)}
-      />
-    </Space>
+          {/* 展示信息 */}
+          <Card size="small" title="展示信息">
+            <Descriptions column={3} size="small" bordered>
+              <Descriptions.Item label="项目名称及编码">
+                {[project.name, project.code ? `${`（${project.code}）`}` : ''].join('') || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="采购内容">{content || '-'}</Descriptions.Item>
+              <Descriptions.Item label="计价方式">
+                {pricingMethodLabel(form.pricingMethod) || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="采购类型">{taskTypeLabel(currentTask.type)}</Descriptions.Item>
+              <Descriptions.Item label="任务状态">{taskStatusLabel(currentTask.status)}</Descriptions.Item>
+              <Descriptions.Item label="发布时间">
+                {sf.detail?.data?.publishedAt ? dayjs(sf.detail.data.publishedAt).format('YYYY-MM-DD HH:mm') : '-'}
+              </Descriptions.Item>
+            </Descriptions>
+          </Card>
+
+          {/* 一、项目基本情况 */}
+          <Card size="small" title="一、项目基本情况">
+            <Row gutter={[16, 16]}>
+              <Col xs={24} md={12}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>项目名称及编码</div>
+                <div style={{ minHeight: 32, lineHeight: '32px' }}>
+                  {project.name || '-'}
+                  {project.code ? `（${project.code}）` : ''}
+                </div>
+              </Col>
+              <Col xs={24} md={12}>
+                <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>计价方式</div>
+                {editable ? (
+                  <Select
+                    style={{ width: '100%' }}
+                    placeholder="请选择计价方式"
+                    value={form.pricingMethod || undefined}
+                    options={PRICING_METHODS.map((m) => ({ value: m.value, label: m.label }))}
+                    onChange={(v) => setForm((f) => ({ ...f, pricingMethod: v }))}
+                  />
+                ) : (
+                  <div style={{ minHeight: 32, lineHeight: '32px' }}>
+                    {pricingMethodLabel(form.pricingMethod) || '-'}
+                  </div>
+                )}
+              </Col>
+            </Row>
+          </Card>
+
+          {/* 二、采购效益分析说明 */}
+          <Card size="small" title="二、采购效益分析说明">
+            <RichTextEditor
+              value={form.benefitAnalysis}
+              onChange={(html) => setForm((f) => ({ ...f, benefitAnalysis: html }))}
+              variableGroups={getProcurementVariableGroups(MODULE_TYPE)}
+              variableScope="procurement"
+              disabled={!editable}
+              minHeight={180}
+              placeholder="请填写采购效益分析说明（可插入变量占位符）"
+            />
+          </Card>
+
+          {/* 三、采购价格对比明细表 */}
+          <Card
+            size="small"
+            title="三、采购价格对比明细表"
+            extra={
+              <span style={{ color: 'var(--cms-muted-soft)', fontSize: 12 }}>
+                采购名称/规格/单位/数量/清单收入/标准成本/控制价/信息价来自总采购清单（只读）；成交价与备注由人工录入
+              </span>
+            }
+          >
+            <Table<KeyedRow>
+              size="small"
+              rowKey="key"
+              columns={columns}
+              dataSource={rows}
+              pagination={false}
+              scroll={{ x: 2450 }}
+              locale={{ emptyText: '暂无明细（请先编制并发布总采购清单）' }}
+            />
+            <Descriptions style={{ marginTop: 12 }} size="small" bordered column={4} title="表底汇总">
+              <Descriptions.Item label="清单收入不含税总金额">
+                {fmtAmount(summary.incomeAmount) || '0.00'} 元
+              </Descriptions.Item>
+              <Descriptions.Item label="标准成本不含税总金额">
+                {fmtAmount(summary.stdAmount) || '0.00'} 元
+              </Descriptions.Item>
+              <Descriptions.Item label="采购效益率">{fmtRate(summary.benefitRate) || '-'}</Descriptions.Item>
+              <Descriptions.Item label="采购成本降低率">{fmtRate(summary.costReduceRate) || '-'}</Descriptions.Item>
+            </Descriptions>
+            <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginTop: 8 }}>
+              计算规则：利润额 = 清单收入 − 成交价；采购效益率 = 利润额 ÷ 清单收入；
+              采购成本降低率 =（标准成本 − 成交价）÷ 标准成本；信息价下浮率 =（信息价 − 成交价）÷ 信息价。
+            </div>
+          </Card>
+        </>
+      )}
+    </ProcurementStagePage>
   );
 }
