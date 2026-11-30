@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import * as ExcelJS from 'exceljs';
-import { num } from '@cms/calc/numeric';
+import { num, finiteOr } from '@cms/calc/numeric';
 import { canonicalMonthKey } from '@cms/calc/aggregate';
 import { compareMonthKey } from '@cms/calc/time';
 import { assertInProject, assertVersion, assertYearMonth, versionedUpdate } from '../../common/utils/helpers';
@@ -117,9 +117,9 @@ export class FinanceService {
       supplierName: contract.supplier?.name || '',
       projectName: contract.project?.name || '',
       paymentMode: contract.paymentMode || '100',
-      monthlyRate: num(contract.monthlyRate) ?? (Number(defRate) || 0.006),
-      graceDays: contract.graceDays ?? (Number(defGrace) || 7),
-      interestCapRatio: num(contract.interestCapRatio) ?? (Number(defCap) || 0.05),
+      monthlyRate: num(contract.monthlyRate) ?? finiteOr(defRate, 0.006),
+      graceDays: contract.graceDays ?? finiteOr(defGrace, 7),
+      interestCapRatio: num(contract.interestCapRatio) ?? finiteOr(defCap, 0.05),
       mode100Description: mode100,
       mode3382Description: mode3382,
       overrides: {
@@ -571,7 +571,7 @@ export class FinanceService {
       this.sysParam.get('finance.overdue.default_grace_days', '7'),
       this.sysParam.get('finance.overdue.interest_cap_ratio', '0.05'),
     ]);
-    return { rate: Number(defRate) || 0.006, grace: Number(defGrace) || 7, cap: Number(defCap) || 0.05 };
+    return { rate: finiteOr(defRate, 0.006), grace: finiteOr(defGrace, 7), cap: finiteOr(defCap, 0.05) };
   }
 
   /**

@@ -116,6 +116,11 @@ P3-5 同款缺陷模式在台账核心口径 `modules/ledger/ledger-derived.ts` 
 #### P3-8 `finiteOr` 收敛到 `@cms/calc/numeric` 共享原语（P3-5/6/7 的收尾）— ✅ 已完成（2026-11-30 追加）
 P3-5/6/7 三处金额核心（`amount-alert`/`ledger-derived`/`overdue-calculator`）各自写了一份"非有限值归一"的本地函数（`finiteOr0`/`finiteOr`），逻辑相同=复制口径，正是本仓最忌的"同一件事散落多份"。**收敛**：`@cms/calc/numeric` 新增 `finiteOr(v, fallback = 0) = num(v) ?? fallback`（与既有 `num` 同源，保留三态 `num` 不动），三模块删本地实现改为 `import { finiteOr } from '@cms/calc/numeric'`；`overdue-calculator` 的 `finiteOr(_, NaN)`（坏值应过滤而非当 0）仍是本原语的合法用法。产物 `packages/calc/numeric.{js,d.ts}` 已重建入库。锁定：`test/money.spec.ts` 的 `finiteOr` describe（4 用例：有限数原样 / 默认归 0 / 自定义 fallback / 与 num 关系）。验证：`npm test` 1327/1327 ✓、`nest build` exit 0 ✓、跨端 `frontendChainParity`/`docStats`/`mtsConstraints` 19/19 ✓。
 
+#### P3-9 `finance.service` 逾期参数默认值 `Number(def)||默认` 不挡 Infinity — ✅ 已加固（2026-11-30 追加）
+逾期利息的四个参数（`monthlyRate`/`graceDays`/`interestCapRatio`）在**合同未覆盖**时回落系统参数默认值（`finance.overdue.default_monthly_rate` 等，存的是**字符串**）。原写法 `Number(defRate) || 0.006`：`Number("Infinity") || 0.006 === Infinity`（`||` **不挡 Infinity**，只挡 NaN/0/空），若管理员把该系统参数误配成 `"Infinity"`/`"1e999"`，会让 `interestCapRatio` 变 `Infinity` → 引擎 `buildOverdueStats` 的 `capAmount = material × ∞ = ∞`、`capUsage = 0%`（**永远显示没超上限**）、`:639` 的 `capAmountSum` 也变 ∞。虽然引擎侧 `monthlyRate`/`graceDays` 已被 P3-7 的 `finiteOr(_,0/7)` 兜住，但 `interestCapRatio` 这条路径没经引擎归一。**修复**：`getContractParams`（3 处）与 `overdueDefaults`（1 处）的 `Number(def)||默认` 统一改 `finiteOr(def, 默认)`——语义逐位等价（NaN/空/非数字串仍回落默认），追加挡住 Infinity。验证：`npm test` 1327/1327 ✓、`nest build` exit 0 ✓。
+
+> 顺带核查（**未改，非真 bug**）：`contract-chain-queries`/`settlement.service` 的 `(map.get||0)+(Number(qty)||0)` 求和、`cost/monthly-profit-loss` 的 `round2(Number(x)||0)`、`procurement-task-shared#toWan` 的 `round2((yuan||0)/10000)`——这些的 `qty`/金额均来自 Prisma `Decimal` 列（DB 保证有限或 NULL，Infinity 不可达），且 `round2` 在末端兜底把非有限值收成 0（静默清零而非爆炸/误判），无实际影响，按"精准修改"原则不动。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）
