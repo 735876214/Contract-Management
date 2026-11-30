@@ -90,6 +90,8 @@ export interface ProcurementStagePageProps<TDetail extends StageFormDetailBase, 
   exportModuleType?: string;
   listBaseParams?: Record<string, unknown>;
   listToolbarText?: ReactNode;
+  /** 列表空态文案（透传 ModuleListPage.emptyText） */
+  listEmptyText?: string;
   extraFilters?: ModuleListFilterField[];
   extraColumns?: ColumnsType<ModuleListRow>;
 
@@ -168,6 +170,7 @@ export default function ProcurementStagePage<TDetail extends StageFormDetailBase
     exportModuleType,
     listBaseParams,
     listToolbarText,
+    listEmptyText,
     extraFilters,
     extraColumns,
     editorTitle,
@@ -261,6 +264,7 @@ export default function ProcurementStagePage<TDetail extends StageFormDetailBase
         }
         refreshKey={listRefresh + tabRefresh}
         editPermission="procurement:edit"
+        emptyText={listEmptyText}
         onView={handleViewRow}
         onEdit={editRow}
         onDelete={handleDeleteModule}
