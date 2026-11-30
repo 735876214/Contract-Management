@@ -364,3 +364,112 @@ describe('recomputePayableRows · 读时重算消除派生列陈旧值', () => {
     assert.deepEqual(viaView, viaEngine);
   });
 });
+
+/**
+ * ============================================================================
+ * 深度边界测试（2026-11-30，结合源码 · 仿 amount-alert / ledger-derived）
+ * ============================================================================
+ *
+ * 引擎是纯函数、也被「前端复算」复用（见 `Entry.srcIdx` 注释），入参可能来自导入/手填脏数据。
+ * 关键算式 `round(x,2) || 0` 对 `Infinity` 处置有歧义（`Infinity || 0 === Infinity`，要等进入
+ * `×rate/30` 才被 round 兜成 0，边角会产 NaN / Invalid Date / 派生与 stats 口径打架）。
+ * 修复：入口经 `finiteOr` 归一 + 逾期起始日有效性校验。以下逐条锁死。
+ */
+describe('深度：非有限入参不得产 NaN / Invalid Date / 口径不一致', () => {
+  const one: OverduePayableInput[] = [
+    { settlementMonth: '2026-01', periodSeq: 1, materialAmount: 10000, payableDate: '2026-01-25' },
+  ];
+
+  it('materialAmount=Infinity → 该期被跳过（不产生 payableAmount=0 的幽灵期）', () => {
+    const { derived, stats } = recalculatePayables(
+      [{ settlementMonth: '2026-01', periodSeq: 1, materialAmount: Infinity, payableDate: '2026-01-25' }],
+      [],
+      opt(),
+    );
+    assert.equal(derived.size, 0, 'Infinity 材料款归全后 <=0，整期不派生');
+    assert.equal(stats.totalMaterial, 0);
+  });
+
+  it('monthlyRate=Infinity/NaN → 利率归 0，利息恒 0（不产 NaN）', () => {
+    for (const bad of [Infinity, Number.NaN]) {
+      const { derived } = recalculatePayables(one, [], opt(new Date(2026, 3, 1), { monthlyRate: bad }));
+      const d = derived.get(0)!;
+      assert.equal(d.overdueInterest, 0, `月利率 ${String(bad)} → 利息 0`);
+      assert.equal(Number.isFinite(d.overdueInterest as number), true);
+    }
+  });
+
+  it('graceDays=Infinity/NaN → 回退默认 7，逾期起始日有效、天数不崩 NaN', () => {
+    for (const bad of [Infinity, Number.NaN]) {
+      const { derived } = recalculatePayables(one, [], opt(new Date(2026, 3, 1), { graceDays: bad }));
+      const d = derived.get(0)!;
+      assert.equal(ymd(d.overdueStartDate), '2026-02-02', `graceDays ${String(bad)} 回退 7 → 起始日 02-02`);
+      assert.equal(d.overdueDays, 59, '天数按回退后的宽限期正常算，不是 NaN');
+    }
+  });
+
+  it('paymentAmount=Infinity → 脏付款被跳过：派生 paid 与 stats.totalPayment 口径一致（都 0）', () => {
+    // 修复前：Infinity 冒充巨额付款把该期付清（派生 paid=10000），而 sumAmounts(num) 对同一笔给 0
+    // → 派生与统计打架。修复后两处都按"没有这笔付款"= 0。
+    const { derived, stats } = recalculatePayables(
+      one,
+      [{ paymentDate: '2026-02-15', paymentAmount: Infinity }],
+      opt(),
+    );
+    const d = derived.get(0)!;
+    assert.equal(d.paidAmount, 0, '脏付款不参与分配');
+    assert.equal(d.remaining, 10000, '该期全额未付');
+    assert.equal(stats.totalPayment, 0);
+    assert.equal(d.paidAmount === stats.totalPayment, true, '派生 paid 与 stats 口径必须一致');
+    assert.equal(d.overdueInterest, 118, '按全额未付计息（回到未付款场景）');
+  });
+
+  it('paymentAmount=NaN → 同 Infinity，跳过且口径一致', () => {
+    const { derived, stats } = recalculatePayables(
+      one,
+      [{ paymentDate: '2026-02-15', paymentAmount: Number.NaN }],
+      opt(),
+    );
+    assert.equal(derived.get(0)!.paidAmount, 0);
+    assert.equal(stats.totalPayment, 0);
+  });
+
+  it('正常付款不受影响（回归：Infinity 过滤不得误伤有限值）', () => {
+    const { derived } = recalculatePayables(
+      one,
+      [{ paymentDate: '2026-02-15', paymentAmount: 500 }],
+      opt(),
+    );
+    assert.equal(derived.get(0)!.paidAmount, 500);
+    assert.equal(derived.get(0)!.remaining, 9500); // 10000 − 500
+  });
+});
+
+describe('深度：DAYS360 与极值', () => {
+  it('DAYS360 同日=0、反向计负（跨期为负时引擎按 0 处理，不产负息）', () => {
+    assert.equal(days360(new Date(2026, 3, 1), new Date(2026, 3, 1)), 0);
+    // 反向：end 早于 start → 负天数
+    assert.ok(days360(new Date(2026, 3, 1), new Date(2026, 1, 1)) < 0);
+  });
+
+  it('应付款日为极端未来日期 → 尚未逾期，不计息、不产负天数', () => {
+    const rows: OverduePayableInput[] = [
+      { settlementMonth: '2099-01', periodSeq: 1, materialAmount: 10000, payableDate: '2099-01-25' },
+    ];
+    const { derived, stats } = recalculatePayables(rows, [], opt());
+    assert.equal(derived.get(0)!.overdueDays, 0);
+    assert.equal(derived.get(0)!.overdueInterest, 0);
+    assert.equal(stats.totalInterest, 0);
+  });
+
+  it('极大材料款（>2^53）不崩、比例/利息仍是有限值', () => {
+    const { derived } = recalculatePayables(
+      [{ settlementMonth: '2026-01', periodSeq: 1, materialAmount: 9_007_199_254_740_993, payableDate: '2026-01-25' }],
+      [],
+      opt(),
+    );
+    const d = derived.get(0)!;
+    assert.equal(Number.isFinite(d.payableAmount as number), true);
+    assert.equal(Number.isFinite(d.overdueInterest as number), true);
+  });
+});

@@ -180,7 +180,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
   | `test/permissionCatalog.spec.mts` | **权限码目录单一事实源锁**（2026-11-24 审计 P3）：`server/src/constants/permissions.ts` 是 `code/name/module` 的唯一来源 · 迁移里 `INSERT INTO "Permission"` 的码必须在目录里 · **按迁移顺序回放 INSERT+UPDATE 得到的最终标签必须等于目录值**（治「迁移与 seed 各写一套、谁先跑谁定标签」）· 新增迁移不得按角色**名称**授权（只认 `Role.code`，历史例外清单只减不增）· 控制器 `@RequirePermissions` 的码 ⊆ 目录且目录无孤儿码 · 前端菜单/路由守卫的码 ⊆ 目录 |
   | `test/ledgerColumns.spec.mts` | 合同台账列宽单位契约（Excel 字符宽 → 像素，防「表头竖排」复发） |
   | `test/amountGuard.spec.mts` | 防超结/防超付的金额上限判定 + 合同链口径（排除草稿、排除失败/退款、无金额→无上限） |
-  | `test/overdueCalculator.spec.ts` | 逾期利息引擎（主子表：应付款项 + 付款流水；DAYS360 / 付款跨期分配 / 已付与未付余额分段计息 / 开累；手算对照） |
+  | `test/overdueCalculator.spec.ts` | 逾期利息引擎（主子表：应付款项 + 付款流水；DAYS360 / 付款跨期分配 / 已付与未付余额分段计息 / 开累；手算对照）· **深度（2026-11-30）**：非有限入参（`NaN`/`±Infinity` 的材料款/利率/宽限期/付款额）经 `finiteOr` 归一，不产 `NaN`/`Invalid Date`、派生 `paidAmount` 与 `stats.totalPayment` 口径一致（脏付款跳过）、极大材料款 >2^53 不崩 |
   | `test/ledgerCompliance.spec.mts` | 合同台账合规判定（执行类 vs 非执行类的节点比较与优先级） |
   | `test/contractChain.spec.mts` | **合同当前金额口径锁**（= 主合同 + Σ 补充协议 `changeAmount`，**不采信手填 amount**）· 主合同未填 → 当前金额未知（`null`，不是"只算补充协议"）· 只算直接补充协议、防环 · 链上累计结算（排除草稿/自身）与累计付款（排除失败/退款） |
   | `test/contractFulfillment.spec.mts` | **合同履约派生进度（零表，2026-10-18）**：已收/已结/已付/开票比例 · 分母未知或为 0 → `null`（显式 0 照常参与）· 超收/超结/超付用负数暴露 · 「有收货未结算」「有结算未付款」标记 |

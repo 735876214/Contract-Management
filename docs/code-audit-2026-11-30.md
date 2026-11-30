@@ -106,6 +106,13 @@ secret === 'cms-super-secret-key' → throw Error(...)
 #### P3-6 `ledger-derived` 深测发现：非有限输入被 `round2` 静默变"0 元" — ✅ 已修复（2026-11-30 追加）
 P3-5 同款缺陷模式在台账核心口径 `modules/ledger/ledger-derived.ts` 的孪生代码。根因：`round2(Infinity)` 与 `round2(NaN)` **都返回 0**（`round` 对非有限返回 `null`、`round2` 兜 `?? 0`），而 `deriveLedgerAmounts` 的数值入参直接 `round2`——脏数据会被**静默变成"0 元"错数**（比"未知 null"更危险，隐瞒数据异常、产出看起来正常的错数）。`ratioPctOrNull` 也只有 `Number(x)||0`（不挡 `Infinity`）、`deriveTaxSplit` 的 `round2(amountWithTax)` 同理。虽真实调用链的值都经 `num()`/SQL 归一（Infinity 不可达），但作为 `@metric` 登记的**核心口径单一实现**，加固输入防御是合理工程。**修复**：新增 `finiteOr0()`（非有限→0，与 `num()` 同口径），应用到 `deriveLedgerAmounts`（amount/cumPaid/cumSettle/audited/finalSettle）、`deriveTaxSplit`、`ratioPctOrNull`（分子+分母都防）。验证：`npm test` 1314/1314 ✓、`nest build` exit 0 ✓。回归锁：`test/ledgerDerived.spec.mts` 两个「深度」describe（9 用例）。
 
+#### P3-7 `overdue-calculator` 深测发现：非有限入参产 NaN/Invalid Date 且派生与 stats 口径打架 — ✅ 已修复（2026-11-30 追加）
+逾期利息引擎（金额敏感核心，`modules/finance/overdue-calculator.ts`）深测复现 3 类缺陷（引擎是纯函数、也被「前端复算」复用，脏入参可能来自导入/手填）：
+1. **`graceDays=Infinity/NaN`** → `addDays(pDate, ∞)` 得 `Invalid Date`，逾期起始日失效、`overdueDays=NaN` 污染。**修复**：宽限期经 `finiteOr(grace,7)` 回退默认 7，entries 构建后再校验 `overdueStart` 有效性、无效则跳过该期。
+2. **`paymentAmount=Infinity`** → `Infinity||0===Infinity` 冒充"巨额付款"把该期付清（派生 `paidAmount=10000`），而 `sumAmounts`（走 `num()`）对同一笔给 0 → **派生与 `stats.totalPayment` 打架**。**修复**：付款入参经 `finiteOr(_,NaN)` 归一后**滤掉非有限值**（脏付款不参与分配），两处口径恢复一致。
+3. **`materialAmount=Infinity/NaN`** → `round(∞)||0=0` 生成 `payableAmount=0` 的幽灵期。**修复**：材料款经 `finiteOr(_,0)` 归一后 `<=0` 自然跳过。
+另 `monthlyRate=Infinity` 利息经乘除再兜底路径脆弱，一并经 `finiteOr(_,0)` 归一。验证：`npm test` 1323/1323 ✓、`nest build` exit 0 ✓。回归锁：`test/overdueCalculator.spec.ts` 两个「深度」describe（9 用例）。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）

@@ -26,6 +26,19 @@ import { sumAmounts } from '@cms/calc';
 
 export { round };
 
+/**
+ * 数值归一：非有限（`NaN`/`±Infinity`）→ `fallback`。
+ *
+ * 引擎是纯函数、也被「前端复算」复用（见 `Entry.srcIdx` 注释），入参可能来自导入/手填的脏值。
+ * 关键算式（`round(x,2) || 0`）对 `Infinity` 的处置有歧义：`Infinity || 0 === Infinity`（不挡），
+ * 要等进入 `x*rate/30` 再被 `round` 兜成 `null→0`，路径错且边角会产 `NaN`。统一在入口显式归一，
+ * 与 `@cms/calc` 的 `num()`/前两轮 `amount-alert`、`ledger-derived` 的 `finiteOr0` 同口径。
+ */
+function finiteOr(v: unknown, fallback: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 /** DAYS360（US 方法）：每月按 30 天、每年按 360 天计算两日期间天数 */
 export function days360(start: Date, end: Date): number {
   const y1 = start.getFullYear();
@@ -158,7 +171,10 @@ export function recalculatePayables(
   payments: OverduePaymentInput[],
   opts: EngineOptions,
 ) {
-  const rate = opts.monthlyRate || 0;
+  const rate = finiteOr(opts.monthlyRate, 0);
+  // 宽限期：非有限 → 回退默认 7（与 `opts.graceDays ?? 7` 一致；graceDays=Infinity/NaN 会让逾期起始日
+  // 变成 Invalid Date、天数变 NaN，必须挡住）。
+  const grace = finiteOr(opts.graceDays, 7);
   // 规则层不读系统时钟：漏传/非法基准日直接抛错，绝不默默用「今天」把同一批数据算出随日期漂移的结果。
   if (!(opts.asOfDate instanceof Date) || isNaN(opts.asOfDate.getTime())) {
     throw new TypeError('recalculatePayables 必须显式传入有效的 asOfDate');
@@ -169,7 +185,7 @@ export function recalculatePayables(
   // ---- 1. 构建应付款条目（materialAmount>0 且应付款日期合法的期） ----
   const entries: Entry[] = [];
   list.forEach((p, idx) => {
-    const material = Number(p.materialAmount) || 0;
+    const material = finiteOr(p.materialAmount, 0);
     if (material <= 0) return;
     // 该期材料款金额就是该期应付款金额：拆期比例在**写入前**已由服务端拆到 materialAmount 上
     // （80% 那期落库 800000），引擎不再乘一次 paymentRatio，否则比例会被重复计算。
@@ -177,13 +193,17 @@ export function recalculatePayables(
     const payableAmount = round(material, 2) || 0;
     const pDate = p.payableDate ? new Date(p.payableDate) : null;
     if (!pDate || isNaN(pDate.getTime())) return;
+    // 逾期起始日 = 应付款日 + 宽限 + 1。宽限期已归一为有限数，但极端大值仍可能溢出成 Invalid Date，
+    // 此类「逾期起始日不可确定」的期不派生任何金额（宁缺勿用错日期计息）。
+    const overdueStart = addDays(pDate, grace + 1);
+    if (isNaN(overdueStart.getTime())) return;
     entries.push({
       srcIdx: idx,
       month: p.settlementMonth,
       periodSeq: Number(p.periodSeq) || 1,
       payableAmount,
       payableDate: pDate,
-      overdueStart: addDays(pDate, (opts.graceDays ?? 7) + 1),
+      overdueStart,
       remaining: payableAmount,
       paid: 0,
       chunks: [],
@@ -198,14 +218,17 @@ export function recalculatePayables(
   );
 
   // ---- 2. 付款事件（paymentAmount>0 且有付款日期），按付款时间排序 ----
+  // ⚠️ 非有限金额（Infinity/NaN）必须先滤掉：`Infinity || 0 === Infinity` 会让它冒充"巨额付款"
+  // 把整条链付清，而 `sumAmounts`（走 num()）对同一笔却算 0 → 派生 paidAmount 与 stats.totalPayment 打架。
   const payList = (Array.isArray(payments) ? payments : [])
-    .filter((p) => (Number(p.paymentAmount) || 0) > 0 && p.paymentDate)
-    .map((p, idx) => ({ p, idx, time: new Date(p.paymentDate as any).getTime() }))
+    .map((p, idx) => ({ p, idx, amount: finiteOr(p.paymentAmount, Number.NaN) }))
+    .filter((x) => Number.isFinite(x.amount) && x.amount > 0 && x.p.paymentDate)
+    .map((x) => ({ ...x, time: new Date(x.p.paymentDate as any).getTime() }))
     .filter((x) => !isNaN(x.time))
     .sort((a, b) => a.time - b.time || a.idx - b.idx);
 
-  for (const { p } of payList) {
-    let pay = Number(p.paymentAmount) || 0;
+  for (const { p, amount } of payList) {
+    let pay = amount;
     const payDate = new Date(p.paymentDate as any);
     // 优先已逾期（overdueStart <= 付款日），再按逾期起始顺序补足
     const due = entries.filter((e) => e.remaining > 0 && e.overdueStart.getTime() <= payDate.getTime());
