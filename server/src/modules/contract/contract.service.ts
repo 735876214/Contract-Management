@@ -878,26 +878,8 @@ export class ContractService {
     await this.assertTaskInProject(data.taskId, projectId);
     this.assertPaymentMode(data.paymentMode);
 
-    // 名称自动生成（需求 3.4）：未手填名称或显式 autoName 时按规则拼接并锁定
-    if (data.autoName !== false && (!data.name || data.autoName === true)) {
-      const built = await this.buildName({
-        typeCode: data.typeCode,
-        materialDescription: data.materialDescription,
-        supplierId: data.supplierId,
-        projectId,
-      });
-      if (built.name) data.name = built.name;
-    }
-    // 模板变量值统一按 JSON 文本持久化
-    if (data.formData && typeof data.formData !== 'string') {
-      data.formData = JSON.stringify(data.formData);
-    }
-
-    // 编号段落固化：yearSeq / codeAbbrUsed 未传时自动补齐
-    if (!data.yearSeq) data.yearSeq = this.extractYearSeq(data.code);
-    if (!data.codeAbbrUsed) {
-      data.codeAbbrUsed = await loadProjectCodeAbbr(db, projectId);
-    }
+    // 名称自动生成 / formData 序列化 / 编号分段固化——纯预处理，抽成私有方法（不改事务逻辑）
+    await this.prepareCreateFields(data, projectId, db);
 
     // 补充协议：未传编号/顺序码时按「原合同编号（N+1）」自动生成
     const isSupplement = data.isSupplement === 'Y' && !!data.parentContractId;
@@ -1003,6 +985,35 @@ export class ContractService {
     // 事务内不能回查：findOne 走 this.prisma 的池内另一条连接，读不到本事务未提交的行，
     // 会抛「合同不存在」把整批导入回滚。事务分支直接返回已建记录（调用方只需要 id/数据）。
     return tx ? contract : this.findOne(contract.id);
+  }
+
+  /**
+   * `create` 的纯预处理（无事务、无 DB 写入，只读 + 原地补全 `data`）：
+   * ① 名称按规则自动生成并锁定（需求 3.4，未手填或显式 autoName 时）；
+   * ② 模板变量值统一序列化为 JSON 文本；
+   * ③ 编号分段固化：`yearSeq` / `codeAbbrUsed` 未传时补齐。
+   * 抽出来只为让 `create` 主流程更短、更聚焦事务与唯一约束重试；行为与原内联逻辑一致。
+   */
+  private async prepareCreateFields(data: any, projectId: string, db: any): Promise<void> {
+    // ① 名称自动生成：未手填名称或显式 autoName 时按规则拼接并锁定
+    if (data.autoName !== false && (!data.name || data.autoName === true)) {
+      const built = await this.buildName({
+        typeCode: data.typeCode,
+        materialDescription: data.materialDescription,
+        supplierId: data.supplierId,
+        projectId,
+      });
+      if (built.name) data.name = built.name;
+    }
+    // ② 模板变量值统一按 JSON 文本持久化
+    if (data.formData && typeof data.formData !== 'string') {
+      data.formData = JSON.stringify(data.formData);
+    }
+    // ③ 编号段落固化：yearSeq / codeAbbrUsed 未传时自动补齐
+    if (!data.yearSeq) data.yearSeq = this.extractYearSeq(data.code);
+    if (!data.codeAbbrUsed) {
+      data.codeAbbrUsed = await loadProjectCodeAbbr(db, projectId);
+    }
   }
 
   async update(id: string, data: any, user: any, projectId?: string) {

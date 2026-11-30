@@ -83,7 +83,7 @@ export default function ContractQuery() {
   }, []);
 
   const openDetail = async (id: string) => {
-    const d: any = await contractApi.detail(id);
+    const d = await contractApi.detail(id);
     setDetail(d);
     setDetailOpen(true);
   };

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException , Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { fmtDate } from '@cms/calc/time';
@@ -45,6 +45,7 @@ export const CLAUSE_TYPES = [
 
 @Injectable()
 export class TemplateService {
+  private readonly logger = new Logger(TemplateService.name);
   constructor(
     private prisma: PrismaClient,
     private dict: DictService,
@@ -384,7 +385,7 @@ export class TemplateService {
     const pending = pendingPlaceholders(html);
     if (pending.length) {
       // 模板里存在取值表未覆盖的占位符：不阻断生成，但留下线索便于维护者补变量
-      console.warn(`[template] 模板「${template.name}」生成后仍有未替换占位符：${pending.join('、')}`);
+      this.logger.warn(`[template] 模板「${template.name}」生成后仍有未替换占位符：${pending.join('、')}`);
     }
     Object.assign(values, supp);
 

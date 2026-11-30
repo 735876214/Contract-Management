@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException , Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { pickFields } from '../../common/pick-fields';
@@ -35,6 +35,7 @@ function normalizeStatus(v: unknown, fallback: number): number {
  */
 @Injectable()
 export class DocTemplateService {
+  private readonly logger = new Logger(DocTemplateService.name);
   constructor(
     private prisma: PrismaClient,
     private dict: DictService,
@@ -248,7 +249,7 @@ export class DocTemplateService {
       });
     }
     if (pending.size) {
-      console.warn(`[doc-template] ${opts.categoryLabel}Excel 模板「${(template as any).name}」生成后仍有未替换占位符：${[...pending].join('、')}`);
+      this.logger.warn(`[doc-template] ${opts.categoryLabel}Excel 模板「${(template as any).name}」生成后仍有未替换占位符：${[...pending].join('、')}`);
     }
     return { buffer, filename: opts.filename, pending: [...pending] };
   }

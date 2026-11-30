@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException , Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { sendAttachmentHeaders } from '../../common/http/download';
 // archiver v8 是纯 ESM 包（无 default 导出）；编译产物是 CJS，经 interop 后命名导出仍可用
@@ -59,6 +59,7 @@ import {
  */
 @Injectable()
 export class ArchiveService {
+  private readonly logger = new Logger(ArchiveService.name);
   constructor(
     private prisma: PrismaClient,
     private storage: StorageService,
@@ -147,7 +148,7 @@ export class ArchiveService {
       presentPaths.push(f.zipPath);
     }
     if (failedFiles.length) {
-      console.warn('[归档] 有 ' + failedFiles.length + ' 个附件未能打包（已放入说明占位）:', failedFiles.join(', '));
+      this.logger.warn('[归档] 有 ' + failedFiles.length + ' 个附件未能打包（已放入说明占位）:', failedFiles.join(', '));
     }
     // 空目录占位：保证包内目录结构与需求一致（用户要"目录看得见"）
     const scopeDirs = single ? [single.dir] : ARCHIVE_CATEGORIES.map((c) => c.dir);

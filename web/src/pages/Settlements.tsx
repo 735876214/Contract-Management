@@ -116,7 +116,7 @@ function SettlementsTab({
       okText: '生成',
       cancelText: '取消',
       onOk: async () => {
-        const res: any = await settlementApi.generate(refDate ? { refDate } : undefined);
+        const res = await settlementApi.generate(refDate ? { refDate } : undefined);
         message.success(`已生成 ${res?.created ?? 0} 张，跳过 ${res?.skipped ?? 0} 张${
           res?.skippedArchived ? `（含 ${res.skippedArchived} 张因合同已归档）` : ''
         }`);
@@ -388,7 +388,7 @@ function SettlementEditor({ contractOptions, seed }: { contractOptions: any[]; s
     if (!editing?.id) return;
     setBringingItems(true);
     try {
-      const res: any = await settlementApi.itemsFromReceipts(editing.id);
+      const res = await settlementApi.itemsFromReceipts(editing.id);
       setItems((res?.items ?? []).map((it: any) => ({ ...it, key: it.id })));
       setDirty(false);
       const n = res?.items?.length ?? 0;
@@ -634,7 +634,7 @@ function LedgerTab({
   const doRefresh = async () => {
     setRefreshing(true);
     try {
-      const res: any = await settlementApi.refreshLedger();
+      const res = await settlementApi.refreshLedger();
       message.success(`自动生成完成：新增 ${res?.created ?? 0} 条，更新 ${res?.updated ?? 0} 条`);
       refreshList();
     } finally {

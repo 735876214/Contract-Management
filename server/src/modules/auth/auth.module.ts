@@ -8,6 +8,7 @@ import { JwtStrategy } from './jwt.strategy';
 import { LoginThrottle } from './login-throttle';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { PermissionsGuard } from './guards/permissions.guard';
+import { assertJwtSecret } from './jwt-secret';
 
 @Module({
   imports: [
@@ -22,7 +23,8 @@ import { PermissionsGuard } from './guards/permissions.guard';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (cfg: ConfigService) => ({
-        secret: cfg.get<string>('JWT_SECRET') || 'cms-super-secret-key',
+        // 签发密钥与校验密钥**同一份强校验**：缺省/占位即 throw（不再回退源码可见常量），见 jwt-secret.ts
+        secret: assertJwtSecret(cfg.get<string>('JWT_SECRET')),
         signOptions: { expiresIn: cfg.get<string>('JWT_EXPIRES_IN') || '7d' },
       }),
     }),

@@ -18,6 +18,13 @@
  *    所以前端**一律先 `Number(v)` 再算**，别假设是哪种；纯展示走 `utils/money.ts`。
  * 3. **「未填」是 `null`，不是 0**。全站三态口径：`formatMoney` 会把 `null` 显示成 `-`，
  *    而 0 会显示成 `¥0.00`——两者在业务上不等价，类型里不要用 `| 0` 糊过去。
+ * 4. **`*_ROW_KEYS` 是「该域响应行可能出现过的全部键」的超集；`?` 只给「仅某些端点/形态才带」的键**。
+ *    契约测试（`api-shape-*.int.spec.ts`）在**列表端点**上断言「`*_ROW_KEYS` 里每个键都必须真实出现」
+ *    （`missing` 必为 0），所以：
+ *    - 后端**恒返**的键（如 `id/createdAt/status`）→ 类型里**不要写 `?`**（写了 = 契约按必现校验、类型却说可选，语义漂移）；
+ *    - **仅 `include` 某些关联才出现的键**（如 `members / contract / variables / items / details / contractCount`，
+ *      不同端点 include 的关系不同）→ 这类才是 `?` 的正确用法。
+ *    （2026-11-30 审计 P3-4：已修过 `FinanceFactoringRow.contract` 因「恒 include 却写成 `?`」的漂移；新类型按本条区分，勿一律 `?`。）
  *
  * ⚠️ `web/src/api/types/*` 必须保持**零依赖**（只 import 同目录文件）：`server/test-integration/*.int.spec.ts`
  * 会直接 import 这里的 `*_ROW_KEYS` 常量做跨端契约校验（沿用 `frontendChainParity.spec.mts` 的做法）。

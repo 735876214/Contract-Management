@@ -117,13 +117,13 @@ export default function ReceiptOrders() {
 
   // ==================== 弹窗数据源 ====================
   const loadPartyOptions = useCallback(async (tab: string, keyword: string) => {
-    const res: any = await receiptOrderApi.partyOptions(keyword);
-    return res?.[tab] || [];
+    const res = await receiptOrderApi.partyOptions(keyword);
+    return res?.[tab as keyof typeof res] || [];
   }, []);
 
   const loadReceivingOptions = useCallback(async (tab: string, keyword: string) => {
-    const res: any = await receiptOrderApi.receivingUnitOptions(keyword);
-    return res?.[tab] || [];
+    const res = await receiptOrderApi.receivingUnitOptions(keyword);
+    return res?.[tab as keyof typeof res] || [];
   }, []);
 
   /** 供应单位弹窗列：供应商显示信用代码/联系人；分包商显示授权人；项目类仅名称 */
@@ -176,7 +176,7 @@ export default function ReceiptOrders() {
     if (tab === 'SUPPLIER') {
       // 业务 2026-10-17：物资合同下拉 = 该供应商在本项目的合同，由用户自选
       try {
-        const list: any = await receiptOrderApi.supplierContracts(row.id);
+        const list = await receiptOrderApi.supplierContracts(row.id);
         setContracts(list || []);
       } catch {
         /* 拦截器已提示 */
@@ -184,7 +184,7 @@ export default function ReceiptOrders() {
     } else if (tab === 'SUBCONTRACTOR') {
       // 互锁（需求 2.5）：分包商 → 带出其分包合同（台账挂靠的主数据 ID）
       try {
-        const list: any = await receiptOrderApi.subcontractorContracts(row.id);
+        const list = await receiptOrderApi.subcontractorContracts(row.id);
         setSupplySubContracts(list || []);
       } catch {
         /* 拦截器已提示 */
@@ -212,7 +212,7 @@ export default function ReceiptOrders() {
       await loadDetailsFor(() => receiptOrderApi.subcontractorMaterials(row.id), `已带出分包商「${row.name}」领用过的材料`);
       // 互锁：领用分包商 → 必填分包合同
       try {
-        const list: any = await receiptOrderApi.subcontractorContracts(row.id);
+        const list = await receiptOrderApi.subcontractorContracts(row.id);
         setReceiveSubContracts(list || []);
       } catch {
         /* 拦截器已提示 */
@@ -234,7 +234,7 @@ export default function ReceiptOrders() {
       isAssetFlag: 'N',
     };
     try {
-      const res: any = await receiptOrderApi.nextNo();
+      const res = await receiptOrderApi.nextNo();
       init = { ...init, orderNo: res?.orderNo };
     } catch {
       /* 编号获取失败时仍允许手工录入 */
@@ -251,7 +251,7 @@ export default function ReceiptOrders() {
     let header: Record<string, any> = {};
     let editDetails: any[] = [];
     try {
-      const detail: any = await receiptOrderApi.detail(row.id);
+      const detail = await receiptOrderApi.detail(row.id);
       header = {
         // 乐观锁：update 必须回传 version（缺失会被后端 409 拒绝）
         version: detail.version,

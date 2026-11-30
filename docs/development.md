@@ -119,7 +119,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（124 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（125 个 spec，无 DB，**CI 门禁**） |
 | server | `npm run test:int` | **DB 集成测试**（45 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
@@ -290,6 +290,7 @@ eceivedQty 实收、单价/税率取明细、合价取明细综合总价）· �
   | `test/requestId.spec.mts` | **请求链路 id**（2026-11-24）：上下文能带出 requestId 且与 projectId 互不影响 · 请求之外不伪造 id · 错误信封「有值才有这个键」（无值不多出 undefined 噪音键）· 与 `main.ts` 的耦合点：**响应头在 `next()` 之前写**（异常分支也要带上）、沿用上游 `x-request-id`、projectId 与 requestId 塞同一个 ALS |
   | `test/chatRunEvents.spec.mts` | **AI 问数后台 run 的事件流原语**（2026-11-24，断线续传）：序列化/解析往返（中文/嵌套/null）· 坏数据（空串、非 JSON、缺 event、数组、null）一律返回 null **不抛** · SSE 帧形状（event 行 + **单行** data + 空行收尾）· 续传起点：缺省/脏数据/负数一律当 0，小数取整（5.9→5，不多补一条）· 终态只有 done/failed/stopped 且大小写敏感 · **终态且已看到全部事件才算收流**（否则「done 了但少最后一段」）· 时间常量关系（事件 TTL ≥ 30min、僵尸判定远大于轮询间隔） |
   | `test/smallModules.spec.mts` | **三个零覆盖小模块的纯函数层**（`notification` / `other-project` / `payment-procedure`）：付款手续 `deriveProcedureAmounts` 三值各自 2 位舍入后相减、**未付款允许为负**、空值按 0、相等时为 `0` 不是 `-0` · `procedureCodeCandidates` 首个无后缀其后 `-2`/`-3`、合同号缺失回落 `HT` · 其他项目库导入状态**大小写/全角空格**都判对停用（原实现大小写敏感）· 通知列表 where 永远带当前用户、`isRead` 兼容 `true/1/read`、`projectId` 有值才过滤 |
+  | `test/jwtSecret.spec.mts` | **JWT 签名密钥的唯一强校验**（2026-11-30 审计 P2-1）：签发侧（`JwtModule.useFactory`）与校验侧（`JwtStrategy`）共用 `assertJwtSecret`——缺省 / `null` / 空串 / 纯空白 / 源码可见常量 `cms-super-secret-key` / `change-me` 占位一律 throw，合法强随机密钥原样返回。起因：签发侧曾回退到源码可见常量、校验侧又把它当未配置 throw，两处对"缺密钥"处置不一致（防御纵深缺口，一旦 guard 被移走就会用公开常量签 token） |
 
   > 断言项数（`node:test` 输出的 `pass` 数）**不写进文档**：它随每次加/改用例变动，以命令输出为准。
   > 但**加了 spec 文件就必须在本表登记**——`test/docStats.spec.mts` 会校验本表列全了每个 spec。

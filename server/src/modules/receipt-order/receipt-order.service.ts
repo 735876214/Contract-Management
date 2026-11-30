@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException , Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { SITE_CONFIRM_STATUS } from '../../constants/workflowGuards';
 import { CONTRACT_STATUS, LEGACY_CONTRACT_STATUS_COMPLETED, RECEIPT_STATUS } from '../../constants/statuses';
@@ -82,6 +82,7 @@ export const PARTY_TYPE = {
  */
 @Injectable()
 export class ReceiptOrderService {
+  private readonly logger = new Logger(ReceiptOrderService.name);
   constructor(
     private prisma: PrismaClient,
     private dict: DictService,
@@ -809,7 +810,7 @@ export class ReceiptOrderService {
     try {
       await this.pushToDailyReport(order.id);
     } catch (e) {
-      console.error('[收领单] 推送总日报失败（保存已生效，可手动补推）:', e);
+      this.logger.error('[收领单] 推送总日报失败（保存已生效，可手动补推）:', e);
     }
     return order;
   }
@@ -881,7 +882,7 @@ export class ReceiptOrderService {
     try {
       await this.pushToDailyReport(id);
     } catch (e) {
-      console.error('[收领单] 推送总日报失败（保存已生效，可手动补推）:', e);
+      this.logger.error('[收领单] 推送总日报失败（保存已生效，可手动补推）:', e);
     }
     // 关联可能被重算（改了合同/日期后旧结算单解除、新期重挂）→ 台账的收领单
     // 关联计数随之变化，需重刷（与 settlement 侧改动后的收尾同一套）。
@@ -906,7 +907,7 @@ export class ReceiptOrderService {
         try {
           await this.settlement.syncLedgerByContract(contractId);
         } catch (e) {
-          console.error('[收领单] 关联变更后台账刷新失败（合同', contractId, '）:', e);
+          this.logger.error('[收领单] 关联变更后台账刷新失败（合同', contractId, '）:', e);
         }
       }
     }

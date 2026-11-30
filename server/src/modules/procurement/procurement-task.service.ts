@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException , Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { localDayKey } from '@cms/calc/time';
@@ -89,6 +89,7 @@ interface StageIndexes {
 
 @Injectable()
 export class ProcurementTaskService {
+  private readonly logger = new Logger(ProcurementTaskService.name);
   constructor(
     private prisma: PrismaClient,
     private excel: ExcelService,
@@ -740,7 +741,7 @@ export class ProcurementTaskService {
         await this.generateLinkedContract(current, current.projectId, user);
       } catch (err) {
         // 自动生成失败不阻断任务发布流转（合同可由用户在起草页手动新建）
-        console.error('[采购任务] 自动生成关联合同失败：', err);
+        this.logger.error('[采购任务] 自动生成关联合同失败：', err);
       }
     }
 
@@ -871,7 +872,7 @@ export class ProcurementTaskService {
               })),
             );
           } catch (err) {
-            console.error('[采购任务] 采购总清单带入合同清单失败（不阻断合同生成）：', err);
+            this.logger.error('[采购任务] 采购总清单带入合同清单失败（不阻断合同生成）：', err);
           }
         }
       }
@@ -885,7 +886,7 @@ export class ProcurementTaskService {
         } catch (cleanupErr) {
           // 回滚是**尽力而为**：合同已挂日报/还款协议时删不掉，只能把残缺合同暴露在日志里。
           // （原实现是 `.catch(() => undefined)`，连失败都看不见。）
-          console.error('[采购任务] 回滚已生成合同失败，需人工清理：', created.map((c) => c.id), cleanupErr);
+          this.logger.error('[采购任务] 回滚已生成合同失败，需人工清理：', created.map((c) => c.id), cleanupErr);
         }
       }
       throw err;

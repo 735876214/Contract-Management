@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable , Logger } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { assertImportRows } from '../utils/helpers';
 
@@ -62,6 +62,7 @@ export interface RunOptions<T> {
  */
 @Injectable()
 export class ImportRunnerService {
+  private readonly logger = new Logger(ImportRunnerService.name);
   constructor(private prisma: PrismaClient) {}
 
   async run<T>(rows: any[], opts: RunOptions<T>): Promise<ImportOutcome> {
@@ -106,7 +107,7 @@ export class ImportRunnerService {
       } catch (e: any) {
         // 数据已提交：收尾动作失败只记日志（见 RunOptions.afterCommit 的说明），不改变导入结果
          
-        console.warn('[import] 提交后的收尾动作失败（数据已写入，不影响导入结果）:', e?.message || e);
+        this.logger.warn('[import] 提交后的收尾动作失败（数据已写入，不影响导入结果）:', e?.message || e);
       }
     }
     return outcome;

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { paginate, buildResult } from '../utils/helpers';
@@ -41,6 +41,7 @@ export interface SubmitContext {
  */
 @Injectable()
 export class ImportTaskService implements OnModuleInit {
+  private readonly logger = new Logger(ImportTaskService.name);
   /** 僵尸回收定时器（unref：不阻止进程退出） */
   private reapTimer?: ReturnType<typeof setInterval>;
 
@@ -104,7 +105,7 @@ export class ImportTaskService implements OnModuleInit {
       for (const task of reaped) {
         // 没有提交人就别写孤儿通知（userId=null 的行永远查不到），但要留痕
         if (!task.userId) {
-          console.warn('[import-task] 僵尸任务无提交人，跳过站内通知：', task.id);
+          this.logger.warn('[import-task] 僵尸任务无提交人，跳过站内通知：', task.id);
           continue;
         }
         try {
@@ -119,10 +120,10 @@ export class ImportTaskService implements OnModuleInit {
           });
         } catch (e) {
           // 通知失败不阻断回收，但不能静默（第 13/14 轮审计）
-          console.error('[import-task] 僵尸任务回收通知发送失败：', task.id, e);
+          this.logger.error('[import-task] 僵尸任务回收通知发送失败：', task.id, e);
         }
       }
-      console.warn(
+      this.logger.warn(
         '[import-task] 已回收僵尸导入任务',
         reaped.length,
         '个：',
@@ -131,7 +132,7 @@ export class ImportTaskService implements OnModuleInit {
       return reaped.length;
     } catch (e) {
       // 回收失败不影响服务启动
-      console.error('[import-task] 回收僵尸任务失败:', e);
+      this.logger.error('[import-task] 回收僵尸任务失败:', e);
       return 0;
     }
   }
@@ -204,7 +205,7 @@ export class ImportTaskService implements OnModuleInit {
     if (picked.deduped) {
       // ⚠️ 去重命中时**绝不能**再跑一次 execute：否则两次执行并发写同一批数据，
       //    后者会撞唯一约束并把任务置为 FAILED（而数量却是前者写成功的）——已实测踩到。
-      console.warn('[import-task] 相同文件正在处理中，复用既有任务:', picked.id);
+      this.logger.warn('[import-task] 相同文件正在处理中，复用既有任务:', picked.id);
     } else {
       // 后台执行：不阻塞请求
       void this.execute(picked.id, rows, opts, ctx).catch(() => undefined);

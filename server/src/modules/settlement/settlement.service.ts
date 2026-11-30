@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException , Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { toDate } from '@cms/calc/time';
@@ -134,6 +134,7 @@ function groupRowsBy<T>(rows: readonly T[], keyOf: (row: T) => string | null | u
 
 @Injectable()
 export class SettlementService {
+  private readonly logger = new Logger(SettlementService.name);
   constructor(
     private prisma: PrismaClient,
     private dict: DictService,
@@ -221,7 +222,7 @@ export class SettlementService {
     const res = checkOverAmount({ limit, used, current: currentAmount, label: '结算' });
     if (!res.exceeded) return {};
     if (policy === 'BLOCK') throw new BadRequestException(res.message);
-    console.warn('[结算/防超结]', res.message);
+    this.logger.warn('[结算/防超结]', res.message);
     return { overAmountWarning: res.message };
   }
 
@@ -288,7 +289,7 @@ export class SettlementService {
     if (!overs.length) return {};
     const message = `结算量超过合同清单量：${overs.join('；')}`;
     if (policy === 'BLOCK') throw new BadRequestException(message);
-    console.warn('[结算/量级闸门]', message);
+    this.logger.warn('[结算/量级闸门]', message);
     return { overQtyWarning: message };
   }
 

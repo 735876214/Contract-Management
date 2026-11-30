@@ -280,7 +280,7 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
       const all: any[] = [];
       for (let page = 1; page <= 20; page++) {
         // excludeTerminal：服务端只回有效票（终态票不可能再作为原票），减少传输与前端过滤
-        const res: any = await invoiceApi.list({ contractId: formContractId, page, pageSize, excludeTerminal: 1 });
+        const res = await invoiceApi.list({ contractId: formContractId, page, pageSize, excludeTerminal: 1 });
         const list: any[] = res?.list || [];
         all.push(...list);
         if (list.length < pageSize || all.length >= Number(res?.total ?? all.length)) break;
@@ -288,7 +288,7 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
       // 编辑红冲票时它已关联的原票已是 CANCELLED（被服务端排除），单独补回用于只读回显
       const linkedId = editing?.redOfInvoiceId;
       if (linkedId && !all.some((x) => x.id === linkedId)) {
-        const linked: any = await invoiceApi.detail(linkedId).catch(() => null);
+        const linked = await invoiceApi.detail(linkedId).catch(() => null);
         if (linked) all.push(linked);
       }
       return all;
@@ -345,7 +345,7 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
           setNoMsg('当前发票号码');
           return;
         }
-        const res: any = await invoiceApi.checkNo(no, editingId);
+        const res = await invoiceApi.checkNo(no, editingId);
         if (res?.exists) {
           setNoStatus('error');
           setNoMsg('发票号码已存在');
@@ -590,7 +590,7 @@ function BatchRecognizeModal({ open, contractOptions, onClose, onDone }: {
     }
     setSubmitting(true);
     try {
-      const res: any = await invoiceApi.batchCreate(
+      const res = await invoiceApi.batchCreate(
         okItems.map((it) => ({
           contractId: it.contractId,
           goodsCategory: it.goodsCategory,

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable , Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { toDate, localDayKey } from '@cms/calc/time';
@@ -26,6 +26,7 @@ const RECORD_UPDATE_FIELDS = RECORD_FIELDS.filter((f) => f !== 'projectId');
 
 @Injectable()
 export class PaymentService {
+  private readonly logger = new Logger(PaymentService.name);
   constructor(
     private prisma: PrismaClient,
     private dict: DictService,
@@ -70,7 +71,7 @@ export class PaymentService {
     const res = checkOverAmount({ limit, used, current: currentAmount, label: '付款' });
     if (!res.exceeded) return {};
     if (policy === 'BLOCK') throw new BadRequestException(res.message);
-    console.warn('[付款/防超付]', res.message);
+    this.logger.warn('[付款/防超付]', res.message);
     return { overAmountWarning: res.message };
   }
 
@@ -297,7 +298,7 @@ export class PaymentService {
           });
           if (overRes.exceeded) {
             if (overPolicy === 'BLOCK') throw new RowError(overRes.message, '付款金额');
-            console.warn('[付款/防超付/导入]', overRes.message);
+            this.logger.warn('[付款/防超付/导入]', overRes.message);
           }
           paidOf.set(contract.id, (paidOf.get(contract.id) ?? 0) + amount);
         }

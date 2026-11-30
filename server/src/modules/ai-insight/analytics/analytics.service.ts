@@ -669,34 +669,13 @@ export class AnalyticsService {
 
     // Phase 3：模型只写段落；数字对账失败 → 整段叙述丢弃，仍返回确定性报告
     if (wantsNarrative) {
-      try {
-        const res = await chatJson(
-          globalThis.fetch as any,
-          {
-            baseUrl: cfg.baseUrl,
-            apiKey: cfg.apiKey,
-            model: aiModelFor(cfg, 'report'),
-            timeoutMs: Math.max(cfg.timeoutMs, 90000),
-            temperature: 0.3,
-            maxTokens: cfg.maxTokens,
-          },
-          buildAnalyticsNarrativeMessages(facts, intent.notes),
-          true,
-        );
-        const narrated = buildNarratedReport(facts, res.data, intent.notes, presentation);
-        markdown = narrated.markdown;
-        discardedNumbers = narrated.discarded;
-        warnings.push(...narrated.warnings);
-        if (narrated.accepted) reportSource = 'llm';
-        // 整段叙述因对账失败被丢弃 → 按计划 §2.6 退还共享配额（用户拿到的仍是确定性报告）
-        if (!narrated.accepted) this.quota.refund(userId);
-        usage = res.usage ?? null;
-      } catch (e) {
-        // 叙述失败也退还共享配额（意图调用无论成败，本次都没有产出模型叙述）
-        this.quota.refund(userId);
-        const msg = e instanceof LlmError ? e.message : String((e as any)?.message || e);
-        warnings.push(`AI 叙述失败，已输出确定性报告：${msg}`);
-      }
+      const narrated = await this.runNarrative({ cfg, facts, intent, presentation, userId });
+      // markdown 仅在叙述成功产出时覆盖；失败时保留模板版确定性报告（与原内联语义一致）
+      if (narrated.markdown) markdown = narrated.markdown;
+      discardedNumbers = narrated.discardedNumbers;
+      warnings.push(...narrated.warnings);
+      reportSource = narrated.reportSource;
+      usage = narrated.usage;
     }
     const title = String(body?.title || analyticsTitle(intent.reportKind, scopeLabel, periodLabel)).slice(0, 60);
     const factsForStore = {
@@ -749,6 +728,59 @@ export class AnalyticsService {
       usage,
       factNumbers: analyticsFactNumbers(facts),
     };
+  }
+
+  /**
+   * `report` 的「模型叙述」阶段（从 `report` 抽出，行为与配额语义不变）：
+   * 调模型写段落 → 逐段数字对账（`buildNarratedReport`）→ 对账失败整段丢弃、退配额。
+   * 调用前后配额语义与原内联完全一致：对账失败退、异常退、成功则 source='llm'。
+   */
+  private async runNarrative(args: {
+    cfg: any;
+    facts: any;
+    intent: any;
+    presentation: any;
+    userId: string;
+  }): Promise<{
+    markdown: string;
+    discardedNumbers: string[];
+    warnings: string[];
+    reportSource: 'template' | 'llm';
+    usage: { promptTokens?: number; completionTokens?: number } | null;
+  }> {
+    const { cfg, facts, intent, presentation, userId } = args;
+    const warnings: string[] = [];
+    let reportSource: 'template' | 'llm' = 'template';
+    let usage: { promptTokens?: number; completionTokens?: number } | null = null;
+    try {
+      const res = await chatJson(
+        globalThis.fetch as any,
+        {
+          baseUrl: cfg.baseUrl,
+          apiKey: cfg.apiKey,
+          model: aiModelFor(cfg, 'report'),
+          timeoutMs: Math.max(cfg.timeoutMs, 90000),
+          temperature: 0.3,
+          maxTokens: cfg.maxTokens,
+        },
+        buildAnalyticsNarrativeMessages(facts, intent.notes),
+        true,
+      );
+      const narrated = buildNarratedReport(facts, res.data, intent.notes, presentation);
+      warnings.push(...narrated.warnings);
+      if (narrated.accepted) reportSource = 'llm';
+      // 整段叙述因对账失败被丢弃 → 按计划 §2.6 退还共享配额（用户拿到的仍是确定性报告）
+      if (!narrated.accepted) this.quota.refund(userId);
+      usage = res.usage ?? null;
+      return { markdown: narrated.markdown, discardedNumbers: narrated.discarded, warnings, reportSource, usage };
+    } catch (e) {
+      // 叙述失败也退还共享配额（意图调用无论成败，本次都没有产出模型叙述）
+      this.quota.refund(userId);
+      const msg = e instanceof LlmError ? e.message : String((e as any)?.message || e);
+      warnings.push(`AI 叙述失败，已输出确定性报告：${msg}`);
+      // 叙述失败：markdown 由调用方保留模板版（这里返回空串不影响——调用方用可选覆盖）
+      return { markdown: '', discardedNumbers: [], warnings, reportSource, usage };
+    }
   }
 
   /** 当前用户仍可读的数据集 key 集合（历史记录复核权限用） */

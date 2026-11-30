@@ -186,67 +186,83 @@ export class FieldResolverService {
     }
 
     // ---------- 期间发生额 / 跨项目聚合（口径与经营数据助手同一实现） ----------
-    const periodKeys = [...wanted].filter((k) => k.startsWith('period.'));
-    const crossKeys = [...wanted].filter((k) => k.startsWith('cross.'));
-    if (periodKeys.length || crossKeys.length) {
-      const ids = ctx.scope?.projectIds?.length ? ctx.scope.projectIds : [ctx.projectId];
-      const projects = ids.map((id) => ({ id, code: '', name: '' }));
-      const now = new Date();
-      if (periodKeys.length) {
-        const from = parseLocalDay(ctx.period?.from) ?? new Date(now.getFullYear(), now.getMonth(), 1);
-        const to = parseLocalDay(ctx.period?.to) ?? now;
-        const totals = await this.collector.windowTotals(projects, { from, to: endOfDay(to) });
-        put('period.contractSignedCount', count(totals.contractCount));
-        put('period.contractSignedAmount', money(totals.signedYuan));
-        put('period.settlementAmount', money(totals.settledYuan));
-        put('period.paymentAmount', money(totals.paidYuan));
-        put('period.invoiceAmount', money(totals.invoicedYuan));
-        put('period.dailyReportCount', count(totals.dailyReports));
-      }
-      if (crossKeys.length) {
-        const totals = await this.collector.windowTotals(projects, { from: null, to: endOfDay(now) });
-        put('cross.projectCount', count(totals.projectCount));
-        put('cross.contractCount', count(totals.contractCount));
-        put('cross.signedAmount', money(totals.signedYuan));
-        put('cross.settlementAmount', money(totals.settledYuan));
-        put('cross.paymentAmount', money(totals.paidYuan));
-        put('cross.invoiceAmount', money(totals.invoicedYuan));
-        put('cross.unpaidAmount', money(totals.unpaidYuan));
-        put('cross.uninvoicedAmount', money(totals.uninvoicedYuan));
-      }
-
-      // 注意：下面的业务域标量不依赖 period/cross 字段，单独判断
-    }
+    await this.resolvePeriodAndCross(wanted, ctx, put);
 
     // ---------- 台账 / 成本 / 采购 / 资产 / 日报 标量 ----------
-    // 口径与查询集中在 `query/ai-fact-queries.ts` 的 loadDomainScalars()，这里只做展示换算
-    const domainKeys = [...wanted].filter((k) => /^(ledger|cost|procurement|asset|daily)\./.test(k));
-    if (domainKeys.length) {
-      const ids = ctx.scope?.projectIds?.length ? ctx.scope.projectIds : [ctx.projectId];
-      const now = new Date();
-      const from = parseLocalDay(ctx.period?.from) ?? new Date(now.getFullYear(), now.getMonth(), 1);
-      const toEnd = endOfDay(parseLocalDay(ctx.period?.to) ?? now);
-      const s = await loadDomainScalars(this.prisma, {
-        projectIds: ids,
-        dateRange: { gte: from, lte: toEnd },
-        monthRange: { gte: localMonthKey(from), lte: localMonthKey(toEnd) },
-      });
-      const qtyText = (v: unknown): string => {
-        const n = Number(v);
-        return Number.isFinite(n) ? String(Math.round(n * 10000) / 10000) : '';
-      };
-      put('ledger.settleMonthCount', count(s.ledgerMonthCount));
-      put('ledger.cumPurchaseAmount', money(s.ledgerCumPurchaseAmount));
-      put('cost.profitLossCount', count(s.profitLossCount));
-      put('cost.sixSavingsAmount', money(s.sixSavingsAmount));
-      put('procurement.taskCount', count(s.procurementTaskCount));
-      put('asset.originalTotalAmount', money(s.assetOriginalTotal));
-      put('asset.inQty', qtyText(s.assetInQty));
-      put('daily.reportCount', count(s.dailyReportCount));
-      put('daily.confirmedReportCount', count(s.dailyConfirmedReportCount));
-    }
+    await this.resolveDomainScalars(wanted, ctx, put);
 
     return out;
+  }
+
+  /** 期间发生额（`period.*`）/ 跨项目聚合（`cross.*`）——从 `resolve` 抽出，`put` 作回调，行为不变 */
+  private async resolvePeriodAndCross(
+    wanted: Set<string>,
+    ctx: ResolveContext,
+    put: (key: string, value: string) => void,
+  ): Promise<void> {
+    const periodKeys = [...wanted].filter((k) => k.startsWith('period.'));
+    const crossKeys = [...wanted].filter((k) => k.startsWith('cross.'));
+    if (!periodKeys.length && !crossKeys.length) return;
+    const ids = ctx.scope?.projectIds?.length ? ctx.scope.projectIds : [ctx.projectId];
+    const projects = ids.map((id) => ({ id, code: '', name: '' }));
+    const now = new Date();
+    if (periodKeys.length) {
+      const from = parseLocalDay(ctx.period?.from) ?? new Date(now.getFullYear(), now.getMonth(), 1);
+      const to = parseLocalDay(ctx.period?.to) ?? now;
+      const totals = await this.collector.windowTotals(projects, { from, to: endOfDay(to) });
+      put('period.contractSignedCount', count(totals.contractCount));
+      put('period.contractSignedAmount', money(totals.signedYuan));
+      put('period.settlementAmount', money(totals.settledYuan));
+      put('period.paymentAmount', money(totals.paidYuan));
+      put('period.invoiceAmount', money(totals.invoicedYuan));
+      put('period.dailyReportCount', count(totals.dailyReports));
+    }
+    if (crossKeys.length) {
+      const totals = await this.collector.windowTotals(projects, { from: null, to: endOfDay(now) });
+      put('cross.projectCount', count(totals.projectCount));
+      put('cross.contractCount', count(totals.contractCount));
+      put('cross.signedAmount', money(totals.signedYuan));
+      put('cross.settlementAmount', money(totals.settledYuan));
+      put('cross.paymentAmount', money(totals.paidYuan));
+      put('cross.invoiceAmount', money(totals.invoicedYuan));
+      put('cross.unpaidAmount', money(totals.unpaidYuan));
+      put('cross.uninvoicedAmount', money(totals.uninvoicedYuan));
+    }
+  }
+
+  /**
+   * 台账 / 成本 / 采购 / 资产 / 日报 标量——从 `resolve` 抽出，`put` 作回调，行为不变。
+   * 口径与查询集中在 `query/ai-fact-queries.ts` 的 loadDomainScalars()，这里只做展示换算。
+   */
+  private async resolveDomainScalars(
+    wanted: Set<string>,
+    ctx: ResolveContext,
+    put: (key: string, value: string) => void,
+  ): Promise<void> {
+    const domainKeys = [...wanted].filter((k) => /^(ledger|cost|procurement|asset|daily)\./.test(k));
+    if (!domainKeys.length) return;
+    const ids = ctx.scope?.projectIds?.length ? ctx.scope.projectIds : [ctx.projectId];
+    const now = new Date();
+    const from = parseLocalDay(ctx.period?.from) ?? new Date(now.getFullYear(), now.getMonth(), 1);
+    const toEnd = endOfDay(parseLocalDay(ctx.period?.to) ?? now);
+    const s = await loadDomainScalars(this.prisma, {
+      projectIds: ids,
+      dateRange: { gte: from, lte: toEnd },
+      monthRange: { gte: localMonthKey(from), lte: localMonthKey(toEnd) },
+    });
+    const qtyText = (v: unknown): string => {
+      const n = Number(v);
+      return Number.isFinite(n) ? String(Math.round(n * 10000) / 10000) : '';
+    };
+    put('ledger.settleMonthCount', count(s.ledgerMonthCount));
+    put('ledger.cumPurchaseAmount', money(s.ledgerCumPurchaseAmount));
+    put('cost.profitLossCount', count(s.profitLossCount));
+    put('cost.sixSavingsAmount', money(s.sixSavingsAmount));
+    put('procurement.taskCount', count(s.procurementTaskCount));
+    put('asset.originalTotalAmount', money(s.assetOriginalTotal));
+    put('asset.inQty', qtyText(s.assetInQty));
+    put('daily.reportCount', count(s.dailyReportCount));
+    put('daily.confirmedReportCount', count(s.dailyConfirmedReportCount));
   }
 
   /**

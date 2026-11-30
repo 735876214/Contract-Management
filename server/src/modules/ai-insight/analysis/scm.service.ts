@@ -189,13 +189,28 @@ export class ScmService {
       return result;
     }
 
+    await this.applyPanoramaNarrative(result, fallback, facts, userId);
+    return result;
+  }
+
+  /**
+   * `panorama` 的「模型叙述」阶段（抽出，行为与配额语义不变）：调模型 → 逐数对账 →
+   * 对不上整份退回模板 / 异常退回模板，各分支退配额。原地改写 `result` 的
+   * markdown/source/missingSections/discardedNumbers/warnings/usage。
+   */
+  private async applyPanoramaNarrative(
+    result: ScmAnalysisResult,
+    fallback: string,
+    facts: any,
+    userId: string,
+  ): Promise<void> {
     try {
       const setting = await this.setting.resolve();
       if (!setting.enabled) {
         result.markdown = fallback;
         result.source = 'template';
         result.warnings.push('AI 未配置（接口地址 / API Key / 模型名），已输出确定性汇总；到「系统管理 → AI 信息登记」填写后可生成叙述版');
-        return result;
+        return;
       }
 
       this.quota.consume(userId, setting.hourlyLimitPerUser);
@@ -237,14 +252,12 @@ export class ScmService {
         }
       }
       result.usage = res.usage;
-      return result;
     } catch (e: any) {
       const msg = e?.message || String(e);
       this.logger.warn(`供应链全景生成失败：${msg}`);
       result.markdown = fallback;
       result.source = 'template';
       result.warnings.push(`模型调用失败（${msg}），已输出确定性汇总；数字本身不受影响`);
-      return result;
     }
   }
 

@@ -1,0 +1,165 @@
+# 项目代码质量审计报告
+
+**审计对象**：企业合同管理系统（CMS 单体 monorepo）
+**分支 / HEAD**：`cq-refactor-fixes` @ `e6fe764`
+**审计方式**：只读静态审计 + 项目自带门禁实跑（未改任何业务代码）
+**审计日期**：2026-11-30
+**skill**：dev-expert / `@code-review` + `karpathy-coding-guidelines` + `refactoring`
+
+---
+
+## 0. 项目规模快照
+
+| 维度 | 数量 |
+|---|---|
+| 后端业务模块 | 33 个 |
+| 后端 TS 源文件 | 355 |
+| 前端 TS/TSX 源文件 | 188 |
+| Prisma 模型 | 67 |
+| 增量迁移 | 53 |
+| 单测 spec | 124 个文件（1276 用例） |
+| 集成 spec | 45 个文件（240 用例，需 PG） |
+
+---
+
+## 1. 自动化门禁实跑结果（硬证据）
+
+| 门禁 | 命令 | 结果 |
+|---|---|---|
+| 模块边界 | `node scripts/check-module-boundaries.mjs` | ✅ OK：234 文件，无越界 import / 无环 / 无跨模块写表 |
+| 后端构建 | `server npm run build` | ✅ exit 0 |
+| 后端单测 | `server npm test` | ✅ **1276 pass / 0 fail** |
+| 前端类型 | `web npx tsc --noEmit` | ✅ exit 0 |
+| 前端 Lint | `web npx eslint "src/**/*.{ts,tsx}" --max-warnings 0` | ✅ exit 0（0 warning） |
+
+> 结论：**构建/类型/lint/单测/模块边界全绿**，工程基线扎实。审计中的问题均属"质量技术债/卫生"，**无阻塞级缺陷**。
+
+---
+
+## 2. 分级问题清单
+
+### 严重（P1）— 无
+未发现致命/严重级缺陷（无 unsafe raw SQL、无空 catch 吞异常、无硬编码密钥、无 build/type 错误）。
+
+### 警告（P2）— 3 项
+
+#### P2-1 JWT 签发密钥的兜底常量与 fail-fast 策略不一致（防御纵深缺口）
+**位置**：`server/src/modules/auth/auth.module.ts:25` vs `server/src/modules/auth/jwt.strategy.ts:13-22`
+**证据**：
+```ts
+// auth.module.ts:25 —— 缺 JWT_SECRET 时回退到源码可见常量
+secret: cfg.get<string>('JWT_SECRET') || 'cms-super-secret-key',
+// jwt.strategy.ts:13 —— 却把同一个常量当作"未配置"直接 throw
+secret === 'cms-super-secret-key' → throw Error(...)
+```
+**影响**：当前**不是**可利用漏洞——`JwtStrategy` 构造期会先 throw，应用在缺密钥时启动即失败，兜底值签不到生产 token。但这是**潜在陷阱**：签发侧（`JwtModule`）与校验侧策略不一致，一旦将来 JwtStrategy 的守卫被移除/重排、或存在"先 sign 后建 strategy"的路径，token 就会用公开常量签发 = 任何人可伪造。违反 karpathy「隐藏假设」原则。
+**修复建议**：`useFactory` 同样对缺省/占位值 throw（与 JwtStrategy 抽出同一个 `assertJwtSecret()` 复用），消除兜底常量。
+**优先级**：建议本轮或下轮修（低风险、改动 <10 行），属生产就绪加固。
+
+#### P2-2 前端约 851 处 `any`，集中在页面组件（类型安全面较大）
+**证据**：`web/src` 共 851 处 `: any / <any> / as any`；Top：`ReceiptOrders.tsx`(54)、`FinanceOverdue.tsx`(53)、`System.tsx`(45)、`Settlements.tsx`(42)、`ContractQuery.tsx`(39)、`ContractMaterials.tsx`(36)、`Invoices.tsx`(34)。
+**影响**：非 bug（`tsc` 通过、页面可运行），但**丢失了类型保护**——后端字段改名/增删，这些页面不会编译报错，只有运行时现象。与后端已推进的 `web/src/api/types/` 强类型化形成"接口层强、页面层弱"的落差；`http.get<any,any>` 端点消费后仍是 any。
+**根因**：历史页面用 `ModuleListPage` 泛型 + 大量 `any` 行对象；API 类型化（PR #44–#67）只覆盖了 api 层。
+**修复建议**：按页推进——先 `ReceiptOrders / Settlements / Invoices`（金额+状态页，风险最高），把行对象从 `any` 收成 `types/<域>` 的行类型；配合已有 `api-shape-*.int.spec.ts` 契约锁。**按域一份 PR**，与 TODO.md 的「按域收口」一致。非阻塞。
+> 交叉印证：后端也有 1278 处 `any`，但多为 Prisma 行/查询构造器的合理 `any`；前端 851 处里页面行对象是"可收而未收"，性价比更高。
+
+#### P2-3 巨型方法仍有 11 处（可维护性）
+**方法**（已剔除控制流误报，均为真实方法，行数为净方法体）：
+| 文件:行 | 方法 | 规模 |
+|---|---|---|
+| `cost/monthly-profit-loss.service.ts:206` | exportWorkbook | 168 |
+| `ai-insight/field-resolver.service.ts:92` | resolve | 159 |
+| `settlement/settlement-ledger.service.ts:102` | computeLedgerAutoFields | 151 |
+| `settlement/settlement-ledger.service.ts:666` | exportComplianceSheet | 141 |
+| `common/services/styled-excel.service.ts:117` | exportTable | 138 |
+| `common/interceptors/operation-log.interceptor.ts:93` | intercept | 137 |
+| `ai-insight/analysis/scm.service.ts:116` | panorama | 134 |
+| `contract/contract.service.ts:873` | create | 134 |
+| `ai-insight/analytics/analytics.service.ts:634` | report | 119 |
+| `procurement/procurement-task.service.ts:211` | findAll | 123 |
+| `ledger/ledger.service.ts:194` | buildLedgerRow | 124 |
+
+**说明**：`computeLedgerAutoFields`(151) 是已知刻意保留的稠密纯计算（拆开无收益、易引入顺序 bug，见 `docs/contract-cross-domain-read-migration.md` 决策）。`exportWorkbook`/`exportTable`/`exportComplianceSheet` 类为 Excel 导出模板拼装（结构线性、难再拆）。**真正值得拆的是** `contract.create`(134，业务分支多)、`analytics.report`(119)、`scm.panorama`(134)、`field-resolver.resolve`(159)。
+**修复建议**：优先 `contract.create`（编排+校验+快照易抽出子方法）；导出类方法可放低优先。非阻塞。
+
+### 建议（P3）— 4 项
+
+#### P3-1 28 处 `console.*` 在业务代码（应走 NestJS Logger）
+`seed.ts`(8，CLI 脚本，可接受)；其余 20 处散在 `import-task.service`(5)、`procurement-task`(3)、`receipt-order`(3)、`payment`(2)、`settlement`(2) 等。影响：绕过统一日志级别/格式/采集。建议服务层改用注入的 `Logger`。
+
+#### P3-2 `Number(x) || 0` 在阈值判定处（已知业务口径待澄清）
+31 处 `Number(...)||0`。求和场景"未填→0"是有意口径（`group-sum` 注释）；但 `dashboard/amount-alert.ts:73-74,133-134` 把"未填结算额/付款额"当 0 算**比率与阈值**，会误报/漏报预警（宁漏勿误场景应按"未知不参与判定"）。**已在 TODO.md「需业务澄清」登记**，属已知项，待业务确认后分两套写法。**非代码缺陷，需产品决策。**
+
+#### P3-3 前端页面同构重复（采购 6 单据页）
+`pages/Procurement/{FrameworkExplanation,PreMeetingMinutes,Notice,Document,ResultReport,PriceCompare}.tsx` 各 720–990 行，高度同构。variables/download helper 已收口，页面骨架仍可向 `ModuleListPage`+`EditorTabPage` 收敛。**TODO.md 已登记**，非阻塞。
+
+#### P3-4 `finance.contract` 类型层 optional→必现已修，但提示同类"可选 vs 必现键集"隐患
+本仓大量 `*_ROW_KEYS` 用「必现」语义（契约测试断言 `missing`），对应 TS 字段却是 `optional`（如已修的 `FinanceFactoringRow.contract`）。建议后续新类型默认"后端恒返 → 非可选"，减少类型与契约语义漂移。
+
+---
+
+## 3. 安全维度速查（OWASP 相关）
+
+| 项 | 结论 |
+|---|---|
+| SQL 注入 | ✅ 0 处 `$queryRawUnsafe/$executeRawUnsafe`；8 处 `$queryRaw` 均为参数化 |
+| 硬编码密钥/Token | ✅ 全仓扫描无命中（除 JWT 兜底常量，见 P2-1） |
+| 空 catch 吞异常 | ✅ 0 处 `catch{}` / `catch(e){}` |
+| 鉴权 fail-fast | ✅ JwtStrategy 缺密钥即拒启动；token 版本号失效机制到位 |
+| 项目隔离（铁律） | ✅ 模块边界检查器确认无跨模块越权写表；service where 带 projectId 为项目约定，抽查符合 |
+| 依赖版本 | ✅ 无 `latest`/`*` 浮动；server/web/mcp 均有 lockfile |
+
+> 说明：本次非深度安全审查（skill 边界），仅覆盖常见注入/凭证/鉴权红线。
+
+---
+
+## 4. Karpathy 维度评估
+
+| 原则 | 评估 | 说明 |
+|---|---|---|
+| 原则0 先证后写 | ✅ 通过 | 合同链环检测、结算期、金额派生等正确性敏感算法均有 `domain/*` 纯函数 + 单测锁；台账派生口径单一实现 |
+| 原则1 编码前思考 | ⚠️ 需改进 | P2-1 的"隐藏假设"（签发侧兜底 vs 校验侧 fail-fast 不一致）是典型；建议补 `assertJwtSecret()` 统一 |
+| 原则2 简洁优先 | ✅ 基本通过 | 巨型方法多为 Excel 模板/纯计算，非过度抽象；无策略模式滥用 |
+| 原则3 精准修改 | ✅ 通过 | 近期重构（ledger/settlement/contract）经逐行差集验证为纯搬移 |
+| 原则4 目标驱动 | ✅ 通过 | 124 单测 + 45 集成 spec + 跨端契约锁，验证闭环强 |
+
+**符合度**：约 **85/100**
+
+---
+
+## 5. 结论与优先修复顺序
+
+**总体**：这是一个**工程纪律扎实、质量偏高**的代码库——5 项硬门禁全绿、模块边界机器锁定、单测+集成+契约测试三层覆盖、金额三态/项目隔离等铁律有单点实现。**无致命/严重缺陷**，问题集中在"技术债与卫生"。
+
+**优先修复（建议顺序）**：
+1. **P2-1 JWT 兜底常量**（<10 行、生产加固，最该先做）
+2. **P2-2 前端页面 `any` 收口**（按 ReceiptOrders→Settlements→Invoices 分批，接口层已就绪）
+3. **P2-3 拆 `contract.create` / `analytics.report` / `scm.panorama`**（低风险业务方法）
+4. P3-1 console→Logger、P3-2 阈值口径澄清（需业务）、P3-3 采购页收敛（已知 TODO）
+
+---
+
+## 6. 修复记录（2026-11-30 后续落地）
+
+本轮已按"P2/P3 工程项全修，P3-2/P3-3 保留"的范围修复并全部验证：
+
+| 项 | 修复内容 | 验证 |
+|---|---|---|
+| **P2-1** | 抽 `server/src/modules/auth/jwt-secret.ts#assertJwtSecret()`，`auth.module.useFactory` 与 `jwt.strategy` 共用，删掉源码可见兜底常量 | 新 spec `jwtSecret.spec.mts` 4 用例 ✓；build ✓ |
+| **P2-2** | ReceiptOrders/Settlements/Invoices/ContractQuery 去掉「endpoint 已 typed 却仍标 `: any`」的冗余断言（~17 处），动态 `res[tab]` 收成 `keyof` 索引 | web tsc ✓ / lint ✓ / vite build ✓ |
+| **P2-3** | `contract.create` 抽 `prepareCreateFields()`（134→116）；`analytics.report` 抽 `runNarrative()`（119→<110）；`scm.panorama` 抽 `applyPanoramaNarrative()`（134→<110）；`field-resolver.resolve` 抽 `resolvePeriodAndCross()`+`resolveDomainScalars()`（159→<110）。**`runNarrative` 抽取时修正了"失败时误清空 markdown"的潜在回归** | build ✓；contract-archive/audit-round24/settlement-link **29/29** ✓；npm test 1280 ✓ |
+| **P3-1** | 业务 service 的 `console.*` 改 `Logger`（import-task/procurement-task/receipt-order/payment/settlement/import-runner/archive/doc-template/template）；`seed.ts`(CLI)、`pick-fields.ts`(纯 util) 保留 console | build ✓ |
+| **P3-4** | `web/src/api/types/common.ts` 补第 4 条硬约定：`*_ROW_KEYS` 是超集、`?` 只给"仅某些端点/形态才带"的键；后端恒返的键不写 `?` | — |
+| P3-2 | **保留**（需业务澄清：阈值判定是否把"未填"当 0） | 已知风险 |
+| P3-3 | **保留**（采购 6 页同构收敛，大改单独 PR） | TODO |
+
+**全量验证**：server build 0 / server test **1280 pass** / module-boundaries OK / web tsc 0 / web lint 0 / web vite build 0 / 关键 int spec 29/29。
+
+**优先修复（原建议，留作记录）**：
+
+**残余风险 / 未覆盖**：
+- 本次为静态审计，未做运行时压测/深度渗透/依赖 CVE 全量扫描（超出 code-review 边界，需 `threat-modeling` + `performance-benchmark` 专项）。
+- `test:int`（240 用例）未在本轮重跑（需 PG 且耗时 ~10min，但与 HEAD 一致、昨日已全绿）；改用静态+单测+tsc 覆盖。
+- 前端 `any` 是"可测但未逐个验证运行时"的静态判断。
+
+**评分**：**85/100**（工程质量高，扣分主要在 JWT 一致性、前端类型面、少量巨型方法）。
