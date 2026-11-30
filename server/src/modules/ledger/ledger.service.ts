@@ -26,6 +26,39 @@ import { keywordWhere } from '../../common/utils/list-where';
 // 列定义与列宽换算已抽到 ./ledger-columns（零依赖，可单测）；此处再导出以兼容既有引用
 export { LEDGER_COLUMNS, ledgerColumnWidthPx };
 
+/**
+ * `findAll()` 逐行拼装的上下文：一次性建好的分组表 + 字典名表 + 合同链。
+ * 抽成参数对象是为了让行拼装可以独立成 `buildLedgerRow()`，而不必层层透传十余个局部变量。
+ */
+interface LedgerRowContext {
+  /** 合同物资清单，按 contractId 分组 */
+  itemMap: Record<string, any[]>;
+  /** 日报，按 contractId 分组（取最早进场日期） */
+  reportMap: Record<string, any[]>;
+  /** 结算台账，按 contractId 分组 */
+  ledgerMap: Record<string, any[]>;
+  /** 结算单，按 contractId 分组 */
+  settleMap: Record<string, any[]>;
+  /** 发票，按 contractId 分组 */
+  invoiceMap: Record<string, any[]>;
+  /** 付款，按 contractId 分组 */
+  payMap: Record<string, any[]>;
+  /** 总结算书，按 contractId 分组 */
+  finalSettleMap: Record<string, any[]>;
+  /** 项目内全部合同的四字段（算合同链） */
+  chainRows: ContractChainRow[];
+  /** 字典 id → 显示名映射表 */
+  dict: {
+    execMap: Record<string, any>;
+    payMethodMap: Record<string, any>;
+    yesNoMap: Record<string, any>;
+    supTypeMap: Record<string, any>;
+    procMap: Record<string, any>;
+    directMap: Record<string, any>;
+    supCatMap: Record<string, any>;
+  };
+}
+
 
 @Injectable()
 export class LedgerService {
@@ -124,127 +157,20 @@ export class LedgerService {
       this.dict.nameMap('supplier_category'),
     ]);
 
-    let rows = contracts.map((c: any, idx: number) => {
-      const sup: any = c.supplier || {};
-      const ext: any = c.ext || {};
-      const taxRate = num(c.taxRatePct);
-      /** 合同额：未填（NULL/空串）时留 `null`，**不要**当成 0 —— 见 ledger-derived.ts 的口径说明 */
-      // 「是否已填」与全站同一判定（显式 0 算已填，空串/空白算未填）
-      const amountFilled = isFilledNumber(c.amount);
-      const amount = amountFilled ? num(c.amount) : null;
+    // 行拼装所需的全部内存视图一次性打包（分组表 + 字典名表 + 合同链），逐行拼装见 buildLedgerRow
+    const ctx: LedgerRowContext = {
+      itemMap,
+      reportMap,
+      ledgerMap,
+      settleMap,
+      invoiceMap,
+      payMap,
+      finalSettleMap,
+      chainRows,
+      dict: { execMap, payMethodMap, yesNoMap, supTypeMap, procMap, directMap, supCatMap },
+    };
 
-      // 供应材料：来自合同物资清单
-      const materialNames = Array.from(new Set((itemMap[c.id] || []).map((i: any) => i.materialBase?.name).filter(Boolean))).join('、');
-
-      // 首次进场时间：该合同下日报最早进场日期
-      const entryDates = (reportMap[c.id] || []).map((r: any) => r.entryDate).filter(Boolean);
-      const firstEntryDate = entryDates.length ? new Date(Math.min(...entryDates.map((d: any) => new Date(d).getTime()))) : null;
-
-      // 开累结算金额：结算台账「本月结算额」之和
-      const cumSettleAmount = (ledgerMap[c.id] || []).reduce((s: number, l: any) => s + (num(l.monthSettleAmount) || 0), 0);
-      // 审定/送审金额来源优先级统一在 calc 层声明：actual ?? amount / amount ?? actual，
-      // 避免审减额两端口径漂移（与台账自动抓取、合同链取数同一原语）
-      const auditedSettleAmount = (settleMap[c.id] || []).reduce(
-        (s: number, x: any) => s + (settlementAmountOf(x, 'actual') || 0),
-        0,
-      );
-      const submittedSettleAmount = (settleMap[c.id] || []).reduce(
-        (s: number, x: any) => s + (settlementAmountOf(x, 'submitted') || 0),
-        0,
-      );
-      // 开累税前结算金额 / 进项税：**发票派生**（业务口径 2026-11-18）——逐张取票面税前/含税−税前，
-      // 无票 → 0，有票但算不出 → null。键名沿用 cumSettleBeforeTax/cumInputTax 以兼容既有前端/导出。
-      const invoiceTax = sumInvoiceTax(invoiceMap[c.id] || []);
-      const cumSettleBeforeTax = invoiceTax.beforeTax;
-      const cumInputTax = invoiceTax.inputTax;
-      const cumInvoiceAmount = (invoiceMap[c.id] || []).reduce((s: number, i: any) => s + (num(i.amountWithTax) || 0), 0);
-      const cumPaidAmount = (payMap[c.id] || []).reduce((s: number, p: any) => s + (num(p.amount) || 0), 0);
-
-      // 每年结算金额 / 每年付款金额：月份归一 + 分组求和统一走 calc，年份键按时间升序
-      const yearSettle = groupSumByYear(ledgerMap[c.id] || [], {
-        monthOf: (l: any) => l.settleMonth,
-        amountOf: (l: any) => l.monthSettleAmount,
-      });
-      const yearPaid = groupSumByYear(payMap[c.id] || [], {
-        monthOf: (p: any) => p.payMonth,
-        amountOf: (p: any) => p.amount,
-      });
-
-      /**
-       * 合同当前金额（链口径）。补充协议行显示与其主合同**同一个数**——
-       * 它描述的是"这条链现在值多少钱"，比例与欠款都按它算。
-       */
-      const chain = resolveChainAmounts(chainRows, c.id);
-      const currentAmount = chain.currentAmount;
-
-      const compliance = calcLedgerCompliance(c.typeCode, firstEntryDate, ext.bidStartDate, ext.bidWinDate, c.signDate);
-
-      // 100% 欠款基数：总结算书结算额（无则退回开累结算额，见 deriveLedgerAmounts）
-      const fsRows = finalSettleMap[c.id] || [];
-      const finalSettleAmount =
-        fsRows.length && isFilledNumber(fsRows[0].totalAmount) ? num(fsRows[0].totalAmount) : null;
-
-      return {
-        id: c.id,
-        index: idx + 1,
-        contractCode: c.code,
-        // 归档为单向终态（业务 2026-10-18）：合并后的台账列表据此禁用「编辑 / 删除」
-        archivedAt: c.archivedAt,
-        financeCode: ext.financeCode,
-        supplierName: sup.name,
-        materialNames,
-        procurementSource: procMap[ext.procurementSrc]?.name || ext.procurementSrc || '',
-        isDirectPurchase: directMap[ext.isDirectPurchase]?.name || ext.isDirectPurchase || '',
-        contractName: c.name,
-        bidName: ext.bidName,
-        execStatus: execMap[c.execStatus]?.name || c.execStatus || '',
-        supplierCategory: supCatMap[ext.supplierCategory]?.name || ext.supplierCategory || '',
-        // 供应商库实时关联
-        legalPerson: sup.legalPerson,
-        authPerson: sup.contractAuthPerson,
-        contactName: sup.contactName,
-        contactPhone: sup.contactPhone,
-        amount, // 本行合同额；null = 未填（前端显示 '-'、导出留白）
-        currentAmount, // 合同当前金额（链口径）：比例与欠款的分母
-        taxRate, // 前端展示键（百分数口径）
-        taxRatePct: taxRate, // 导出列键，与全站税率单轨字段名一致
-        currentPayRatio: num(ext.currentPayRatio),
-        paymentMethod: payMethodMap[c.paymentMethodCode]?.name || c.paymentMethodCode || '',
-        isSupplement: yesNoMap[c.isSupplement]?.name || c.isSupplement || '',
-        /** 链根 id：汇总「合同额」时按链去重（与 contract-chain 的链定义同源，不看 isSupplement 字典值） */
-        chainRootId: chain.rootId,
-        supplementType: supTypeMap[c.supplementTypeCode]?.name || c.supplementTypeCode || '',
-        bidStartDate: fmtDate(ext.bidStartDate),
-        bidWinDate: fmtDate(ext.bidWinDate),
-        signDate: fmtDate(c.signDate),
-        disclosureDate: fmtDate(ext.disclosureDate),
-        firstEntryDate: fmtDate(firstEntryDate),
-        compliance,
-        complaint: ext.complaint,
-        cumSettleAmount: round4(cumSettleAmount),
-        auditedSettleAmount: round4(auditedSettleAmount),
-        cumSettleBeforeTax,
-        cumInputTax,
-        cumInvoiceAmount: round4(cumInvoiceAmount),
-        cumPaidAmount: round4(cumPaidAmount),
-        // 派生金额列统一走单一实现（口径见 modules/ledger/ledger-derived.ts）：
-        // 合同额未填 → 相关列留空，而不是算成 0 / 负数
-        ...deriveLedgerAmounts({
-          // ⚠️ 传的是**合同当前金额**（链口径）而不是本行合同额：
-          // 业务口径「已结算金额占合同比例 = 已结算 ÷ 合同当前金额」（2026-10-15 澄清）
-          amount: currentAmount,
-          cumSettleAmount,
-          cumPaidAmount,
-          auditedSettleAmount,
-          finalSettleAmount,
-          payRatio: ext.currentPayRatio,
-        }),
-        // 审减额 = 送审 − 审定（同一口径、均排除草稿）；不能再拿「含草稿的开累结算」相减
-        settleReduceAmount: round4(submittedSettleAmount - auditedSettleAmount),
-        yearSettle,
-        yearPaid,
-      };
-    });
+    let rows = contracts.map((c: any, idx: number) => this.buildLedgerRow(c, idx, ctx));
 
     let total = initialTotal;
     if (complianceFilter && matchedIds) {
@@ -257,6 +183,137 @@ export class LedgerService {
     }
 
     return { ...buildResult(rows, total, query, maxPageSize), columns: await this.columns() };
+  }
+
+  /**
+   * 单行台账拼装（从 `findAll` 的逐行 lambda 抽出，**行为完全不变**）。
+   *
+   * 只做"组装"不做取数：分组表、字典名表、合同链都在 `ctx` 里一次备好；派生金额一律走
+   * `deriveLedgerAmounts` / `sumInvoiceTax` 等单一实现，此处不再就地写算式。
+   */
+  private buildLedgerRow(c: any, idx: number, ctx: LedgerRowContext): any {
+    const { itemMap, reportMap, ledgerMap, settleMap, invoiceMap, payMap, finalSettleMap, chainRows } = ctx;
+    const { execMap, payMethodMap, yesNoMap, supTypeMap, procMap, directMap, supCatMap } = ctx.dict;
+
+    const sup: any = c.supplier || {};
+    const ext: any = c.ext || {};
+    const taxRate = num(c.taxRatePct);
+    /** 合同额：未填（NULL/空串）时留 `null`，**不要**当成 0 —— 见 ledger-derived.ts 的口径说明 */
+    // 「是否已填」与全站同一判定（显式 0 算已填，空串/空白算未填）
+    const amountFilled = isFilledNumber(c.amount);
+    const amount = amountFilled ? num(c.amount) : null;
+
+    // 供应材料：来自合同物资清单
+    const materialNames = Array.from(new Set((itemMap[c.id] || []).map((i: any) => i.materialBase?.name).filter(Boolean))).join('、');
+
+    // 首次进场时间：该合同下日报最早进场日期
+    const entryDates = (reportMap[c.id] || []).map((r: any) => r.entryDate).filter(Boolean);
+    const firstEntryDate = entryDates.length ? new Date(Math.min(...entryDates.map((d: any) => new Date(d).getTime()))) : null;
+
+    // 开累结算金额：结算台账「本月结算额」之和
+    const cumSettleAmount = (ledgerMap[c.id] || []).reduce((s: number, l: any) => s + (num(l.monthSettleAmount) || 0), 0);
+    // 审定/送审金额来源优先级统一在 calc 层声明：actual ?? amount / amount ?? actual，
+    // 避免审减额两端口径漂移（与台账自动抓取、合同链取数同一原语）
+    const auditedSettleAmount = (settleMap[c.id] || []).reduce(
+      (s: number, x: any) => s + (settlementAmountOf(x, 'actual') || 0),
+      0,
+    );
+    const submittedSettleAmount = (settleMap[c.id] || []).reduce(
+      (s: number, x: any) => s + (settlementAmountOf(x, 'submitted') || 0),
+      0,
+    );
+    // 开累税前结算金额 / 进项税：**发票派生**（业务口径 2026-11-18）——逐张取票面税前/含税−税前，
+    // 无票 → 0，有票但算不出 → null。键名沿用 cumSettleBeforeTax/cumInputTax 以兼容既有前端/导出。
+    const invoiceTax = sumInvoiceTax(invoiceMap[c.id] || []);
+    const cumSettleBeforeTax = invoiceTax.beforeTax;
+    const cumInputTax = invoiceTax.inputTax;
+    const cumInvoiceAmount = (invoiceMap[c.id] || []).reduce((s: number, i: any) => s + (num(i.amountWithTax) || 0), 0);
+    const cumPaidAmount = (payMap[c.id] || []).reduce((s: number, p: any) => s + (num(p.amount) || 0), 0);
+
+    // 每年结算金额 / 每年付款金额：月份归一 + 分组求和统一走 calc，年份键按时间升序
+    const yearSettle = groupSumByYear(ledgerMap[c.id] || [], {
+      monthOf: (l: any) => l.settleMonth,
+      amountOf: (l: any) => l.monthSettleAmount,
+    });
+    const yearPaid = groupSumByYear(payMap[c.id] || [], {
+      monthOf: (p: any) => p.payMonth,
+      amountOf: (p: any) => p.amount,
+    });
+
+    /**
+     * 合同当前金额（链口径）。补充协议行显示与其主合同**同一个数**——
+     * 它描述的是"这条链现在值多少钱"，比例与欠款都按它算。
+     */
+    const chain = resolveChainAmounts(chainRows, c.id);
+    const currentAmount = chain.currentAmount;
+
+    const compliance = calcLedgerCompliance(c.typeCode, firstEntryDate, ext.bidStartDate, ext.bidWinDate, c.signDate);
+
+    // 100% 欠款基数：总结算书结算额（无则退回开累结算额，见 deriveLedgerAmounts）
+    const fsRows = finalSettleMap[c.id] || [];
+    const finalSettleAmount =
+      fsRows.length && isFilledNumber(fsRows[0].totalAmount) ? num(fsRows[0].totalAmount) : null;
+
+    return {
+      id: c.id,
+      index: idx + 1,
+      contractCode: c.code,
+      // 归档为单向终态（业务 2026-10-18）：合并后的台账列表据此禁用「编辑 / 删除」
+      archivedAt: c.archivedAt,
+      financeCode: ext.financeCode,
+      supplierName: sup.name,
+      materialNames,
+      procurementSource: procMap[ext.procurementSrc]?.name || ext.procurementSrc || '',
+      isDirectPurchase: directMap[ext.isDirectPurchase]?.name || ext.isDirectPurchase || '',
+      contractName: c.name,
+      bidName: ext.bidName,
+      execStatus: execMap[c.execStatus]?.name || c.execStatus || '',
+      supplierCategory: supCatMap[ext.supplierCategory]?.name || ext.supplierCategory || '',
+      // 供应商库实时关联
+      legalPerson: sup.legalPerson,
+      authPerson: sup.contractAuthPerson,
+      contactName: sup.contactName,
+      contactPhone: sup.contactPhone,
+      amount, // 本行合同额；null = 未填（前端显示 '-'、导出留白）
+      currentAmount, // 合同当前金额（链口径）：比例与欠款的分母
+      taxRate, // 前端展示键（百分数口径）
+      taxRatePct: taxRate, // 导出列键，与全站税率单轨字段名一致
+      currentPayRatio: num(ext.currentPayRatio),
+      paymentMethod: payMethodMap[c.paymentMethodCode]?.name || c.paymentMethodCode || '',
+      isSupplement: yesNoMap[c.isSupplement]?.name || c.isSupplement || '',
+      /** 链根 id：汇总「合同额」时按链去重（与 contract-chain 的链定义同源，不看 isSupplement 字典值） */
+      chainRootId: chain.rootId,
+      supplementType: supTypeMap[c.supplementTypeCode]?.name || c.supplementTypeCode || '',
+      bidStartDate: fmtDate(ext.bidStartDate),
+      bidWinDate: fmtDate(ext.bidWinDate),
+      signDate: fmtDate(c.signDate),
+      disclosureDate: fmtDate(ext.disclosureDate),
+      firstEntryDate: fmtDate(firstEntryDate),
+      compliance,
+      complaint: ext.complaint,
+      cumSettleAmount: round4(cumSettleAmount),
+      auditedSettleAmount: round4(auditedSettleAmount),
+      cumSettleBeforeTax,
+      cumInputTax,
+      cumInvoiceAmount: round4(cumInvoiceAmount),
+      cumPaidAmount: round4(cumPaidAmount),
+      // 派生金额列统一走单一实现（口径见 modules/ledger/ledger-derived.ts）：
+      // 合同额未填 → 相关列留空，而不是算成 0 / 负数
+      ...deriveLedgerAmounts({
+        // ⚠️ 传的是**合同当前金额**（链口径）而不是本行合同额：
+        // 业务口径「已结算金额占合同比例 = 已结算 ÷ 合同当前金额」（2026-10-15 澄清）
+        amount: currentAmount,
+        cumSettleAmount,
+        cumPaidAmount,
+        auditedSettleAmount,
+        finalSettleAmount,
+        payRatio: ext.currentPayRatio,
+      }),
+      // 审减额 = 送审 − 审定（同一口径、均排除草稿）；不能再拿「含草稿的开累结算」相减
+      settleReduceAmount: round4(submittedSettleAmount - auditedSettleAmount),
+      yearSettle,
+      yearPaid,
+    };
   }
 
 

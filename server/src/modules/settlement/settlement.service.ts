@@ -573,12 +573,74 @@ export class SettlementService {
       data.settleDate ?? before.settleDate,
       id,
     );
+    const payload: any = this.buildUpdatePayload(data);
+    // 防超结 / 总结算 / 清单项三道闸门（按「更新后」的状态与金额；草稿相应豁免），见 assertUpdateGates
+    const { warn, effectiveContractId, rawItems } = await this.assertUpdateGates(before, payload, data, id);
+    // 单头与明细同一事务：明细 replace-all 失败时不能留下「单头已改、明细被删光」的半成品
+    const updated: any = await this.prisma.$transaction(async (t) => {
+      // 并发防重：旧期与新期都加锁（排序后获取）。改合同/改日期时两把都要，
+      // 否则「A→B」与「B→A」两个方向并发会各自通过预检。
+      const lockKeys = [
+        await this.settlementPeriodLockKey(t, before.contractId, before.settleDate),
+        await this.settlementPeriodLockKey(t, effectiveContractId, payload.settleDate ?? before.settleDate),
+      ].filter(Boolean) as string[];
+      await this.lockKeys(t, lockKeys);
+      await this.assertMonthUniqueForContract(
+        effectiveContractId,
+        payload.settleDate ?? before.settleDate,
+        id,
+        t,
+      );
+      /**
+       * 换合同：原来挂在本单上的发票/收领单属于**旧合同**，必须解绑。
+       * 不解除会同时污染两边台账：旧合同的发票因 `settlementId` 非空不再计入旧行，
+       * 新合同的台账却按 `settlementId` 把它算进「本月开票额」（一出一进，凭空串账）。
+       * 提交后由下方 affected 循环重新挂载（各自按自己的合同 + 结算期）。
+       */
+      if (payload.contractId && payload.contractId !== before.contractId) {
+        // 发票/收领单的 `settlementId` 归各自模块所有：写入走 invoice / receipt-order 的公开入口
+        await detachInvoicesOfSettlement(t, id);
+        await detachReceiptOrdersOfSettlement(t, id);
+      }
+      const row: any = await versionedUpdate(t.settlement, id, before.version, payload);
+      if (data.items) await this.syncItems(id, rawItems, t);
+      return row;
+    });
+    // 结算单 → 台账：改了日期/合同会影响两个月（旧月要解除关联并重算、新月要建行），故两边都刷。
+    // 同理也要**重算发票/收领单的关联**（改了月份后，旧关联按新月份解绑、当月未关联的补挂）。
+    const affected = new Set<string>([before.contractId, updated.contractId].filter(Boolean) as string[]);
+    for (const cid of affected) {
+      await this.linkOrphansForContract(cid);
+      await this.syncLedgerByContract(cid);
+    }
+    return { ...updated, ...warn };
+  }
+
+  /**
+   * 构造 update 的写库 payload（从 `update` 抽出，**行为不变**）：
+   * 白名单挑字段 → 金额 `num` 归一 → 结算日期转 `Date` → 去掉乐观锁 `version`（由 versionedUpdate 处理）。
+   */
+  private buildUpdatePayload(data: any): any {
     const payload: any = pickFields(data, SETTLE_UPDATE_FIELDS, { label: '结算单' });
     ['amount', 'deductAmount', 'actualAmount'].forEach((f) => {
       if (payload[f] !== undefined) payload[f] = num(payload[f]);
     });
     if (data.settleDate) payload.settleDate = toDate(data.settleDate);
     delete payload.version;
+    return payload;
+  }
+
+  /**
+   * update 的三道写前闸门（从 `update` 抽出，**行为与顺序不变**）：防超结（金额级）→ 总结算状态
+   * （草稿→提交且合同已 SETTLED 时拒绝）→ 清单项量级（提交时必须校验，即便 body 未带 items）。
+   * 草稿态相应豁免。返回后续需要复用的 `warn`、`effectiveContractId` 与原始 `rawItems`。
+   */
+  private async assertUpdateGates(
+    before: any,
+    payload: any,
+    data: any,
+    id: string,
+  ): Promise<{ warn: any; effectiveContractId: string; rawItems: any[] }> {
     // 防超结：按「更新后」的状态与金额校验（草稿不校验）
     const resultingStatus = payload.statusCode ?? before.statusCode;
     const resultingActual =
@@ -622,44 +684,7 @@ export class SettlementService {
         id,
       );
     }
-    // 单头与明细同一事务：明细 replace-all 失败时不能留下「单头已改、明细被删光」的半成品
-    const updated: any = await this.prisma.$transaction(async (t) => {
-      // 并发防重：旧期与新期都加锁（排序后获取）。改合同/改日期时两把都要，
-      // 否则「A→B」与「B→A」两个方向并发会各自通过预检。
-      const lockKeys = [
-        await this.settlementPeriodLockKey(t, before.contractId, before.settleDate),
-        await this.settlementPeriodLockKey(t, effectiveContractId, payload.settleDate ?? before.settleDate),
-      ].filter(Boolean) as string[];
-      await this.lockKeys(t, lockKeys);
-      await this.assertMonthUniqueForContract(
-        effectiveContractId,
-        payload.settleDate ?? before.settleDate,
-        id,
-        t,
-      );
-      /**
-       * 换合同：原来挂在本单上的发票/收领单属于**旧合同**，必须解绑。
-       * 不解除会同时污染两边台账：旧合同的发票因 `settlementId` 非空不再计入旧行，
-       * 新合同的台账却按 `settlementId` 把它算进「本月开票额」（一出一进，凭空串账）。
-       * 提交后由下方 affected 循环重新挂载（各自按自己的合同 + 结算期）。
-       */
-      if (payload.contractId && payload.contractId !== before.contractId) {
-        // 发票/收领单的 `settlementId` 归各自模块所有：写入走 invoice / receipt-order 的公开入口
-        await detachInvoicesOfSettlement(t, id);
-        await detachReceiptOrdersOfSettlement(t, id);
-      }
-      const row: any = await versionedUpdate(t.settlement, id, before.version, payload);
-      if (data.items) await this.syncItems(id, rawItems, t);
-      return row;
-    });
-    // 结算单 → 台账：改了日期/合同会影响两个月（旧月要解除关联并重算、新月要建行），故两边都刷。
-    // 同理也要**重算发票/收领单的关联**（改了月份后，旧关联按新月份解绑、当月未关联的补挂）。
-    const affected = new Set<string>([before.contractId, updated.contractId].filter(Boolean) as string[]);
-    for (const cid of affected) {
-      await this.linkOrphansForContract(cid);
-      await this.syncLedgerByContract(cid);
-    }
-    return { ...updated, ...warn };
+    return { warn, effectiveContractId, rawItems };
   }
 
   async remove(id: string, projectId?: string) {
