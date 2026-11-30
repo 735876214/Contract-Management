@@ -54,9 +54,21 @@ export interface AmountAlertResult {
   supplementRatioPct: number | null;
 }
 
-/** 百分数（两位小数，走 calc.round2：与全站舍入同一实现，别再用 toFixed） */
+/**
+ * 百分数（两位小数，走 calc.round2：与全站舍入同一实现，别再用 toFixed）。
+ *
+ * 分子先经 `finiteOr0` 过滤非有限值：`Number(x) || 0` **挡不住 `Infinity`**
+ * （`Infinity || 0` 仍是 `Infinity`），会让脏数据透传进阈值比较导致误判、且比例显示崩成 0%。
+ * 统一按 `@cms/calc` 的 `num()` 同口径（非有限 → 视为"未填"当 0）——与求和口径一致。
+ */
 const pct = (numerator: number, denominator: number): number =>
-  round2(((Number(numerator) || 0) / denominator) * 100);
+  round2(((Number.isFinite(numerator) ? numerator : 0) / denominator) * 100);
+
+/** 分子归一：非有限（NaN/±Infinity）→ 0（"未填"当 0，与 `@cms/calc` 的 `num()` 口径一致，绝不透传 Infinity）。 */
+const finiteOr0 = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
 
 /**
  * 判定单个合同的预警级别。
@@ -70,27 +82,32 @@ export function evaluateAmountAlert(input: AmountAlertInput): AmountAlertResult 
   const reasons: string[] = [];
   const cur = input.currentAmount;
   const main = input.mainAmount;
-  const settled = Number(input.settledTotal) || 0;
-  const supplement = Number(input.supplementTotal) || 0;
+  const settled = finiteOr0(input.settledTotal);
+  const supplement = finiteOr0(input.supplementTotal);
 
   const settledRatioPct = cur ? pct(settled, cur) : null;
   const supplementRatioPct = main ? pct(supplement, main) : null;
 
+  // 文案口径：比例「达到值」用 round2 展示，阈值改作「陈述门槛（阈值 X%）」而非「结论（超过 X%）」。
+  // 原因：判定用未舍入真实值（严格大于），但展示比例经 round2 后可能恰好等于阈值
+  // （如真实 110.0000001% → 显示 110%）。若文案写成「达 110%（超过 110%）」会自相矛盾；
+  // 写成「达 110%（阈值 110%）」则恒成立——是否越线已由 level（红/黄）表达，不必在文案里重复断言。
+
   // —— 红：两个条件任一命中 ——
   if (cur && cur > 0 && settled > cur * ALERT_THRESHOLDS.settled.red) {
-    reasons.push(`当前结算额已达合同当前金额的 ${settledRatioPct}%（超过 110%）`);
+    reasons.push(`当前结算额已达合同当前金额的 ${settledRatioPct}%（阈值 110%）`);
   }
   if (main && main > 0 && supplement > main * ALERT_THRESHOLDS.supplement.red) {
-    reasons.push(`补充协议累计已达主合同金额的 ${supplementRatioPct}%（超过 130%）`);
+    reasons.push(`补充协议累计已达主合同金额的 ${supplementRatioPct}%（阈值 130%）`);
   }
   if (reasons.length) return { level: 'RED', reasons, settledRatioPct, supplementRatioPct };
 
   // —— 黄：红未命中时再看 ——
   if (cur && cur > 0 && settled > cur * ALERT_THRESHOLDS.settled.yellow) {
-    reasons.push(`当前结算额已达合同当前金额的 ${settledRatioPct}%（超过 80%）`);
+    reasons.push(`当前结算额已达合同当前金额的 ${settledRatioPct}%（阈值 80%）`);
   }
   if (main && main > 0 && supplement > main * ALERT_THRESHOLDS.supplement.yellow) {
-    reasons.push(`补充协议累计已达主合同金额的 ${supplementRatioPct}%（超过 110%）`);
+    reasons.push(`补充协议累计已达主合同金额的 ${supplementRatioPct}%（阈值 110%）`);
   }
   if (reasons.length) return { level: 'YELLOW', reasons, settledRatioPct, supplementRatioPct };
 
@@ -130,8 +147,8 @@ export interface PaymentRatioAlertResult {
 }
 
 export function evaluatePaymentRatioAlert(input: PaymentRatioAlertInput): PaymentRatioAlertResult {
-  const settled = Number(input.settledTotal) || 0;
-  const paid = Number(input.paidTotal) || 0;
+  const settled = finiteOr0(input.settledTotal);
+  const paid = finiteOr0(input.paidTotal);
   const ratio = Number(input.payRatio);
   const paidRatioPct = settled > 0 ? pct(paid, settled) : null;
 
@@ -144,12 +161,36 @@ export function evaluatePaymentRatioAlert(input: PaymentRatioAlertInput): Paymen
   if (paid <= limit) return { exceeded: false, limit, paidRatioPct, reason: null };
 
   const pctOfRatio = round2(ratio * 100);
+  /**
+   * 文案金额精度：默认 2 位（金额习惯）。仅当付款额与上限「2 位显示相等」时（差值 < 0.005，
+   * 会出现「65.00 已超过 = 65.00」的自相矛盾）才提到 4 位；4 位仍相等则退化为「略高于上限」，
+   * 绝不出现「X 超过 X」。
+   */
+  const pa2 = round2(paid).toFixed(2);
+  const li2 = round2(limit).toFixed(2);
+  let paidShown: string;
+  let limitShown: string;
+  let head: string;
+  if (pa2 !== li2) {
+    // 常规：2 位即可区分
+    paidShown = pa2;
+    limitShown = li2;
+    head = `开累付款 ${paidShown} 已超过「开累结算 ${round2(settled).toFixed(2)} × 生效比例 ${pctOfRatio}%」= ${limitShown}`;
+  } else {
+    // 差 < 0.005：提 4 位
+    const pa4 = round4(paid).toFixed(4);
+    const li4 = round4(limit).toFixed(4);
+    if (pa4 !== li4) {
+      head = `开累付款 ${pa4} 已超过「开累结算 ${round2(settled).toFixed(2)} × 生效比例 ${pctOfRatio}%」= ${li4}`;
+    } else {
+      // 差 < 0.00005：退化为陈述式，绝不写「X 超过 X」
+      head = `开累付款已略高于上限「开累结算 ${round2(settled).toFixed(2)} × 生效比例 ${pctOfRatio}%」`;
+    }
+  }
   return {
     exceeded: true,
     limit,
     paidRatioPct,
-    reason:
-      `开累付款 ${round2(paid).toFixed(2)} 已超过「开累结算 ${round2(settled).toFixed(2)} × 生效比例 ${pctOfRatio}%」` +
-      `= ${round4(limit).toFixed(2)}（已付占开累结算 ${paidRatioPct}%）`,
+    reason: `${head}（已付占开累结算 ${paidRatioPct}%）`,
   };
 }

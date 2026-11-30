@@ -300,3 +300,216 @@ describe('舍入单一实现：金额 round4 / 百分数 round2', () => {
     assert.doesNotMatch(r.reason!, /33\.3333%/);
   });
 });
+
+/**
+ * ============================================================================
+ * 深度边界测试（2026-11-30，结合源码逐行对照）
+ * ============================================================================
+ *
+ * 分两部分：
+ * - **A 部分（普通断言）**：把当前**正确**行为锁死，覆盖浮点边界、负值、脏输入、
+ *   精度、双阈值等，防将来重构回退。这些全部应当通过。
+ * - **B 部分（`{ todo: true }`）**：把探测出的**真实文案瑕疵**记为待修断言。
+ *   TODO 断言失败不会让 `npm test` 变红（node:test 语义），但会在输出里明确列出
+ *   「期望 vs 实际」，等于把缺陷写进测试台账；修好后再去掉 `todo` 即成回归锁。
+ *
+ * 探测依据（对照 `amount-alert.ts` 与 `@cms/calc/money`、`@cms/calc/aggregate`）：
+ * - `pct` 返回 round2 的**已舍入**百分数，reason 直接拼这个已舍入值；
+ * - 阈值比较用的是**未舍入**的真实 `settled`/`paid` 与 `cur*threshold`；
+ * - 因此「四舍五入后相等、真实值不等」的窄区间会出现文案与判定不一致。
+ */
+describe('深度A：浮点边界与"严格大于"的精确性', () => {
+  it('合同金额恰好是 ×1.1 的浮点产物（3*1.1=3.3000000000000003）仍判 YELLOW 而非红', () => {
+    // 3.3 在 IEEE754 里略小于 3*1.1 的真实值，但 settled=3.3 与 cur*1.1 比较必须走"严格大于"
+    const r = evaluateAmountAlert({ mainAmount: 3, supplementTotal: 0, currentAmount: 3, settledTotal: 3.3 });
+    assert.equal(r.level, 'YELLOW', '3.3 未"严格大于"3.3000000000000003，不该到红');
+  });
+
+  it('恰好等于 110%（1e6*1.1）→ 黄而非红（严格大于，1 分不差）', () => {
+    const r = evaluateAmountAlert({
+      mainAmount: 1_000_000,
+      supplementTotal: 0,
+      currentAmount: 1_000_000,
+      settledTotal: 1_100_000,
+    });
+    assert.equal(r.level, 'YELLOW');
+  });
+
+  it('超过阈值哪怕 1e-6 也升到红（阈值比较用真实值，不吃舍入）', () => {
+    const r = evaluateAmountAlert({
+      mainAmount: 1_000_000,
+      supplementTotal: 0,
+      currentAmount: 1_000_000,
+      settledTotal: 1_100_000.000001,
+    });
+    assert.equal(r.level, 'RED', '真实值已超 110%，判定必须升红');
+  });
+
+  it('双阈值同时"恰好等于" → 黄（两项都严格大于才红）', () => {
+    // 结算恰好 110%、补充协议恰好 130%：都等于阈值，均不算"超过"
+    const r = evaluateAmountAlert({
+      mainAmount: 1_000_000,
+      supplementTotal: 1_300_000,
+      currentAmount: 2_300_000,
+      settledTotal: 2_530_000, // 2.53M / 2.3M = 110%
+    });
+    assert.equal(r.level, 'YELLOW');
+    assert.equal(r.reasons.length, 2, '两项都进黄的理由');
+  });
+});
+
+describe('深度A：负值 / 零 / 脏输入的处置', () => {
+  it('-0 结算额视作 0（不触发预警，比例 0%）', () => {
+    const r = evaluateAmountAlert({
+      mainAmount: 1_000_000,
+      supplementTotal: 0,
+      currentAmount: 1_000_000,
+      settledTotal: -0,
+    });
+    assert.equal(r.level, null);
+    assert.equal(r.settledRatioPct, 0);
+  });
+
+  it('负的合同当前金额（异常脏数据）不触发（cur>0 守卫挡住）', () => {
+    const r = evaluateAmountAlert({
+      mainAmount: -100,
+      supplementTotal: 0,
+      currentAmount: -100,
+      settledTotal: 50,
+    });
+    assert.equal(r.level, null, '分母 <=0 判不了"超比例"，跳过');
+  });
+
+  it('负结算额不触发（结算不可能为负，脏数据按不报）', () => {
+    const r = evaluateAmountAlert({
+      mainAmount: 1_000_000,
+      supplementTotal: 0,
+      currentAmount: 1_000_000,
+      settledTotal: -500_000,
+    });
+    assert.equal(r.level, null);
+  });
+
+  it('付款：负结算额（分母）→ 不报且 limit/paidRatioPct 为 null', () => {
+    const r = evaluatePaymentRatioAlert({ settledTotal: -100, paidTotal: 50, payRatio: 0.65 });
+    assert.equal(r.exceeded, false);
+    assert.equal(r.limit, null);
+    assert.equal(r.paidRatioPct, null);
+  });
+
+  it('付款：负付款额（退款混入）不会被误判成超付', () => {
+    const r = evaluatePaymentRatioAlert({ settledTotal: 100_000, paidTotal: -1000, payRatio: 0.65 });
+    assert.equal(r.exceeded, false, '负付款不可能"超过"上限');
+  });
+
+  it('付款：负 / 零比例的各类非法值均不报（-0.5 / 0 / NaN / null / undefined）', () => {
+    for (const payRatio of [-0.5, 0, Number.NaN, null, undefined]) {
+      const r = evaluatePaymentRatioAlert({ settledTotal: 100_000, paidTotal: 99_999, payRatio });
+      assert.equal(r.exceeded, false, `比例 ${String(payRatio)} 不该报`);
+      assert.equal(r.limit, null);
+    }
+  });
+});
+
+describe('深度A：大额精度与 Decimal 字符串入参', () => {
+  it('Decimal 字符串入参（Prisma 序列化后常见）按数值处理', () => {
+    const r = evaluateAmountAlert({
+      mainAmount: 1_000_000,
+      supplementTotal: 0,
+      currentAmount: 1_000_000,
+      settledTotal: '1200000' as unknown as number,
+    });
+    assert.equal(r.level, 'RED');
+    assert.equal(r.settledRatioPct, 120);
+  });
+
+  it('比例恰好等于上限（65%）→ 不算超（严格大于）', () => {
+    const r = evaluatePaymentRatioAlert({ settledTotal: 100, paidTotal: 65, payRatio: 0.65 });
+    assert.equal(r.exceeded, false);
+    assert.equal(r.limit, 65);
+  });
+
+  it('limit 走 round4：3.333 × 0.3 = 0.9999（不被截成 1.00）', () => {
+    const r = evaluatePaymentRatioAlert({ settledTotal: 3.333, paidTotal: 2, payRatio: 0.3 });
+    assert.equal(r.limit, 0.9999, '上限保留 4 位，给 2 位会变 1.00 掩盖判据');
+    assert.equal(r.exceeded, true);
+  });
+
+  it('极小正比例 1e-9 正常参与（不因过小被当 0 丢弃）', () => {
+    const r = evaluatePaymentRatioAlert({ settledTotal: 1e9, paidTotal: 1, payRatio: 1e-9 });
+    // 上限 1e9 * 1e-9 = 1，paid=1 恰好等于，不超
+    assert.equal(r.exceeded, false);
+    assert.equal(r.limit, 1);
+  });
+});
+
+describe('深度A：不一致输入（mainAmount 与 currentAmount 不自洽）', () => {
+  it('currentAmount 有值但 mainAmount=null → 结算比例可判、补充比例不可判', () => {
+    // 正常调用 currentAmount 由 main+supplement 派生，不会出现此组合；测试纯函数对脏入参的鲁棒性
+    const r = evaluateAmountAlert({
+      mainAmount: null,
+      supplementTotal: 200_000,
+      currentAmount: 200_000,
+      settledTotal: 300_000, // 300k/200k = 150%
+    });
+    assert.equal(r.level, 'RED', '结算比例分母存在，可正常判红');
+    assert.equal(r.supplementRatioPct, null, '主合同金额未知 → 补充比例不可算，返回 null');
+  });
+});
+
+/**
+ * 深度B：曾探测出的**文案矛盾 / Infinity 透传**缺陷——**已修复（2026-11-30）**，此处转为回归锁。
+ *
+ * 修复前 3 条均为"判定正确但文案/脏数据处理有瑕疵"：
+ * - 略超 110% 文案「达 110%（超过 110%）」自相矛盾 → 改为「达 110%（阈值 110%）」陈述式；
+ * - 付款 paid≈limit 文案「65.00 超过 = 65.00」→ 按差值自动提精度，绝不「X 超过 X」；
+ * - settledTotal=Infinity 被判红且文案崩成「达 0%」→ 分子经 `finiteOr0` 过滤，非有限按"未知"不预警。
+ */
+describe('深度B：已修复缺陷的回归锁', () => {
+  it('略超 110%：判定红，文案"达 N%（阈值 110%）"不再自相矛盾', () => {
+    const r = evaluateAmountAlert({
+      mainAmount: 1_000_000,
+      supplementTotal: 0,
+      currentAmount: 1_000_000,
+      settledTotal: 1_100_000.000001,
+    });
+    assert.equal(r.level, 'RED', '判定正确：真实值已超 110%');
+    assert.doesNotMatch(r.reasons[0], /超过\s*110%/, '不再写"超过 110%"去和"达 110%"矛盾');
+    assert.match(r.reasons[0], /阈值\s*110%/, '改为陈述门槛');
+  });
+
+  it('付款 paid=65.001、limit=65：判定超，文案两数可区分（不再"65.00 超过 65.00"）', () => {
+    const r = evaluatePaymentRatioAlert({ settledTotal: 100, paidTotal: 65.001, payRatio: 0.65 });
+    assert.equal(r.exceeded, true);
+    assert.equal(r.limit, 65);
+    const shown = r.reason!.match(/付款\s*([\d.]+)\s*已超过.*=\s*([\d.]+)/);
+    assert.ok(shown, '文案结构可解析');
+    assert.notEqual(shown![1], shown![2], '显示的两数必须可区分');
+    assert.equal(Number(shown![1]), 65.001, '付款额按真实值展示');
+  });
+
+  it('付款常规大额：仍按 2 位小数展示（不因修复而变 4 位噪声）', () => {
+    const r = evaluatePaymentRatioAlert({ settledTotal: 100, paidTotal: 70_000, payRatio: 0.65 });
+    assert.equal(r.exceeded, true);
+    assert.match(r.reason!, /开累付款 70000\.00 已超过/, '常规金额保持 2 位');
+  });
+
+  it('Infinity / NaN 结算额：按"未知"处理，不预警、不崩文案', () => {
+    for (const settledTotal of [Infinity, -Infinity, Number.NaN]) {
+      const r = evaluateAmountAlert({
+        mainAmount: 1_000_000,
+        supplementTotal: 0,
+        currentAmount: 1_000_000,
+        settledTotal,
+      });
+      assert.equal(r.level, null, `settledTotal=${String(settledTotal)} 应按未知不预警`);
+    }
+  });
+
+  it('Infinity / NaN 付款额：按"未知=没付款"处理，不报超付', () => {
+    for (const paidTotal of [Infinity, -Infinity, Number.NaN]) {
+      const r = evaluatePaymentRatioAlert({ settledTotal: 100_000, paidTotal, payRatio: 0.65 });
+      assert.equal(r.exceeded, false, `paidTotal=${String(paidTotal)} 不应误报`);
+    }
+  });
+});

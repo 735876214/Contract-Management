@@ -96,6 +96,13 @@ secret === 'cms-super-secret-key' → throw Error(...)
 #### P3-4 `finance.contract` 类型层 optional→必现已修，但提示同类"可选 vs 必现键集"隐患
 本仓大量 `*_ROW_KEYS` 用「必现」语义（契约测试断言 `missing`），对应 TS 字段却是 `optional`（如已修的 `FinanceFactoringRow.contract`）。建议后续新类型默认"后端恒返 → 非可选"，减少类型与契约语义漂移。
 
+#### P3-5 `amount-alert` 深度测试发现并修复的 3 个缺陷 — ✅ 已修复（2026-11-30 追加）
+结合源码对 `dashboard/amount-alert.ts` 做深度边界测试（新增 20 个 spec 用例），逐行对照 `@cms/calc` 原语后复现并修复：
+1. **`Infinity` 透传误判（真 bug）**：`Number(x) || 0` **挡不住 `Infinity`**（`Infinity || 0 === Infinity`），`settledTotal=Infinity` 会命中阈值判红、且 `pct` 经 `round2` 兜 0 使文案崩成「已达 0%（超过 110%）」。而 `@cms/calc` 的 `num()` 本会把非有限值规范成 `null`——此模块未走 `num()`。**修复**：分子经 `finiteOr0()`（非有限→0，与求和口径一致）过滤。
+2. **文案「达 N%（超过 N%）」自相矛盾**：判定用未舍入真实值（严格大于），但展示比例经 `round2` 后可能恰等于阈值（真实 110.0000001%→显示 110%），旧文案「达 110%（超过 110%）」。**修复**：阈值改为陈述式「（阈值 110%）」，是否越线交给 `level` 表达。
+3. **付款文案「65.00 超过 = 65.00」**：`paid`/`limit` 都 `toFixed(2)` 时差 <0.005 会显示相等却称超过（如 `paid=65.001`、`limit=65`）。**修复**：默认 2 位，2 位相等时提 4 位，仍相等退化为「略高于上限」，绝不「X 超过 X」。
+验证：`npm test` 1305/1305 ✓、`nest build` exit 0 ✓。回归锁见 `test/amountAlert.spec.mts` 的「深度A/深度B」两个 describe。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）
@@ -152,6 +159,7 @@ secret === 'cms-super-secret-key' → throw Error(...)
 | **P3-4** | `web/src/api/types/common.ts` 补第 4 条硬约定：`*_ROW_KEYS` 是超集、`?` 只给"仅某些端点/形态才带"的键；后端恒返的键不写 `?` | — |
 | P3-2 | **已修复（2026-11-30 追加）**：回查 `dashboard/amount-alert.ts` 调用链，确认原审计担心的「未填当 0 误报/漏报」在当前调用链**不可达**——分母（`mainAmount`/`currentAmount`）走 `?:` 显式分流、未知直接返回 `null`；分子（`settledTotal`/`paidTotal`/`supplementTotal`）在业务侧是求和/累加结果，当 0 即事实（`contract-chain.ts#sumAmounts`）。`payRatio` 是唯一真会「未填」的字段且已用 `!isFinite || <=0` 单独防护。故 **无需产品决策**，原"保留"降级为闭环；补 `test/amountAlert.spec.mts` 契约锁：分子/分母传 `null`/`NaN`/`undefined` 一律不预警 + 有限数反证。 | `npm test` 1285/1285 ✓；`nest build` exit 0 ✓；`docStats` 4/4 ✓ |
 | P3-3 | **已修复（2026-11-30 追加）**：先查明 P3-3 描述的"骨架向 ModuleListPage+EditorTabPage 收敛"早在 `4fc716e` 已完成；剩余的是各页 120–150 行 JSX 外壳胶水。抽 `web/src/components/procurement/ProcurementStagePage.tsx`（364 行）承载 sf 解构/文档四件套/ModuleListPage+逐字相同 rowMenuItems/EditorTabPage+预览导出发布/TaskViewModal/PreviewPublishModal，正文经 `children` 渲染函数注入（不抽正文）。六页逐一接入：Notice 567→423、Document 632→476、ResultReport 829→694、PriceCompare 602→439、PreMeeting 836→699、Framework 821→680，**合计 4287→3411，净减 876 行**。逃生舱口：`extraFooterLeft`(Document 合同模板按钮 / ResultReport 退回重发)、`renderAfterEditor`(Document 合同模板 Modal / PreMeeting 询价单 Modal)、`exportModuleType`(Framework)、`listEmptyText`(PreMeeting/Framework)。 | 逐页 web tsc 0 / eslint 0 / vite build 0；**Edge headless+CDP 真渲染逐页核验**列表态+编辑态（含 Document 合同模板 Modal、各页 extraFooterLeft 按钮、多表正文）均正常无破版无控制台报错（PreMeeting 因演示库无采前会任务，编辑态为只读态渲染） |
+| **P3-5** | **已修复（2026-11-30 追加，深度测试发现）**：`amount-alert.ts` 深测复现 3 缺陷并修：①`Number(x)\|\|0` 挡不住 `Infinity`→`settledTotal=Infinity` 误判红且文案崩成"达 0%"，改分子经 `finiteOr0()`（与 `num()` 同口径）；②金额预警文案"达 N%（超过 N%）"自相矛盾（round2 展示值恰等于阈值），改为"（阈值 N%）"陈述式；③付款文案"65.00 超过=65.00"（paid/limit 都 toFixed(2)），改按差值自动提精度、绝不"X 超过 X"。 | `npm test` 1305/1305 ✓；`nest build` exit 0 ✓；`docStats` 4/4 ✓；回归锁见 `amountAlert.spec.mts` 深度A/深度B |
 
 **全量验证**：server build 0 / server test **1280 pass** / module-boundaries OK / web tsc 0 / web lint 0 / web vite build 0 / 关键 int spec 29/29。
 
