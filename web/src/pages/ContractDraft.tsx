@@ -119,7 +119,7 @@ export default function ContractDraft() {
       // 编号自动生成：CSCEC-WZCG-项目字母简称-层级-日期顺序码
       let code = '';
       try {
-        const nc: any = await contractApi.nextCode({
+        const nc = await contractApi.nextCode({
           typeCode: values.typeCode,
           projectId: currentProjectId,
         });

@@ -68,8 +68,12 @@ export interface FinanceFactoringRow {
   /**
    * `include.contract` 的原始关联对象（后端 `...r` 把关系一并铺平下发）：
    * `{ id, code, name, supplier: { name } }`。序列化后保留在行上，故列入键集。
+   *
+   * ⚠️ 非可选：`FactoringCost.contractId` 是必填外键，后端 `listFactoring` 恒 `include: { contract }`，
+   * 故每一行**必然**带 `contract`（与 `FINANCE_FACTORING_ROW_KEYS` 把它列为"必现键"一致）；
+   * 关系本身可 `null` 仅在外键被删且未级联的极端坏数据下出现，故类型保留 `| null`。
    */
-  contract?: { id: Id; code: string; name: string; supplier: { name: string } | null } | null;
+  contract: { id: Id; code: string; name: string; supplier: { name: string } | null } | null;
 }
 
 /** 保理费用台账行**可能出现**的全部键（序列化后的 literal 键）。 */

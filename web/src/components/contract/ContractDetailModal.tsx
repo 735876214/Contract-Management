@@ -71,7 +71,7 @@ export default function ContractDetailModal({ contractId, onClose, onChanged }: 
 
   const openSupplement = async () => {
     if (!detail || !canWrite) return;
-    const res: any = await contractApi.nextSupplementCode(detail.id);
+    const res = await contractApi.nextSupplementCode(detail.id);
     supForm.setFieldsValue({
       code: res.code,
       name: `${res.parentName}补充协议`,

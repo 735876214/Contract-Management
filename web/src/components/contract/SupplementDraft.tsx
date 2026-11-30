@@ -186,9 +186,7 @@ export default function SupplementDraft({ parent, open, onClose, onDone }: Props
     setLoading(true);
     (async () => {
       try {
-        const nc = (await contractApi.nextSupplementCode(parent.id as string)) as
-          | { code?: string; seq?: number }
-          | undefined;
+        const nc = await contractApi.nextSupplementCode(parent.id as string);
         setCode(nc?.code ?? '');
         setSeq(nc?.seq ?? 1);
         // 并行拉取：原合同清单 + 日报结算数量合计

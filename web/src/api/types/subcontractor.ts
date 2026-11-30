@@ -29,6 +29,17 @@ export const SUBCONTRACTOR_ROW_KEYS = [
   'version', 'createdAt', 'updatedAt', 'ledgerCount',
 ] as const;
 
+/**
+ * 分包商创建/更新请求体（**仅可写字段**，全部可选）。
+ * 不含 `id / version / createdAt / updatedAt / ledgerCount`（服务端生成/派生），见 project.ts 同名说明。
+ */
+export type SubcontractorWritePayload = Partial<
+  Pick<
+    SubcontractorRow,
+    'projectId' | 'name' | 'creditCode' | 'legalPerson' | 'contactName' | 'contactPhone' | 'remark' | 'status'
+  >
+>;
+
 /** `GET /subcontractors/options` 一项。 */
 export interface SubcontractorOption {
   id: string;

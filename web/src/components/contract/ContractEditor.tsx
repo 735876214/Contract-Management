@@ -96,7 +96,7 @@ export default function ContractEditor({ seed }: { seed: unknown }) {
   const genCode = async (typeCode?: string, subTypeCode?: string) => {
     if (editing) return; // 编辑态编号不可变更
     try {
-      const res: any = await contractApi.nextCode({
+      const res = await contractApi.nextCode({
         typeCode: typeCode ?? form.getFieldValue('typeCode'),
         subTypeCode: subTypeCode ?? form.getFieldValue('subTypeCode'),
         projectId: currentProjectId,

@@ -5,6 +5,7 @@ import { message, modal } from '@/utils/antdStatic';
 import { ExportOutlined, FileProtectOutlined, FileWordOutlined, UploadOutlined, PlusSquareOutlined, RollbackOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { contractApi, supplierApi } from '@/api/business';
+import type { ContractArchiveCheckResult } from '@/api/types/contract';
 import { usePermission } from '@/hooks/usePermission';
 import { DictTag } from '@/components/DictSelect';
 import SupplementDraft from '@/components/contract/SupplementDraft';
@@ -57,7 +58,7 @@ export default function ContractQuery() {
   // 合同归档（单向，业务 2026-10-18）：先检查下游完整性，再确认归档
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<any>(null);
-  const [archiveCheckData, setArchiveCheckData] = useState<any>(null);
+  const [archiveCheckData, setArchiveCheckData] = useState<ContractArchiveCheckResult | null>(null);
   const [archiving, setArchiving] = useState(false);
 
   /** 标准列表数据源：签订日期区间从 ${key}From/${key}To（ISO）映射为后端 signDateStart/signDateEnd */
@@ -176,7 +177,7 @@ export default function ContractQuery() {
   /** 归档前检查：拉取阻断项/提示项后再让用户确认（业务口径 2026-10-18，单向归档） */
   const openArchive = async (row: any) => {
     try {
-      const check: any = await contractApi.archiveCheck(row.id);
+      const check = await contractApi.archiveCheck(row.id);
       setArchiveTarget(row);
       setArchiveCheckData(check);
       setArchiveOpen(true);

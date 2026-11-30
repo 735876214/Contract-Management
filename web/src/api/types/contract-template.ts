@@ -47,6 +47,18 @@ export const CONTRACT_TEMPLATE_ROW_KEYS = [
   'projectId', 'parentId', 'createdBy', 'createdAt', 'updatedAt', 'variables',
 ] as const;
 
+/**
+ * 合同模板创建/更新请求体（**仅可写字段**，全部可选）。
+ * 不含 `id / version / createdBy / createdAt / updatedAt / variables`（服务端生成/关联），
+ * 见 project.ts 同名说明。
+ */
+export type ContractTemplateWritePayload = Partial<
+  Pick<
+    ContractTemplateRow,
+    'name' | 'categoryCode' | 'tags' | 'status' | 'content' | 'fileUrl' | 'fileName' | 'pageSetup' | 'projectId' | 'parentId'
+  >
+>;
+
 /** `GET /templates` 列表查询参数。 */
 export interface ContractTemplateListParams {
   page?: number;

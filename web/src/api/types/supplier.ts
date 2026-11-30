@@ -37,6 +37,31 @@ export const SUPPLIER_ROW_KEYS = [
   'projectId', 'createdAt', 'version', 'updatedAt', 'contractCount',
 ] as const;
 
+/**
+ * 供应商创建/更新请求体（**仅可写字段**，全部可选）。
+ * 不含 `id / createdAt / updatedAt / version / contractCount`（服务端生成/派生），见 project.ts 同名说明。
+ */
+export type SupplierWritePayload = Partial<
+  Pick<
+    SupplierRow,
+    | 'name'
+    | 'legalPerson'
+    | 'legalPhone'
+    | 'contractAuthPerson'
+    | 'contractAuthPhone'
+    | 'contractAuthIdNo'
+    | 'contactName'
+    | 'contactPhone'
+    | 'contactEmail'
+    | 'bankName'
+    | 'bankAccount'
+    | 'address'
+    | 'remark'
+    | 'status'
+    | 'projectId'
+  >
+>;
+
 /** `GET /suppliers/options` 一项。 */
 export interface SupplierOption {
   id: string;

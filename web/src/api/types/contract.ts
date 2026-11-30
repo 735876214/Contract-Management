@@ -277,3 +277,48 @@ export interface ContractCodeCheck {
 }
 
 export type ContractListResponse = Paged<ContractRow>;
+
+/** `GET /contracts/next-code` 返回（依据所选类型/项目/供应商拼出的合同编号与分段）。 */
+export interface ContractNextCodeResult {
+  /** 拼好的完整合同编号 */
+  code: string;
+  /** 编号各分段（供前端逐段展示/调试） */
+  segments: {
+    prefix: string;
+    typeSeg: string;
+    abbr: string;
+    subTypeSeg: string;
+    levelSeg: string;
+    yearSeq: number;
+  };
+  /** 缺失的必填分段提示（为空表示编号完整可用） */
+  missing: string[];
+  /** 下一顺序号 */
+  nextSeq: number;
+}
+
+/** `GET /contracts/:id/next-supplement-code` 返回（原合同编号（N+1））。 */
+export interface ContractNextSupplementCodeResult {
+  /** 派生出的补充协议编号，形如 `原编号（N）` */
+  code: string;
+  /** 补充协议序号 N */
+  seq: number;
+  /** 原（主）合同编号 */
+  parentCode: string;
+  /** 原（主）合同名称 */
+  parentName: string;
+}
+
+/** `GET /contracts/:id/archive-check` 返回（归档前完整性检查）。 */
+export interface ContractArchiveCheckResult {
+  /** 阻断项为空才允许归档 */
+  canArchive: boolean;
+  /** 阻断归档的问题（非空则不能归档） */
+  blockers: string[];
+  /** 提示项（不阻断，仅告知） */
+  warnings: string[];
+  /** 归档信息（已归档时非空） */
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  execStatus?: string | null;
+}

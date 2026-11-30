@@ -23,6 +23,14 @@ export const OTHER_PROJECT_ROW_KEYS = [
   'id', 'projectId', 'code', 'name', 'remark', 'status', 'version', 'createdAt', 'updatedAt',
 ] as const;
 
+/**
+ * 其他项目创建/更新请求体（**仅可写字段**，全部可选）。
+ * 不含 `id / version / createdAt / updatedAt`（服务端生成），见 project.ts 同名说明。
+ */
+export type OtherProjectWritePayload = Partial<
+  Pick<OtherProjectRow, 'projectId' | 'code' | 'name' | 'remark' | 'status'>
+>;
+
 /** `GET /other-projects/options` 一项。 */
 export interface OtherProjectOption {
   id: string;

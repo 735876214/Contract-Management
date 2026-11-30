@@ -39,6 +39,40 @@ export interface ProjectRow {
   members?: ProjectMemberRow[];
 }
 
+/**
+ * 项目创建/更新请求体（**仅可写字段**，全部可选——create/update 共用）。
+ *
+ * ⚠️ 用显式的可写字段集，而非 `Partial<ProjectRow>`：行类型里的 `id / createdAt / updatedAt /
+ * version / members` 是服务端生成/关联字段，不该出现在请求体。后端 `pickFields` 虽会剥离多余字段，
+ * 但类型层应如实表达「哪些能传」，与 `ContractWritePayload` / `SettlementCreatePayload` 同范式。
+ */
+export type ProjectWritePayload = Partial<
+  Pick<
+    ProjectRow,
+    | 'code'
+    | 'name'
+    | 'nameAbbr'
+    | 'codeAbbr'
+    | 'branchCompany'
+    | 'branchCompanyAbbr'
+    | 'undertaker'
+    | 'packageLeader'
+    | 'projectManager'
+    | 'selfContractAmount'
+    | 'industryType'
+    | 'provinceCity'
+    | 'siteLocation'
+    | 'projectAddress'
+    | 'materialOrigin'
+    | 'status'
+    | 'description'
+    | 'settlementStartDate'
+    | 'startDate'
+    | 'endDate'
+    | 'managerId'
+  >
+>;
+
 /** 项目行**可能的全部键**（跨端契约校验用）。 */
 export const PROJECT_ROW_KEYS = [
   'id', 'code', 'name', 'nameAbbr', 'codeAbbr', 'branchCompany', 'branchCompanyAbbr', 'undertaker',
