@@ -255,4 +255,57 @@ describe('集成 · 清单项级结算明细 + 量级校验', () => {
     assert.equal(rows.length, 1, '替换失败必须回滚，原明细不能被删光');
     assert.equal(rows[0].materialBaseId, base.id);
   });
+
+  it('⑧ 明细 qty 非有限（"1e999"→Infinity）→ 400，不静默写成 0', async () => {
+    // 背景（2026-11-30 深挖）：normalizeItem 原 `round4(qty)` 对 Infinity 兜底成 0，
+    // 用户填的巨大/脏数量会被静默改成 0（金额随之为 0）——比报错更难查；且量级闸门用原始
+    // Number(qty)||0（=Infinity）判超量与落库口径相反。修复后明确拒绝脏输入。
+    const project = await makeProject(ctx.prisma, 'SITEM-8');
+    const supplier = await makeSupplier(ctx.prisma, project.id);
+    const contract = await makeContract(ctx.prisma, { projectId: project.id, supplierId: supplier.id, amount: 100000 });
+    const base = await makeMaterialWithQty(project.id, contract.id, 1000, '脏量物资');
+
+    await assert.rejects(
+      () =>
+        settle.create(
+          {
+            contractId: contract.id,
+            typeCode: 'PROGRESS',
+            statusCode: SETTLEMENT_STATUS.DRAFT,
+            amount: 0,
+            settleDate: month(2026, 6),
+            items: [{ materialBaseId: base.id, qty: '1e999', priceBeforeTax: 100, taxRatePct: 13 }],
+          },
+          project.id,
+        ),
+      (e: any) => e instanceof BadRequestException && /数量（qty）非法/.test(e.message),
+      'qty 非有限应抛 400',
+    );
+    assert.equal(
+      await ctx.prisma.settlement.count({ where: { contractId: contract.id } }),
+      0,
+      '脏 qty 拒绝后不得留下结算单',
+    );
+  });
+
+  it('⑨ 明细 qty 为合法负数（退货冲减）正常落库（守卫不得误伤负数）', async () => {
+    const project = await makeProject(ctx.prisma, 'SITEM-9');
+    const supplier = await makeSupplier(ctx.prisma, project.id);
+    const contract = await makeContract(ctx.prisma, { projectId: project.id, supplierId: supplier.id, amount: 100000 });
+    const base = await makeMaterialWithQty(project.id, contract.id, 1000, '退货物资');
+
+    const s: any = await settle.create(
+      {
+        contractId: contract.id,
+        typeCode: 'PROGRESS',
+        statusCode: SETTLEMENT_STATUS.DRAFT,
+        amount: 0,
+        settleDate: month(2026, 7),
+        items: [{ materialBaseId: base.id, qty: -5, priceBeforeTax: 100, taxRatePct: 13 }],
+      },
+      project.id,
+    );
+    const rows = await ctx.prisma.settlementItem.findMany({ where: { settlementId: s.id } });
+    assert.equal(Number(rows[0].qty), -5, '负数量（退货）是合法值，不能被守卫拦掉');
+  });
 });

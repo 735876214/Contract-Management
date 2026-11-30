@@ -236,6 +236,14 @@ export class SettlementService {
   /** 明细行归一化：白名单 + 数值清洗 + 服务端重算综合单价/合价（不信任前端） */
   private normalizeItem(d: any, index: number) {
     const out: any = pickFields(d, SETTLEMENT_ITEM_FIELDS, { label: '结算明细' });
+    // qty 非 null 且非有限（请求体传 "1e999"/Infinity 等）→ 抛 400，不静默 round4 成 0。
+    // 原因：`round4(Infinity)` 兜底返回 0（round 对非有限返回 null、round4 ?? 0），会把用户填的
+    // 巨大/脏数量**静默改成 0**（金额随之为 0）——数据的"隐性丢失"比报错更难查；且量级闸门用原始
+    // `Number(qty)||0`（=Infinity）判超量与这里落库口径相反（告警说"本单 Infinity"、库里存 0）。
+    // 与「明细缺物资抛 400」同一风格：脏输入明确拒绝，不猜测意图。
+    if (out.qty !== null && out.qty !== undefined && !Number.isFinite(Number(out.qty))) {
+      throw new BadRequestException(`结算明细第 ${index + 1} 行数量（qty）非法：${String(out.qty)}，必须是有限数值`);
+    }
     out.qty = out.qty === null ? null : round4(out.qty);
     out.priceBeforeTax = num(out.priceBeforeTax);
     out.taxRatePct = num(out.taxRatePct);

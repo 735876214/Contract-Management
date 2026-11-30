@@ -125,6 +125,11 @@ P3-5/6/7 三处金额核心（`amount-alert`/`ledger-derived`/`overdue-calculato
 对 `monthly-profit-loss.service` / `labor-receiving.ts`（甲供材节超、加权单价、月度盈亏）做深度审查。**结论：口径实现健全，无 Infinity/NaN 缺陷**——与前几个模块"先 `Number||0` 后补 `finiteOr`"不同，这些**从一开始**就用清洗函数：`labor-receiving` 的 `n()`（≡ `num()`，`null/''/NaN → null`）、`r()`（≡ `round()`）；`monthly-profit-loss` 的 `amountOf()` 用 `Number.isFinite` 严判、`nullableSum()` 任一行未知即 null（未知≠0）、`weightedUnitPrice()` 用 `num` + 分母 0 守卫。这些是**正确范式**，无需加固。
 **唯一收敛**：`labor-receiving.ts` 的私有 `n`/`r` 是 `@cms/calc` 的 `num`/`round` 的逐字复制品（逐值验证 20 个边界值完全等价，含 `''`/`'  '`/`true`/`[]`/`-0`）。复制两份=口径漂移隐患（calc 改了而这里没跟上就分叉）。**修复**：删本地实现，`const n = num; const r = round;`（别名保留调用点可读性）。锁定：`laborReceiving.spec.mts`（12 用例，三态/负数/边界）行为逐位不变。验证：`npm test` 1327/1327 ✓、`nest build` exit 0 ✓。
 
+#### P3-11 维度切换：`settlement` 量级闸门的 qty 静默清零 — ✅ 已修复（2026-11-30 追加）
+对防超结的**清单项级量级闸门**（`settlement.service#checkOverSettlementQty` + `normalizeItem`）做深挖。关键区别：闸门的 `incoming` 聚合自 **请求体 `items`**（用户输入，非 DB），`qty` 传 `"1e999"` 会被 `Number()` 解析成 `Infinity`——**Infinity 在请求路径上是可达的**。
+**缺陷**：`normalizeItem` 的 `out.qty = round4(out.qty)`——`round4(Infinity)` 兜底返回 **0**（`round` 对非有限返回 null、`round4 ?? 0`），于是用户填的巨大/脏数量被**静默改成 0**（金额随之为 0），无任何报错；且量级闸门用 `Number(qty)||0`（=Infinity）判"本单超量"、落库却是 0，两者口径相反（WARN 下告警文案与实存数据打架）。这是"数据的隐性丢失"，比报错更难查。
+**修复**：`normalizeItem` 对 `qty` 非 null 且非有限 → **抛 400**（`结算明细第 N 行数量（qty）非法`），与「明细缺物资抛 400」同一风格——脏输入明确拒绝而非猜测。`priceBeforeTax`/`taxRatePct` 走 `num()`（Infinity→null）已安全，无需改。验证：`test-integration/settlement-item.int.spec.ts` 新增 ⑧（qty `"1e999"`→400 且不留单）/⑨（负数量退货合法不误伤）；该 spec 9/9 ✓，settlement 全家族 int **51/51** ✓（item/link/period-link/final），`npm test` 1327/1327 ✓、`nest build` exit 0 ✓。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）
