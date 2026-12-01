@@ -168,6 +168,20 @@ P3-5/6/7 三处金额核心（`amount-alert`/`ledger-derived`/`overdue-calculato
 - **写侧无残留**：除 P3-15/16/17 修复点外，其余 `Number(Decimal)` 全部是**读取序列化**（DB 列保证有限/null），非计算输入。
 **结论**：精度在业务量级内**精确无误、悬崖 >2^53 业务不可达**，非缺陷。为防止后人误设「越大越安全」或在该量级做等值/去重比较，新增 `test/money.spec.ts` 守护块（`round2/round4` 万亿级逐分精确、`sumAmounts` 1000×1e9 逐分精确、2^53 边界退化仅作已知边界锁定）。验证：`npm test` **1330/1330** ✓、`nest build` exit 0 ✓、`docStats` 4/4 ✓。
 
+#### P3-19 采购阶段表单 JSON 列数值通路确认（展示态，不进台账）— ✅ 审查结论：**无缺陷**，补守护测试（2026-12-01 追加）
+`priceCompareRows`/`costRows`/`inquiryRows`/`purchaseItems` 等 jsonb：写入口全部经 `numOf`/`intOf`（`procurement-task-shared`）归一（非有限/`NaN`/非数字串/负数一律 400），读出口只经 `parseJsonArray` 反序列化供页面展示；消费方全在 procurement 模块内，**无一喂台账/利润/结算**。`importPriceCompare` 的 `Number(it.dealPrice)` 源经 `savePriceCompare` 的 `numOf`，已是有限数。**变异测试**证明守护测试有牙：把 `numOf` 改回 `Number(v)||0` 后，3 条 Infinity/NaN/负数断言立刻转红。新增 `test/procurementStageJsonNumeric.spec.ts`（16 断言）。
+
+#### P3-20 深度渗透审计：跨信任边界再扫（isolation / 数值计算核 / 分页 / 乐观锁）— ✅ 审查结论：**无新增金额或隔离缺陷**，2 项低危加固建议（2026-12-01 追加）
+本轮换攻击面（不再重复写侧/JSON/精度），针对**信任边界 + 计算核 + 客户端可控数值**做渗透式复核，全部**实测**而非纸面推断：
+- **项目隔离**：`taskOf` 走 `projectWhere(taskId)`（fail-closed，请求内缺 `x-project-id` 400）；`projectWhere` 用 `const { projectId: _ignored, ...rest }` 先剥调用方传来的 `projectId`，最后再展开可信值 → 调用方**无法**用它放宽过滤（`projectWhere(id,{projectId:'other'})` 仍被强制改回）。阶段表单 upsert 用 **DB 里的 `task.projectId`** 写行，body 注入无效。✅
+- **数值计算核 `deriveReceivingRow`**（`labor-receiving.ts`，月度盈亏/劳务取数的数学核心）：注入 `Infinity`/`NaN`/`'1e999'`/`Infinity`-price 后，输出**全部 finite 或 null**，无 `NaN`/`Infinity` 逃逸（逐字段 `num`+`round`，null-vs-0 语义逐行注明）。✅
+- **`amountOf(qty,price)`**（盈亏金额）：显式 `Number.isFinite` 双守，`amountOf(Infinity,*)`/`('1e999',*)`/`(*,Infinity)` 均返回 `null`，**不踩** `round2(Infinity)=0` 陷阱。✅
+- **分页器 `paginate()`**：`Math.max(1,Number(page)||1)` + `Math.min(max, Math.max(1, Number(pageSize)||20))` 两端夹紧，`Infinity`→夹到 max、`NaN`→`||20`，`take` 恒为有界整数。✅
+- **analytics `dataset-collector`**：37 处 `Number(` 全是 **Decimal 列读取序列化 + DB `_sum` 聚合**（`loadSettlementFacts` 等 query 层），`Number(Decimal)` 安全；`round2(Number(x??0))` 仅展示态。
+- **低危发现 ①（乐观锁宽容转换）**：`upsertStageRecord`/`assertVersion`/`versionedUpdate` 统一用 `Number(clientVersion) !== Number(db.version)`。实测：`version=[3]`（数组）、`"0x3"`、`" 3 "`、`toString()==='3'` 的对象都能**骗过**匹配（`Number([3])===3`）→ 理论上可绕过并发 409 造成**后写覆盖**。**但**这是**全仓统一**的既有设计（`helpers.ts` 同款），仅影响并发控制、不影响安全/隔离；且需刻意构造畸形 body，正常前端传整数无碍。**建议**（未擅改，属跨全模块写路径）：集中把 `version` 收紧为「必须正整数」，否则保持现状亦无数据越权。
+- **低危发现 ②（finance 自定义分页）**：`finance.service.ts` 未用共享 `paginate()`，自写 `Number(query.pageSize)`；实测非法值（`'abc'`/`'0'`/`'1e999'`/负数）一律退化为「返回全量 rows」（导出路径的预期行为，无越权/崩溃），仅与单一实现不一致。**建议**收敛到 `paginate()`（非缺陷）。
+**结论**：确认无新增金额/隔离缺陷；两项为**低危加固建议**，不改也能上线。验证：`npm test` **1346/1346** ✓、`nest build` exit 0 ✓、`docStats` 4/4 ✓。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）

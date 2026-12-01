@@ -123,3 +123,28 @@ test('行键：材料/规格/单位往返稳定，单位不同即不同键', () 
     monthlyDetailKey('auth-2', '钢管', 'DN50', '米'),
   );
 });
+
+/**
+ * 深度渗透（P3-20）：计算核 `deriveReceivingRow` 对非有限入参（Infinity / NaN /
+ * '1e999' 溢出 / 非数字串）必须**整体归 null，绝不产出 NaN / Infinity 逃逸值**。
+ * 这是月度盈亏、劳务取数的数学核心——一旦 NaN 漏出会污染聚合与导出。
+ */
+test('deriveReceivingRow：非有限入参不产 NaN/Infinity（逐字段 finite 或 null）', () => {
+  const hostileInputs = [
+    { prevCum: 0, receivedQty: Infinity, designQtyCum: 10, unitPrice: 5 },
+    { prevCum: 0, receivedQty: '1e999' as any, designQtyCum: 10, unitPrice: 5 }, // Number('1e999')=Infinity
+    { prevCum: 0, receivedQty: NaN, designQtyCum: 10, unitPrice: 5 },
+    { prevCum: 0, receivedQty: 10, designQtyCum: Infinity as any, unitPrice: 5 },
+    { prevCum: 0, receivedQty: 10, designQtyCum: 10, unitPrice: Infinity as any },
+    { prevCum: Infinity as any, receivedQty: 10, designQtyCum: 10, unitPrice: 5 },
+  ];
+  for (const input of hostileInputs) {
+    const d = deriveReceivingRow(input as any);
+    for (const [field, value] of Object.entries(d)) {
+      assert.ok(
+        value === null || Number.isFinite(value),
+        `${field} 在入参 ${JSON.stringify(input)} 下出现了非有限值：${String(value)}`,
+      );
+    }
+  }
+});
