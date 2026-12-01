@@ -117,6 +117,9 @@ export class ProjectService {
     for (const f of ['settlementStartDate', 'startDate', 'endDate']) {
       if (payload[f] !== undefined) payload[f] = toDate(payload[f]);
     }
+    // selfContractAmount 是 Decimal? 列：字符串脏值交给 Prisma 会抛 Unknown/Validation 错误变 500，
+    // 数值 Infinity 则被静默存 null。统一 num() 归一（空/非法 → null，有限数原样）。
+    if (payload.selfContractAmount !== undefined) payload.selfContractAmount = num(payload.selfContractAmount);
     return db.project.create({ data: payload });
   }
 
@@ -131,6 +134,8 @@ export class ProjectService {
     for (const f of ['settlementStartDate', 'startDate', 'endDate']) {
       if (payload[f] !== undefined) payload[f] = toDate(payload[f]);
     }
+    // 同 create：selfContractAmount 是 Decimal? 列，脏值先 num() 归一（防 500 / 静默 null）
+    if (payload.selfContractAmount !== undefined) payload.selfContractAmount = num(payload.selfContractAmount);
     /**
      * 结算起始日决定「结算期」边界（期 = 起始日 → 下月同日的前一日），而
      * `Settlement.settleDate` / 台账 `settleMonth` / 发票与收领单的自动匹配全都按它派生。

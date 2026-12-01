@@ -15,6 +15,18 @@ import { DictService } from '../dict';
 import { resolveAssetSourceFilter, summarizeAssetFlow } from '../../domain/asset-flow';
 import { dateRange, keywordWhere } from '../../common/utils/list-where';
 
+/**
+ * 整数列归一（周转次数等）：空 → null；非有限数 / 非整数 → 400。
+ * 不能用裸 `Number(x)`：`Infinity` 进 Int 列被 Prisma 静默存 null、`1.5` 被静默截断成 1，
+ * 都是"手填了却悄悄变成另一个值/没填"，与金额三态（未填 ≠ 0 ≠ 非法）冲突。
+ */
+function intField(v: unknown, label: string): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isInteger(n)) throw new BadRequestException(`${label}必须是整数`);
+  return n;
+}
+
 const ASSET_FIELDS = [
   'date', 'sourceCode', 'categoryL1Code', 'categoryFocusCode', 'name', 'spec', 'unit',
   'qty', 'price', 'supplierId', 'receiveUnit', 'responsible',
@@ -128,9 +140,9 @@ export class AssetService {
     payload.projectId = projectId;
     payload.date = data.date ? new Date(data.date) : null;
     for (const k of ['qty', 'price', 'inUseQty', 'idleQty', 'scrapQty', 'lostQty', 'originalPrice', 'transferOutPrice']) {
-      if (payload[k] !== undefined) payload[k] = payload[k] === null || payload[k] === '' ? null : Number(payload[k]);
+      if (payload[k] !== undefined) payload[k] = num(payload[k]);
     }
-    if (payload.turnoverCount !== undefined) payload.turnoverCount = payload.turnoverCount === null || payload.turnoverCount === '' ? null : Number(payload.turnoverCount);
+    if (payload.turnoverCount !== undefined) payload.turnoverCount = intField(payload.turnoverCount, '周转次数');
     Object.assign(payload, this.derived({ ...payload }));
     return db.assetLedger.create({ data: payload });
   }
@@ -148,9 +160,9 @@ export class AssetService {
     if (unit !== undefined) payload.unit = unit;
     if (data.date !== undefined) payload.date = data.date ? new Date(data.date) : null;
     for (const k of ['qty', 'price', 'inUseQty', 'idleQty', 'scrapQty', 'lostQty', 'originalPrice', 'transferOutPrice']) {
-      if (payload[k] !== undefined) payload[k] = payload[k] === null || payload[k] === '' ? null : Number(payload[k]);
+      if (payload[k] !== undefined) payload[k] = num(payload[k]);
     }
-    if (payload.turnoverCount !== undefined) payload.turnoverCount = payload.turnoverCount === null || payload.turnoverCount === '' ? null : Number(payload.turnoverCount);
+    if (payload.turnoverCount !== undefined) payload.turnoverCount = intField(payload.turnoverCount, '周转次数');
     const merged = { ...old, ...payload } as any;
     Object.assign(payload, this.derived(merged));
     /**
@@ -315,6 +327,11 @@ export class AssetService {
         if (qty !== null && statusSum > 0 && Math.abs(statusSum - qty) > 0.0001) {
           throw new RowError(`在用/闲置/报废/丢失数量合计（${statusSum}）应等于进/出场数量（${qty}）`, '在用数量');
         }
+        // 周转次数是整数：脏/非整不能交给 Prisma Int 列静默截断或存 null，行级报错
+        const turnoverCount = num(r['周转次数（含本次）']);
+        if (turnoverCount !== null && !Number.isInteger(turnoverCount)) {
+          throw new RowError('周转次数（含本次）必须是整数', '周转次数（含本次）');
+        }
         return {
           data: {
             date: r['日期'] || null,
@@ -332,7 +349,7 @@ export class AssetService {
             idleQty: num(r['闲置数量']),
             scrapQty: num(r['报废数量']),
             lostQty: num(r['丢失数量']),
-            turnoverCount: num(r['周转次数（含本次）']),
+            turnoverCount,
             originalPrice: num(r['原值单价']),
             transferOutPrice: num(r['调出物资本项目进场时单价']),
             remark: String(r['备注'] ?? '').trim() || null,

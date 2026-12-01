@@ -120,7 +120,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
 | server | `npm run test` | node:test **纯函数单测**（125 个 spec，无 DB，**CI 门禁**） |
-| server | `npm run test:int` | **DB 集成测试**（46 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
+| server | `npm run test:int` | **DB 集成测试**（47 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
 | server | `npm run test:anomaly` | 6-9 预警的 5 个用例文件快速回归（规则/阈值/措辞/取数形状/评分，无 DB） |
@@ -381,7 +381,8 @@ eceivedQty 实收、单价/税率取明细、合价取明细综合总价）· �
 | `final-settlement.int.spec.ts` | **总结算单 生成/编辑明细/编号**（2026-11-21 审计修复回归）：生成抓该合同全部非草稿月度结算成明细快照、`totalAmount` = 明细合计、编号落库（`docNumber`）· 编辑明细（月份/金额）+ 审减保存即重算合计、编号不变 · 明细超过 36 行 → 400（模板槽位固定，防导出静默丢行）· 已上传附件（`SETTLED`）后不可再改明细 · 乐观锁 version 不匹配 → 冲突 |
 | `finance.int.spec.ts` | **资金参数与逾期应付**（此前 finance 近千行零集成覆盖）：合同未设置时月利率/宽限期/上限比例**回落系统参数**且 `overrides` 只回显合同上真填过的值 · 写入校验（月利率必须正数、宽限期非负整数、付款安排必须在可选范围）一律 400 · **归档合同禁止改资金参数** · 跨项目按「合同不存在」**404**（不给存在性信标）· `generateOverdueRows`（100 模式）生成一期、材料款不拆分、读路径同一套重算引擎取回同额 |
 | `payment.int.spec.ts` | **付款登记写路径**（此前零集成覆盖）：默认 `WARN` 策略下超付**只提示不拦**（返回 `overAmountWarning`，不静默通过）· `FAILED`/`REFUNDED` 不计入累计付款也不参与超付判定 · `payMonth` 非 `YYYY-MM`（`2026-9`/`2026/09`/`202609`/`2026-13`）一律 400（否则该笔付款在所有月度统计里消失）· 跨项目挂合同 400 · `updateRecord` 缺 version **409** 且正常修改后 version 自增 · **付款金额「填了却非有限数」（`1e999`/`abc`/`Infinity`）一律 400**（`num` 会把空值与非法值都压 null，此前交互式写入把脏金额静默存 null、从月度合计消失，而导入分支早拒；空值仍允许 null，create 与 update 同口径，回归 P3-12） |
-| `asset.int.spec.ts` | **资产台账写路径**（此前零集成覆盖）：7 个派生金额列由 service 计算（`totalAmount = qty × price`）· 在用/闲置/报废/丢失合计 ≠ 数量 **400**，而调入费/维保费（纯费用行）不受约束 · 计量单位必须命中字典 `measurement_unit` · 乐观锁缺 version **409**、修改后 version 自增（2026-11-23 修的正是这里）· 进出场汇总三分：采购/调入=进场、调出=出场、维保费**只计金额不混入进场数量** |
+| `asset.int.spec.ts` | **资产台账写路径**（此前零集成覆盖）：7 个派生金额列由 service 计算（`totalAmount = qty × price`）· 在用/闲置/报废/丢失合计 ≠ 数量 **400**，而调入费/维保费（纯费用行）不受约束 · 计量单位必须命中字典 `measurement_unit` · 乐观锁缺 version **409**、修改后 version 自增（2026-11-23 修的正是这里）· 进出场汇总三分：采购/调入=进场、调出=出场、维保费**只计金额不混入进场数量** · **周转次数（Int）非整/溢出串 → 400**（此前裸 `Number()` 让 1.5 静默截成 1、1e999 静默存 null），qty 溢出串 → null（回归 P3-15） |
+| `project-repayment-numeric.int.spec.ts` | **项目自施合同额 / 还款明细期数的数值归一**（回归 P3-16/P3-17）：`project.create/update` 的 `selfContractAmount`（Decimal?）脏串（`1e999`/`abc`）→ 归一为 null 不 **500**（此前未归一，字符串直交 Prisma 抛 Unknown/Validation）· 还款明细 `period`（Int?）非整/溢出串 → 回落顺序号（此前 `Number(x) \|\| i+1` 挡不住 Infinity 静默存 null、1.5 静默截成 1） |
 | `supplier.int.spec.ts` | **供应商库写路径**（此前零集成覆盖）：`name` 全库唯一（同名 400 且不留残行）· 乐观锁缺 version/旧版本号 **409**、改名撞名 400 · 被合同引用时**不可删除**（文案点明仅可停用，防裸 P2003 → 500）· 停用/启用只翻 `status` 不改名 |
 | `auth.int.spec.ts` | **登录/改密的真实写路径**（此前只有纯函数层）：**账号枚举防线**——密码错与用户不存在**同一句文案**、停用账号只在**密码正确**时才提示「账号已停用」· 弱口令改密 400 且**零写入** · 改密成功 `tokenVersion` +1 且旧口令立即失效、原密码错 403 · 撞库节流：同「用户名+IP」连错 5 次 → **429**（锁定期间连 bcrypt 都不做） |
 | `dashboard.int.spec.ts` | **工作台「合同额」按合同链只计一次**（2026-11-23 P1，治看板/台账口径不一致）：无补充协议时与旧实现等价 · 有补充协议时 = 主合同 + Σ`changeAmount` 且**忽略手填 `amount`** · 草稿补充协议（`changeAmount` 空）贡献 0 · `contractType` 按**链根类型**归桶且各桶之和 == `overview.contractAmount` · 父合同在别项目（本项目行集缺失）时按自身金额计入、不漏不掺 |
@@ -686,5 +687,6 @@ node scripts/check-import-integrity.mjs
 `statusCode: { not: 'DRAFT' }` / `notIn: ['FAILED','REFUNDED']` / `in: ['CANCELLED','RED']`），
 必须 import `notDraft` / `paidPaymentWhere()` / `countedInvoiceWhere()`。
 两类规则都由 `check-module-boundaries` 锁定。
+
 
 

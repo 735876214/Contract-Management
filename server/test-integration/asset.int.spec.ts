@@ -17,7 +17,8 @@ import { AssetService } from '../src/modules/asset';
  * ③ 计量单位必须命中字典 `measurement_unit`（资产单位继承物资基础库，不手工维护）；
  * ④ 乐观锁：`update` 缺 version → 409；正常修改后 version 自增
  *    （2026-11-23 修的就是这里：`pickFields` 白名单不含 version，曾导致并发编辑永不报 409）；
- * ⑤ 进出场汇总口径：采购/调入 = 进场，调出/处置 = 出场，调入费/维保费只计金额、不计数量。
+ * ⑤ 进出场汇总口径：采购/调入 = 进场，调出/处置 = 出场，调入费/维保费只计金额、不计数量；
+ * ⑥ 数值归一：周转次数（Int）非整/溢出串 → 400（不静默截断/存 null），qty 溢出串 → null（回归 P3-15）。
  */
 describe('集成 · 资产台账写路径', () => {
   let ctx: IntContext;
@@ -39,6 +40,30 @@ describe('集成 · 资产台账写路径', () => {
     );
     assert.equal(Number(row.totalAmount), 25000, 'totalAmount = qty × price');
     assert.equal(row.unit, 'T', '计量单位落库为字典编码');
+  });
+
+  /**
+   * ⑥ 数值归一：周转次数（Int 列）脏/非整 → 400，不被 Prisma 静默截断或存 null；
+   *    qty（Decimal 列）溢出串 → null（不存 Infinity、不 500）。
+   *    回归 P3-15：create/update 曾用裸 `Number()`，`1.5` 被静默截断成 1、`1e999` 静默存 null。
+   */
+  it('⑥ 周转次数非整数 → 400；qty 溢出串归一为 null（不静默截断/存 Infinity）', async () => {
+    const project = await makeProject(ctx.prisma, 'AST-NUM');
+    // 周转次数：非整/溢出串一律 400（此前 1.5→静默 1、1e999→静默 null）
+    for (const bad of ['1.5', '1e999', 'abc']) {
+      await assert.rejects(
+        () => svc.create({ sourceCode: 'PURCHASE', name: uniq('风机'), spec: 'S', unit: 'T', qty: 1, turnoverCount: bad } as any, project.id),
+        (e: any) => e instanceof BadRequestException && /周转次数必须是整数/.test(e.message),
+        `非整数周转次数「${bad}」必须 400`,
+      );
+    }
+    // 合法整数照常
+    const ok: any = await svc.create({ sourceCode: 'PURCHASE', name: uniq('风机'), spec: 'S', unit: 'T', qty: 1, turnoverCount: '3' } as any, project.id);
+    assert.equal(Number(ok.turnoverCount), 3, '合法整数周转次数原样落库');
+
+    // qty 溢出串 → null（Decimal? 允许未填；不存 Infinity、不 500）
+    const dirty: any = await svc.create({ sourceCode: 'PURCHASE', name: uniq('水泵'), spec: 'S', unit: 'T', qty: '1e999' } as any, project.id);
+    assert.equal(dirty.qty, null, 'qty 溢出串应归一为 null');
   });
 
   it('② 状态数量勾稽：合计不等于数量 → 400；纯费用行不受约束', async () => {

@@ -111,8 +111,11 @@ export class RepaymentService {
 
   /** 明细字段归一化，兼容传入 date/amount 等别名 */
   private normalizeDetail(d: any, i: number) {
+    // period 是 Int 列：`Number(x) || i+1` 挡不住 Infinity（`Infinity || i+1 === Infinity`）→ Prisma 静默存 null；
+    // 1.5 也会被 Int 静默截成 1。改为 num() 归一后只有「整数」采用，其余（空/脏/小数）回落顺序号 i+1。
+    const p = num(d.period);
     return {
-      period: Number(d.period) || i + 1,
+      period: p !== null && Number.isInteger(p) ? p : i + 1,
       amount: num(d.amount),
       dueDate: toDate(d.dueDate ?? d.date),
       remark: d.remark,

@@ -148,6 +148,18 @@ P3-5/6/7 三处金额核心（`amount-alert`/`ledger-derived`/`overdue-calculato
 - 已确认**非缺陷**（不改）：`settlement-ledger` 的 `settleCount: Number(x) || null`——`settleCount` 在 `READONLY_LEDGER_FIELDS` 内，交互式写入被 `assertLedgerWritable` 先 400，导入侧置 undefined，实际不可达脏值；`final-settlement` 两处 `Number()` 已 `Number.isFinite` 明确 400；`receipt-order` 收领量走 `num()` 且 `calcTotalWithTax` 对 null 返回 null（不臆造 0），存在合法「手动填写」空态，不改。
 验证：`test-integration/material-row-write.int.spec.ts` 新增（`sortOrder:'1e999'`→0 不 500；`qty/price` 合法原样、脏串→null）；`npm test` 1327/1327 ✓、`nest build` exit 0 ✓、material+contract int 14/14 ✓。
 
+#### P3-15 系统化扫描：资产台账 create/update 的 Decimal/Int 数值面全裸 `Number()` — ✅ 已修复（2026-12-01 追加）
+上轮是"挑点"，这轮改为**系统扫全仓 `prisma.*.create/update({data})` 里直接来自 `data/body` 的数值字段**，逐一比对 schema 列类型（`Decimal`/`Int`）与可达性（请求体 vs DB 派生）。`finance`（`updateContractParams` 每字段后接 `isFinite/isInteger` 400）、`procurement`（`numOf/intOf` 工厂，`finalPreTaxPrice` 有 `Number.isFinite` 兜底）、`monthly-profit-loss`/`invoice`/`receipt-order` 均已收口。**`asset.service.ts` 是缺口**。
+**缺陷**：`asset.service.ts#create`（130-131 行）与 `#update`（150-151 行）对 `qty/price/inUseQty/idleQty/scrapQty/lostQty/originalPrice/transferOutPrice`（全 `Decimal?`）以及 `turnoverCount`（`Int?`）都用裸 `Number(x)`（只挡 null/''）。实测：`qty:"1e999"`/`"abc"` → **静默存 null**；`turnoverCount:"1e999"` → **静默 null**；`turnoverCount:"1.5"` → **被 Prisma Int 静默截成 1**（"填了却变成另一个值"）。同文件导入路径（311-337 行）却用 `num()`——口径不一。
+**修复**：Decimal 数量/单价列改 `num()`；新增模块级 `intField(v,label)`（空→null、非有限/非整数→400），`turnoverCount` 在 create/update/import 三处统一走它（import 在 plan 阶段抛 `RowError`）。验证：`test-integration/asset.int.spec.ts` 新增 ⑥（`turnoverCount:'1.5'/'1e999'/'abc'`→400、合法整数原样、`qty:'1e999'`→null）；该 spec 6/6 ✓。
+
+#### P3-16 同型：还款明细 `period`（Int）`Number(x) || i+1` 静默 null / 截断 — ✅ 已修复（2026-12-01 追加）
+`repayment.service.ts#normalizeDetail`（create 与 update 共用）：`period: Number(d.period) || i + 1`，`period Int?`。`Number("1e999") || (i+1)` = `Infinity || …` = **Infinity**（`||` 挡不住）→ Prisma Int 静默存 null；`"1.5"` → 静默截成 1。实测复现。**修复**：`const p = num(d.period); period: p !== null && Number.isInteger(p) ? p : i + 1`（只有整数采用，空/脏/小数确定性回落顺序号，不臆造 Infinity、不静默截断）。验证见 P3-17 同 spec。
+
+#### P3-17 同型：`project.create/update` 的 `selfContractAmount`（Decimal）完全未归一 — ✅ 已修复（2026-12-01 追加）
+`project.service.ts#create/update` 只用 `pickFields` 选字段，**从不归一 `selfContractAmount`**（`Decimal(18,2)`），原样把 body 值交给 Prisma。实测：字符串 `"1e999"` → **PrismaClientUnknownRequestError → 500**、`"abc"` → **PrismaClientValidationError → 500**、数值 `Infinity` → 静默 null。项目自施合同额进自施合同额报表（万元），脏值直接 500 或静默丢失。**修复**：create/update 的 payload 对 `selfContractAmount` 先 `num()` 归一（空/非法→null，有限数原样，与 import 路径同口径）。验证：新增 `test-integration/project-repayment-numeric.int.spec.ts`（项目脏串→null 不 500、合法原样；还款 period 溢出串/小数→回落顺序号、合法整数原样）2/2 ✓；asset+project int 14/14 ✓，`npm test` 1327/1327 ✓、`nest build` exit 0 ✓。
+> 扫描另确认**非缺陷**（不改）：`finance.updateContractParams` 三字段均已 `isFinite/isInteger` 400；`procurement-stage-forms:948` `finalPreTaxPrice` 有 `Number.isFinite(…) ? … : null` 兜底；`settlement-ledger.settleCount` 受 `READONLY_LEDGER_FIELDS` 只读断言保护、导入置 undefined；`monthly-profit-loss`/`asset`/`labor-receiving` 的 `Number(Decimal)` 均属**读取序列化**（DB 列保证有限）。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）
