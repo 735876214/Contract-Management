@@ -16,6 +16,9 @@ import {
  *
  * 关键事实（root defect class）：Number('1e999') = Infinity、Number('abc') = NaN，
  * 而 `Infinity || 0 === Infinity`（|| 不挡 Infinity），所以「Number(x)‖0」绝不用于这里。
+ *
+ * 注意：`server/tsconfig.json` 的 include 只有 `src/**` 与 `prisma/**`，`test/` **不在**
+ * `tsc --noEmit` 门禁内；本 spec 的严格类型校验由 ts-node 运行时逐文件承担，不随 build。
  */
 describe('采购阶段表单 JSON 列数值通路（写归一 + 读反序列化）', () => {
   const price = numOf('表格中的价格/占比', { min: 0 });
@@ -81,13 +84,33 @@ describe('采购阶段表单 JSON 列数值通路（写归一 + 读反序列化�
       assert.deepEqual(parseJsonArray(rows), rows);
     });
 
+    it('非字符串/非数组入参 → 空数组（防御历史脏写或误传数字）', () => {
+      assert.deepEqual(parseJsonArray(5), []);
+      assert.deepEqual(parseJsonArray(true), []);
+      assert.deepEqual(parseJsonArray({ a: 1 }), []);
+    });
+
     it('JSON 字符串（历史存法）正确解析', () => {
       assert.deepEqual(parseJsonArray('[{"amount":2}]'), [{ amount: 2 }]);
     });
 
-    it('畸形 JSON 串 / 非数组 JSON → 空数组（不抛，页面拿到空表而非 500）', () => {
+    it('空串 / 纯空白串 → 空数组（JSON.parse 抛错被 catch 兜成空表）', () => {
+      assert.deepEqual(parseJsonArray(''), []);
+      assert.deepEqual(parseJsonArray('   '), []);
+    });
+
+    it('JSON 数组内是「基本类型」时原样返回该元素（只认"是不是数组"，不强制对象数组）', () => {
+      // 锁住语义边界：parseJsonArray 只判断顶层是否为数组，不对元素类型做约束。
+      // 这点易被误读成"非对象数组一律清空"，故显式断言。
+      assert.deepEqual(parseJsonArray('[1,2]'), [1, 2]);
+      assert.deepEqual(parseJsonArray('["a"]'), ['a']);
+      assert.deepEqual(parseJsonArray('[[1]]'), [[1]]);
+    });
+
+    it('畸形 JSON 串 / 非数组 JSON（对象/裸值）→ 空数组（不抛，页面拿到空表而非 500）', () => {
       assert.deepEqual(parseJsonArray('{bad json'), []);
-      assert.deepEqual(parseJsonArray('{"a":1}'), []);
+      assert.deepEqual(parseJsonArray('{"a":1}'), []); // 对象不是数组
+      assert.deepEqual(parseJsonArray('null'), []); // JSON null → 非数组
       assert.deepEqual(parseJsonArray('not json'), []);
     });
 
