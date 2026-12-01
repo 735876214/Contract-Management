@@ -160,6 +160,14 @@ P3-5/6/7 三处金额核心（`amount-alert`/`ledger-derived`/`overdue-calculato
 `project.service.ts#create/update` 只用 `pickFields` 选字段，**从不归一 `selfContractAmount`**（`Decimal(18,2)`），原样把 body 值交给 Prisma。实测：字符串 `"1e999"` → **PrismaClientUnknownRequestError → 500**、`"abc"` → **PrismaClientValidationError → 500**、数值 `Infinity` → 静默 null。项目自施合同额进自施合同额报表（万元），脏值直接 500 或静默丢失。**修复**：create/update 的 payload 对 `selfContractAmount` 先 `num()` 归一（空/非法→null，有限数原样，与 import 路径同口径）。验证：新增 `test-integration/project-repayment-numeric.int.spec.ts`（项目脏串→null 不 500、合法原样；还款 period 溢出串/小数→回落顺序号、合法整数原样）2/2 ✓；asset+project int 14/14 ✓，`npm test` 1327/1327 ✓、`nest build` exit 0 ✓。
 > 扫描另确认**非缺陷**（不改）：`finance.updateContractParams` 三字段均已 `isFinite/isInteger` 400；`procurement-stage-forms:948` `finalPreTaxPrice` 有 `Number.isFinite(…) ? … : null` 兜底；`settlement-ledger.settleCount` 受 `READONLY_LEDGER_FIELDS` 只读断言保护、导入置 undefined；`monthly-profit-loss`/`asset`/`labor-receiving` 的 `Number(Decimal)` 均属**读取序列化**（DB 列保证有限）。
 
+#### P3-18 读侧深挖：`Number(Decimal)` / `round` 是否在业务量级丢精度 — ✅ 审查结论：**无缺陷**，补边界守护（2026-12-01 追加）
+沿"写侧已收口"往**读侧**走：所有写路径都把 Decimal 归一成有限数，但读回来时 `Number(Decimal)` / `round(_,d)` 会不会在业务量级丢精度？逐一查证：
+- **精度悬崖量化**：JS `Number` 整数精确到 `2^53 ≈ 9.007×10^15`；`round` 用「科学计数法字符串位移」（`Number(\`${abs}e${d}\`)` 再 `Math.round` 再回移），**不是** `Math.round(v*100)/100`——后者在 `v*100 > 2^53` 时先丢整。故 `round(_,2)` 的悬崖在 `|v| ≳ 10^14 元`（`v*100 > 2^53`）。合同金额（元）单值/汇总现实上限千亿~万亿级（`≤10^12`），`×100=10^14 < 2^53`，**逐分精确**。
+- **求和**：`@cms/calc` 的 `sumAmounts`/`groupSumByMonth` 用 `reduce` + **每步 `round`** 收敛，不累计尾差；1000×10亿合计（`~10^12`）逐分精确（已锁测）。
+- **大额报价**：`ai-fill/quote/rules-quote.ts` 已用 **BigInt**（`0n`/`amountOfUnits`/`yuan`）处理，规避浮点。
+- **写侧无残留**：除 P3-15/16/17 修复点外，其余 `Number(Decimal)` 全部是**读取序列化**（DB 列保证有限/null），非计算输入。
+**结论**：精度在业务量级内**精确无误、悬崖 >2^53 业务不可达**，非缺陷。为防止后人误设「越大越安全」或在该量级做等值/去重比较，新增 `test/money.spec.ts` 守护块（`round2/round4` 万亿级逐分精确、`sumAmounts` 1000×1e9 逐分精确、2^53 边界退化仅作已知边界锁定）。验证：`npm test` **1330/1330** ✓、`nest build` exit 0 ✓、`docStats` 4/4 ✓。
+
 ---
 
 ## 3. 安全维度速查（OWASP 相关）
