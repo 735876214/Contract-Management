@@ -3,6 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { ExcelService } from '../../common/services/excel.service';
 import { ImportTemplateService, TemplateColumn } from '../../common/services/import-template.service';
+import { parseVersion } from '../../common/utils/helpers';
 import { DictService } from '../dict';
 import { deleteContractsOfTask } from '../contract';
 
@@ -83,7 +84,10 @@ export class ProcurementStageFormsService {
       return delegate.create({ data: { ...payload, projectId, taskId } });
     }
     if (clientVersion !== undefined && clientVersion !== null && clientVersion !== '') {
-      if (Number(clientVersion) !== Number(existing.version)) {
+      // 2026-12-01 P3-20：版本号只接受正整数，避免 Number([3])===3 等宽容转换绕过并发锁
+      const cv = parseVersion(clientVersion);
+      const ev = parseVersion(existing.version);
+      if (cv === null || ev === null || cv !== ev) {
         throw new ConflictException('数据已被其他用户修改，请刷新后重试');
       }
     }

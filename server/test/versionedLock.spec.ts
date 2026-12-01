@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ConflictException } from '@nestjs/common';
-import { versionedUpdate } from '../src/common/utils/helpers';
+import { versionedUpdate, assertVersion, parseVersion } from '../src/common/utils/helpers';
 
 /**
  * 乐观锁的**原子**写入（第 24 轮审计）。
@@ -76,5 +76,73 @@ describe('versionedUpdate：版本条件写入', () => {
     const d = fakeDelegate('ok');
     await versionedUpdate(d, 'c1', 1, {}, { include: { materialBase: true } });
     assert.deepEqual(d.calls[0].include, { materialBase: true });
+  });
+});
+
+/**
+ * P3-20 深度渗透回归：版本号只接受正整数。
+ *
+ * 旧写法 `Number(clientVersion) !== Number(db.version)` 对入参过度宽容：
+ * `Number([3]) === 3`、`Number('0x3') === 3`、`Number(' 3 ') === 3`、
+ * `Number({toString:()=>'3'}) === 3` —— 客户端提交这些畸形 version 都能骗过「版本不一致」，
+ * 绕过并发 409 造成后写覆盖。本组锁死"只认正整数"。
+ */
+describe('parseVersion：只接受正整数（挡掉宽容转换绕过）', () => {
+  it('合法正整数（数字或纯数字串）通过', () => {
+    assert.equal(parseVersion(3), 3);
+    assert.equal(parseVersion('3'), 3);
+    assert.equal(parseVersion(' 3 '), 3); // 前后空白容忍
+    assert.equal(parseVersion(0), 0); // 版本 0 合法（未版本化行）
+  });
+
+  it('数组 / 十六进制 / 科学计数 / 小数 / 布尔 / 负数 / 对象 / null → null', () => {
+    assert.equal(parseVersion([3]), null);
+    assert.equal(parseVersion('0x3'), null);
+    assert.equal(parseVersion('1e3'), null);
+    assert.equal(parseVersion('3.0'), null);
+    assert.equal(parseVersion(true), null);
+    assert.equal(parseVersion(-1), null);
+    assert.equal(parseVersion('-1'), null);
+    assert.equal(parseVersion({}), null);
+    assert.equal(parseVersion({ toString: () => '3' }), null);
+    assert.equal(parseVersion(null), null);
+    assert.equal(parseVersion(undefined), null);
+    assert.equal(parseVersion(NaN), null);
+    assert.equal(parseVersion(Infinity), null);
+  });
+});
+
+describe('assertVersion / versionedUpdate：畸形 version 一律拒绝（不再被 Number() 骗过）', () => {
+  it('assertVersion：数组/十六进制/伪造 toString 的版本号 → 409', () => {
+    const old = { version: 3 };
+    for (const bad of [[3], '0x3', { toString: () => '3' }, 2]) {
+      assert.throws(
+        () => assertVersion(old, { version: bad }),
+        (e: any) => e instanceof ConflictException,
+        `version=${JSON.stringify(bad)} 应被拒`,
+      );
+    }
+  });
+
+  it('assertVersion：合法匹配（3 / "3"）通过', () => {
+    assert.doesNotThrow(() => assertVersion({ version: 3 }, { version: 3 }));
+    assert.doesNotThrow(() => assertVersion({ version: 3 }, { version: '3' }));
+  });
+
+  it('versionedUpdate：畸形 version 在**调用 delegate 之前**就抛 409（不触碰 DB）', async () => {
+    let called = false;
+    const d = { update: async () => { called = true; return {}; } };
+    for (const bad of [[3], '0x3', null, 'abc', undefined]) {
+      called = false;
+      await assert.rejects(
+        () => versionedUpdate(d, 'c1', bad as any, {}),
+        (e: any) => e instanceof ConflictException,
+      );
+      assert.equal(called, false, `version=${JSON.stringify(bad)} 不应调用 delegate`);
+    }
+    // 正整数正常落到 delegate
+    called = false;
+    await versionedUpdate(d, 'c1', 3, {});
+    assert.equal(called, true);
   });
 });

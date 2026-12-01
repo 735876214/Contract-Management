@@ -23,6 +23,34 @@ export function buildResult(list: any[], total: number, query: any = {}, maxPage
   return { list, total, page, pageSize };
 }
 
+/**
+ * **内存**分页切片（已一次性取回全量数组、按页切片；与 `paginate()` 同一"只认正整数"口径）。
+ *
+ * 为什么会有内存版而不走 `paginate()` 的 SQL `skip/take`：部分列表（保理费用 / 逾期利息）
+ * 的**合计行**是"该合同一共多少"，必须基于全量行汇总；走 SQL 分页只剩当前页可汇总，口径会错。
+ * 这些列表行数很小（一个合同几十到几百行），先全量取回再切片最稳。
+ *
+ * 契约（⚠️ 勿改）：
+ * - `pageSize` 是正整数 → 返回该页切片；
+ * - 未传 / 空 / 非正 / 非整数 / `Infinity` / `'1e999'` / 数组等怪值 → 返回**全量行**
+ *   （导出路径 Excel 依赖"不传 pageSize 即全量"这一行为）。
+ *   注意：这与 `paginate()` 的"缺省夹到 20"**不同**——此处缺省 = 全量，是有意的导出契约。
+ * 2026-12-01 P3-20：抽为共用纯函数，供 finance 内存分页复用，消除各处手写 `Number(pageSize)` 的漂移。
+ */
+export function sliceByPage<T>(rows: T[], query: any = {}): T[] {
+  const raw = query?.pageSize;
+  const pageSize =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && /^\d+$/.test(raw.trim())
+        ? Number(raw.trim())
+        : NaN;
+  if (!Number.isSafeInteger(pageSize) || pageSize <= 0) return rows;
+  const pageRaw = Number(query?.page);
+  const page = Number.isSafeInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1;
+  return rows.slice((page - 1) * pageSize, page * pageSize);
+}
+
 /** 单次导入最大行数（需求 3.4 性能要求） */
 export const IMPORT_MAX_ROWS = 5000;
 
@@ -71,10 +99,16 @@ export async function versionedUpdate<T = any>(
   data: Record<string, any>,
   opts: { conflictMessage?: string; include?: Record<string, any> } = {},
 ): Promise<T> {
+  // 2026-12-01 P3-20：版本号只接受正整数；非整数（数组/十六进制/伪造 toString 等）
+  // 若直接 `Number(version)` 会 `Number([3])===3` 骗过 WHERE 过滤 → 绕过并发锁。这里先严格解析。
+  const ver = parseVersion(version);
+  if (ver === null) {
+    throw new ConflictException(opts.conflictMessage || '缺少或非法的 version 字段（乐观锁），请刷新后重试');
+  }
   try {
     return await delegate.update({
       // version 在最后展开：调用方在 data 里塞的 version 一律被覆盖（否则锁又失效）
-      where: { id, version: Number(version) },
+      where: { id, version: ver },
       data: { ...data, version: { increment: 1 } },
       ...(opts.include ? { include: opts.include } : {}),
     });
@@ -109,6 +143,32 @@ export function assertInProject<T extends { projectId?: string | null }>(
   return row;
 }
 
+/**
+ * 乐观锁版本号解析：**只接受正整数**。
+ *
+ * 为什么必须收紧：历史上 `Number(clientVersion) !== Number(db.version)` 对入参过度宽容——
+ * `Number([3]) === 3`、`Number('0x3') === 3`、`Number(' 3 ') === 3`、`Number({toString:()=>'3'}) === 3`，
+ * 于是客户端提交 `version: [3]`（数组）、十六进制串、带空白的串、甚至伪造 `toString` 的对象，
+ * 都能骗过「版本不一致」判定 → 绕过并发 409，造成**后写覆盖**（P3-20 深度渗透实测）。
+ *
+ * 返回值：
+ * - 合法正整数 → 返回该整数（以**数值**参与比较，避免 `'3'` 与 `3` 的类型歧义）；
+ * - 其它（含 undefined/null/''/NaN/非整数/负数/超过安全整数）→ 返回 `null`，由调用方按"非法"处理。
+ */
+export function parseVersion(v: unknown): number | null {
+  // 先按整数接受：数字或纯整数字符串（容忍前后空白），其余一律不接受
+  if (typeof v === 'number') {
+    return Number.isSafeInteger(v) && v >= 0 ? v : null;
+  }
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    if (!/^\d+$/.test(trimmed)) return null; // 只认十进制非负整数字面量，挡掉 '0x3'/'1e3'/'3.0'
+    const n = Number(trimmed);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null; // 数组 / 布尔 / 对象 / null / undefined 等一律非法
+}
+
 /** 乐观锁校验：客户端提交的版本号与库中不一致时拒绝更新（需求 2.2） */
 export function assertVersion(oldRow: any, data: any) {
   if (!oldRow || oldRow.version === undefined || oldRow.version === null) return;
@@ -119,7 +179,11 @@ export function assertVersion(oldRow: any, data: any) {
   if (v === undefined || v === null || v === '') {
     throw new ConflictException('缺少 version 字段（乐观锁），请刷新后重试');
   }
-  if (Number(v) !== Number(oldRow.version)) {
+  // 2026-12-01 P3-20：非正整数版本号（数组/十六进制/伪造 toString 等）一律视为非法，
+  // 不能靠 Number() 宽容转换骗过比较（会绕过并发锁造成后写覆盖）。
+  const clientV = parseVersion(v);
+  const dbV = parseVersion(oldRow.version);
+  if (clientV === null || dbV === null || clientV !== dbV) {
     throw new ConflictException('数据已被其他用户修改，请刷新后重试');
   }
 }

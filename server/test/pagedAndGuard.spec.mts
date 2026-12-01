@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { pagedAll } from '../src/common/utils/paged.ts';
-import { assertInProject, buildResult, paginate } from '../src/common/utils/helpers.ts';
+import { assertInProject, buildResult, paginate, sliceByPage } from '../src/common/utils/helpers.ts';
 
 /**
  * 共用原语锁：`pagedAll`（按页取全量）与 `assertInProject`（项目归属 404）。
@@ -119,5 +119,35 @@ describe('buildResult：分页元数据必须与真实切片同一口径', () =>
       assert.equal(b.page, p.page, JSON.stringify(q));
       assert.equal(b.pageSize, p.pageSize, JSON.stringify(q));
     }
+  });
+});
+
+/**
+ * P3-20：内存分页 `sliceByPage`（finance 保理费用/逾期利息的列表切片）。
+ * 契约与 `paginate()` **不同**：缺省/非法 pageSize → **返回全量**（导出依赖），不是夹到 20。
+ * 只认正整数；怪值（数组/十六进制/1e999/负数/小数）一律退化为全量，绝不产生 NaN 切片。
+ */
+describe('sliceByPage：内存切片只认正整数，缺省/非法 → 全量（导出契约）', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => i);
+
+  it('正整数 pageSize 正常切片', () => {
+    assert.deepEqual(sliceByPage(rows, { page: 1, pageSize: 5 }), [0, 1, 2, 3, 4]);
+    assert.deepEqual(sliceByPage(rows, { page: 2, pageSize: 5 }), [5, 6, 7, 8, 9]);
+    assert.deepEqual(sliceByPage(rows, { page: 3, pageSize: 5 }), [10, 11]);
+  });
+
+  it('纯数字字符串 pageSize 等价于数字', () => {
+    assert.deepEqual(sliceByPage(rows, { pageSize: '3' }), [0, 1, 2]);
+  });
+
+  it('未传 / 非法 pageSize → 返回全量（不是空、不是夹 20）', () => {
+    for (const q of [{}, { pageSize: 0 }, { pageSize: -2 }, { pageSize: 'abc' }, { pageSize: '1e999' }, { pageSize: [3] }, { pageSize: '0x3' }]) {
+      assert.deepEqual(sliceByPage(rows, q), rows, JSON.stringify(q));
+    }
+  });
+
+  it('非法 page → 兜底为第 1 页', () => {
+    assert.deepEqual(sliceByPage(rows, { page: '1e999', pageSize: 3 }), [0, 1, 2]);
+    assert.deepEqual(sliceByPage(rows, { page: -1, pageSize: 3 }), [0, 1, 2]);
   });
 });

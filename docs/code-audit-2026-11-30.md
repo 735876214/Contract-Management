@@ -178,9 +178,9 @@ P3-5/6/7 三处金额核心（`amount-alert`/`ledger-derived`/`overdue-calculato
 - **`amountOf(qty,price)`**（盈亏金额）：显式 `Number.isFinite` 双守，`amountOf(Infinity,*)`/`('1e999',*)`/`(*,Infinity)` 均返回 `null`，**不踩** `round2(Infinity)=0` 陷阱。✅
 - **分页器 `paginate()`**：`Math.max(1,Number(page)||1)` + `Math.min(max, Math.max(1, Number(pageSize)||20))` 两端夹紧，`Infinity`→夹到 max、`NaN`→`||20`，`take` 恒为有界整数。✅
 - **analytics `dataset-collector`**：37 处 `Number(` 全是 **Decimal 列读取序列化 + DB `_sum` 聚合**（`loadSettlementFacts` 等 query 层），`Number(Decimal)` 安全；`round2(Number(x??0))` 仅展示态。
-- **低危发现 ①（乐观锁宽容转换）**：`upsertStageRecord`/`assertVersion`/`versionedUpdate` 统一用 `Number(clientVersion) !== Number(db.version)`。实测：`version=[3]`（数组）、`"0x3"`、`" 3 "`、`toString()==='3'` 的对象都能**骗过**匹配（`Number([3])===3`）→ 理论上可绕过并发 409 造成**后写覆盖**。**但**这是**全仓统一**的既有设计（`helpers.ts` 同款），仅影响并发控制、不影响安全/隔离；且需刻意构造畸形 body，正常前端传整数无碍。**建议**（未擅改，属跨全模块写路径）：集中把 `version` 收紧为「必须正整数」，否则保持现状亦无数据越权。
-- **低危发现 ②（finance 自定义分页）**：`finance.service.ts` 未用共享 `paginate()`，自写 `Number(query.pageSize)`；实测非法值（`'abc'`/`'0'`/`'1e999'`/负数）一律退化为「返回全量 rows」（导出路径的预期行为，无越权/崩溃），仅与单一实现不一致。**建议**收敛到 `paginate()`（非缺陷）。
-**结论**：确认无新增金额/隔离缺陷；两项为**低危加固建议**，不改也能上线。验证：`npm test` **1346/1346** ✓、`nest build` exit 0 ✓、`docStats` 4/4 ✓。
+- **低危发现 ①（乐观锁宽容转换）**：`upsertStageRecord`/`assertVersion`/`versionedUpdate` 统一用 `Number(clientVersion) !== Number(db.version)`。实测：`version=[3]`（数组）、`"0x3"`、`" 3 "`、`toString()==='3'` 的对象都能**骗过**匹配（`Number([3])===3`）→ 理论上可绕过并发 409 造成**后写覆盖**。**✅ 已修复（2026-12-01）**：新增 `helpers.ts#parseVersion`（只接受正整数：数字或纯十进制数字串；数组/十六进制/科学计数/小数/布尔/伪造 `toString` 一律 null），`assertVersion` / `versionedUpdate` / `upsertStageRecord` 三处统一改用它——`versionedUpdate` 在**调用 delegate 之前**即拒非法版本（不触碰 DB）。合法前端（均传 `number` 整数）不受影响；新增回归 `test/versionedLock.spec.ts`（+5 断言，含 bypass 反证）。
+- **低危发现 ②（finance 自定义分页）**：`finance.service.ts` 未用共享 `paginate()`，自写 `Number(query.pageSize)`；实测非法值一律退化为「返回全量 rows」（导出路径的预期行为，无越权/崩溃），仅与单一实现不一致。**✅ 已修复（2026-12-01）**：抽出纯函数 `helpers.ts#sliceByPage`（只认正整数；缺省/非法 → 全量，保留导出契约），finance `pageSlice` 改为委托它，消除手写漂移；新增 `test/pagedAndGuard.spec.mts` 的 `sliceByPage` 守护（+4 断言）。
+**结论**：确认无新增金额/隔离缺陷；两项低危**均已收敛修复**（纯函数 + 单测锁定，业务行为对合法输入零变化）。验证：`npm test` **1356/1356** ✓、`nest build` exit 0 ✓、`docStats` 4/4 ✓。**注**：`test:int` 因本机无 PostgreSQL/Docker 无法执行，已改为静态审计全部 59 处 `versionedUpdate/assertVersion` 调用点（均传 DB `Int` 版号 → 恒合法）+ 核对集成测试用例（无畸形 version 入参）确认无回归风险。
 
 ---
 

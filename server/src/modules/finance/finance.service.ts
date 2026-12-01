@@ -4,7 +4,7 @@ import * as ExcelJS from 'exceljs';
 import { num, finiteOr } from '@cms/calc/numeric';
 import { canonicalMonthKey } from '@cms/calc/aggregate';
 import { compareMonthKey } from '@cms/calc/time';
-import { assertInProject, assertVersion, assertYearMonth, versionedUpdate } from '../../common/utils/helpers';
+import { assertInProject, assertVersion, assertYearMonth, versionedUpdate, sliceByPage } from '../../common/utils/helpers';
 import { pickFields } from '../../common/pick-fields';
 import { ExcelService } from '../../common/services/excel.service';
 import { StyledExcelService } from '../../common/services/styled-excel.service';
@@ -32,10 +32,8 @@ import { summarizeOverdue, interestOf, buildOverdueStats } from './overdue-summa
  * 未传 `page`/`pageSize` 时**返回全量** —— 导出路径（Excel）依赖这个行为。
  */
 function pageSlice<T>(rows: T[], query: any = {}): T[] {
-  const pageSize = Number(query.pageSize);
-  if (!pageSize || pageSize <= 0) return rows;
-  const page = Math.max(1, Number(query.page) || 1);
-  return rows.slice((page - 1) * pageSize, page * pageSize);
+  // P3-20：统一复用共用的内存分页纯函数（只认正整数；未传/怪值 → 全量，导出契约依赖）。
+  return sliceByPage(rows, query);
 }
 
 /**
