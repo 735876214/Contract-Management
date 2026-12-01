@@ -119,7 +119,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（125 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（126 个 spec，无 DB，**CI 门禁**） |
 | server | `npm run test:int` | **DB 集成测试**（47 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
@@ -176,6 +176,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
   | `test/designNumeric.spec.mts` | **数字排版锁**（DESIGN.md §2.1）：表格/KPI 必须声明等宽数字 `tabular-nums` 且只在 `index.css` 收口；金额语义的列必须 `align: 'right'` |
   | `test/procurementVariables.spec.mts` | 采购变量「面板定义 ↔ 取值表」一致性锁 |
   | `test/procurementVariableRender.spec.mts` | 变量取值行为（金额单位/别名解析/占位符保留与转义） |
+  | `test/procurementStageJsonNumeric.spec.ts` | **采购阶段表单 JSON 列数值通路确认锁（P3-19）**：`numOf`/`intOf`（`procurement-task-shared`）把 `Infinity`/`-Infinity`/`1e999`/`NaN`/非数字串/小数（整数位）/负数一律抛 400（证明 `Number(x)\|\|0` 那类不挡 `Infinity` 的写法进不了 `priceCompareRows`/`costRows`/`inquiryRows`/`purchaseItems` 等 jsonb）；`parseJsonArray` 对 `null`/脏串/畸形 JSON/非数组 JSON 一律返空数组不抛（页面拿空表而非 500），JSON 内 `Infinity`/`abc` 原样呈现不做 `Number()` 复算 → 确认这些列仅供展示、不喂台账/利润 |
   | `test/routePermissionParity.spec.mts` | **路由权限守卫 ↔ 后端菜单一致性锁** + **前端兜底菜单 `menuConfig.ts` ↔ `MENU_TREE` 逐项同序锁**（deepEqual：key/label/icon/path/permission/children） |
   | `test/permissionCatalog.spec.mts` | **权限码目录单一事实源锁**（2026-11-24 审计 P3）：`server/src/constants/permissions.ts` 是 `code/name/module` 的唯一来源 · 迁移里 `INSERT INTO "Permission"` 的码必须在目录里 · **按迁移顺序回放 INSERT+UPDATE 得到的最终标签必须等于目录值**（治「迁移与 seed 各写一套、谁先跑谁定标签」）· 新增迁移不得按角色**名称**授权（只认 `Role.code`，历史例外清单只减不增）· 控制器 `@RequirePermissions` 的码 ⊆ 目录且目录无孤儿码 · 前端菜单/路由守卫的码 ⊆ 目录 |
   | `test/ledgerColumns.spec.mts` | 合同台账列宽单位契约（Excel 字符宽 → 像素，防「表头竖排」复发） |
