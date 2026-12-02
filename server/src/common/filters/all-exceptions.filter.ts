@@ -1,7 +1,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { mapPrismaError, prismaErrorCode } from '../utils/prisma-error';
-import { buildErrorEnvelope } from '../utils/error-envelope';
+import { buildErrorEnvelope } from '../utils/api-envelope';
 import { API_CODE } from '../error-codes';
 import { requestContext } from '../services/request-context';
 

@@ -226,7 +226,7 @@ const COMMON_UTILS_ALLOWLIST = new Set([
   'csv.ts',
   'doc-vars.ts',
   'docx-patch.ts',
-  'error-envelope.ts',
+  'api-envelope.ts',
   'excel-sheet.ts',
   'group-sum.ts',
   'helpers.ts',
