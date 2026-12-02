@@ -20,6 +20,7 @@
 ```
 docker-compose.yml
 ├── postgres:16-alpine     卷 = NAS 路径（如 /volume1/docker/cms/pgdata），healthcheck pg_isready
+├── redis:7-alpine         （可选，2026-11-24 引入；设 REDIS_URL 启用，否则后端降级进程内实现）
 └── cms (ghcr.io/735876214/cms-single)
       node:20-slim 内：nginx :8080（静态 + /api 反代） + Node :3000
       对外 9080 → 8080；上传落 NAS 路径（如 /volume1/docker/cms/data）
@@ -82,15 +83,16 @@ dev compose 也要把 `./server:/server:ro` 挂进 web 容器、vite 还要 `fs.
 不读 `exports` 字段，只有把 `<name>.d.ts` 放在包根，`@cms/calc/money` 才能同时被 tsc、ts-node、Node ESM、vite 解析到。
 ## 3. 关键踩坑
 
-### 3.1 prisma 是 devDependency，但运行时要用它的 CLI
+### 3.1 prisma CLI 运行时可用（现行：已归入 dependencies）
 
-`start.sh` 需要 `prisma` CLI 执行 `migrate deploy`。但 `prisma` 在 `server/package.json` 里属 `devDependencies`：
+`start.sh` 需要 `prisma` CLI 执行 `migrate deploy`。**现行做法（2026-11 起）**：`prisma` 已放入
+`server/package.json` 的 **`dependencies`**，Dockerfile 用 `npm ci --omit=dev --legacy-peer-deps` 即可，
+CLI 随生产依赖装好、无需任何 hack。
 
-- ❌ `npm install --no-save --omit=dev prisma@^5.10.2` **无效**：npm 认为 spec 已被满足，日志只打印
-  `up to date in 1s`，`node_modules/.bin/prisma` 并不生成，下一步报 `not found`（退出码 **127**）。
-- ✅ 正确做法：安装前用 `node -e` 把 `prisma` **临时挪进 `dependencies`**，再 `npm install --omit=dev`。
-  随后断言 `test -x ./node_modules/.bin/prisma` 兜底。
-- ⚠️ **不能加 `--ignore-scripts`**：否则 prisma 的 `postinstall` 不下载 schema-engine，启动 `migrate deploy` 会崩。
+> 【历史踩坑，保留备查】早期 `prisma` 在 `devDependencies`，`--omit=dev` 后 CLI 缺失。当时试过：
+> - ❌ `npm install --no-save --omit=dev prisma@...` **无效**：npm 认为 spec 已被满足，不生成 `node_modules/.bin/prisma`（退出码 127）。
+> - ✅ 曾经的 hack：用 `node -e` 把 `prisma` 临时挪进 `dependencies` 再 `npm install --omit=dev`。
+> - 归入 `dependencies` 后该 hack **已删除**。⚠️ 仍**不能加 `--ignore-scripts`**：否则 prisma 的 `postinstall` 不下载 schema-engine，`migrate deploy` 会崩。
 
 ### 3.2 generate 必须显式带上 schema
 

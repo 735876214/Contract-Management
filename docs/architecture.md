@@ -37,7 +37,7 @@
 ```
 server/src/
 ├── main.ts                 # bootstrap：CORS / 全局前缀 / 管道 / 拦截器 / 过滤器 / 静态资源 / 启动 seed
-├── app.module.ts           # 装配 ConfigModule + PrismaModule + CommonModule + 22 业务模块
+├── app.module.ts           # 装配 ConfigModule + PrismaModule + RedisModule + CommonModule + 33 业务模块
 ├── prisma/                 # @Global PrismaModule（PrismaClient useFactory）
 ├── common/                 # 通用层（仅基础设施，见 §2.2）
 ├── domain/                 # 业务口径纯函数原语（零 DB/零装饰器，见 §2.2.1）
@@ -61,9 +61,9 @@ server/src/
 | `services/sys-param.service.ts` | 系统参数（内存缓存，`refresh` 重载）：编号唯一性、供应商共享范围、台账列配置等 |
 | `services/log.service.ts` | 写操作/登录日志（失败不阻断业务） |
 | `pick-fields.ts` | `pickFields(data, allowed)` 白名单过滤，防前端字段漂移导致 500 |
-| `utils/money.ts` | `amountToChineseCapital()` 金额大写、`round/round2/round4`（模拟 Excel 舍入） |
-| `utils/helpers.ts` | `paginate`(上限 500) · `buildResult` · `assertVersion`(乐观锁 409) · `assertImportRows` · `num/sum/toDate` |
-| `utils/docx-patch.ts` | 给生成的 Word 注入页眉/页脚/页码 |
+| `utils/money.ts`（**已迁出到 `packages/calc/src/money.ts`，`@cms/calc/money`**） | `amountToChineseCapital()` 金额大写、`round/round2/round4`（模拟 Excel 舍入）——前后端共享 |
+| `utils/helpers.ts` | `paginate`(上限 500) · `buildResult` · `assertVersion`(乐观锁 409) · `assertImportRows` · `sliceByPage`（`num/sum/toDate` 等数值/日期原语已迁 `@cms/calc`） |
+| ~~`utils/docx-patch.ts`~~（**已删除**；Word 导出迁 docxtemplater，页眉/页脚/页码改由模板内域承载） | 曾给生成的 Word 注入页眉/页脚/页码 |
 
 ### 2.2.1 业务口径原语 `domain/`
 
@@ -122,6 +122,14 @@ server/src/
 | `dashboard` | `dashboard` | （聚合，无表） | 仅 JWT |
 | `notification` | `notifications` | Notification | 仅 JWT |
 | `file` | `files` | （无表） | 仅 JWT |
+| `payment-procedure` | `payment-procedures` | PaymentProcedure（付款手续） | JWT + 权限 |
+| `final-settlement` | `final-settlements` | FinalSettlement/明细 | JWT + 权限 |
+| `labor` | `labor/auth-ledger` | LaborAuthLedger 等劳务域 | JWT + 权限 |
+| `cost` | `cost` | 劳务收领/月度损益等成本聚合 | JWT + 权限 |
+| `archive` | `archive` | （归档聚合，读多写少） | JWT + 权限 |
+| `other-project` | `other-projects` | OtherProject（其他项目主数据） | JWT + 权限 |
+| `doc-template` | `doc-templates` | 单据模板（复用 ContractTemplate，Excel） | JWT + 权限 |
+| `ai` · `ai-core` · `ai-insight` · `ai-fill` | （见上方说明） | AiAnalyticsReport / AiChatRun 等 | JWT + 权限 |
 
 > 守卫**非全局注册**，逐 controller `@UseGuards(JwtAuthGuard, PermissionsGuard)` 声明。
 
@@ -209,7 +217,7 @@ User ──< UserRole >── Role ──< RolePermission >── Permission(cod
 
 ## 6. 数据模型概览
 
-出处：`server/prisma/schema.prisma`（**52 个 model**，**零 DB enum**——字典驱动，见 CLAUDE.md 铁律 4）。
+出处：`server/prisma/schema.prisma`（**67 个 model**，**零 DB enum**——字典驱动，见 CLAUDE.md 铁律 4）。
 
 **通用约定**
 - 主键 `id String @id @default(cuid())`；时间 `createdAt`/`updatedAt`。
@@ -337,6 +345,8 @@ web/src/
 ```
 postgres:16-alpine (容器 cms-postgres, 卷 = NAS 数据目录 bind mount, healthcheck pg_isready)
         ▲ depends_on service_healthy
+redis:7-alpine (可选，容器 cms-redis；设 REDIS_URL 启用，否则后端自动降级进程内实现)
+        ▲ depends_on（启用时）
 cms 单容器 (ghcr.io/735876214/cms-single):
   node:20-slim 内 nginx(8080) ── 静态前端 + /api 反代 127.0.0.1:3000
   后端 Node(3000)，start.sh(tini/PID1; bash wait -n) 任一进程退出即整体退出 → restart 自愈

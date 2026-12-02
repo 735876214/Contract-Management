@@ -225,11 +225,13 @@ docker compose -f docker-compose.dev.yml restart server   # watch 不感知宿�
 
 三个 P0 各一个 commit（建议信息：`fix(api): 错误响应补齐 timestamp`、`refactor(prisma): PrismaService 生命周期`、`chore(ci): 请求体白名单门禁`），在任务分支上推送并走 PR，不直推 `main`（见 `.claude/rules/parallel-development.md`）。
 
-## 3. 待决策项（需要拍板）
+## 3. 待决策项（⚠️ 已于 2026-11-21 拍板，见文首「决策记录」——以下为当时原文）
 
-1. **P0-1 做到阶段 A 还是 B**？A ≈ 1~2 人日（诚实 + 门禁）；B ≈ 1~2 周（90 处全部收口）。
-2. **`timestamp` 用毫秒数还是 ISO 字符串**？建议保持 `Date.now()`（number），同时把 `mcp` 的类型改对。
-3. **`check-body-whitelist.mjs` 判定口径**：按「service 方法内出现 `pickFields`」（松、误报少）还是「必须显式声明 `FIELDS` 常量」（紧、更可靠）。建议后者，但存量豁免会多几十条。
+> **结论**：三项均已定——① P0-1 做**阶段 B**；② `timestamp` **保持毫秒数**；③ 白名单门禁走**紧口径**（显式标记 + 校验标记）。下文保留作决策留痕。
+
+1. **P0-1 做到阶段 A 还是 B**？A ≈ 1~2 人日（诚实 + 门禁）；B ≈ 1~2 周（90 处全部收口）。 → **已定：阶段 B**。
+2. **`timestamp` 用毫秒数还是 ISO 字符串**？建议保持 `Date.now()`（number），同时把 `mcp` 的类型改对。 → **已定：毫秒数**。
+3. **`check-body-whitelist.mjs` 判定口径**：按「service 方法内出现 `pickFields`」（松、误报少）还是「必须显式声明 `FIELDS` 常量」（紧、更可靠）。建议后者，但存量豁免会多几十条。 → **已定：紧口径（显式标记 + 校验标记）**。
 
 ## 4. 附：上一轮评估的一处自我修正
 

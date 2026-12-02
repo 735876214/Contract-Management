@@ -129,7 +129,7 @@
 | `useTable<T>` | `(fetcher, defaultParams?) → { loading, list, total, params, setParams, search(extra), reload, pagination }` | 通用列表查询（默认 `page/pageSize=20`）；内部去抖动与丢弃过期响应 |
 | `useListColumns` | `({ configKey?, allKeys, lockedKeys?, mobileDefaultKeys?, narrow? }) → { hiddenKeys, isHidden, toggle, reset, hiddenCount, customized }` | 列表页**列显隐**偏好，按 `configKey` 存 localStorage（每浏览器，不落库）；纯逻辑在 `utils/listColumns.ts`（可单测）。**移动端列模板**：`narrow`（容器宽度 <720）+ `mobileDefaultKeys` 时，未自定义则只显示预设列；移动端偏好存独立键（`@mobile` 后缀），桌面偏好不受影响。与 `ledger.columns.config`（服务端共享配置）**语义不同**，勿混用 |
 | `usePermission` | `usePermission(codeOrCodes?) → boolean` | **操作级**权限判断（2026-11-13「只读用户仍看到编辑按钮」修复）：`'x:edit'` 或 `['dict:edit','system:config']`（任一命中，与后端 `@RequirePermissions` 的 OR 语义一致）；不传 = true；超管恒 true。与 `RequirePermission`（路由级）分工：一个决定能不能进页面，一个决定按钮显不显示；后端 403 为最后防线 |
-| `MobileCardList.tsx` | `rows` `columns` `rowKey?` `loading?` `pagination?` `emptyText?` `onCardClick?` | 窄容器列表的**卡片视图**：按已渲染列定义逐列取值/格式化，与表格共用同一份列；「操作」列（`key: 'op'`）渲染在卡片底部。仅用于 docs/09 §4 阶段 B 指定的 3 个最高频页 |
+| `components/MobileCardList.tsx` | `rows` `columns` `rowKey?` `loading?` `pagination?` `emptyText?` `onCardClick?` | 窄容器列表的**卡片视图**：按已渲染列定义逐列取值/格式化，与表格共用同一份列；「操作」列（`key: 'op'`）渲染在卡片底部。仅用于 docs/09 §4 阶段 B 指定的 3 个最高频页 |
 
 （Sider 的 `useMenuData/useMenuSearch/useBreadcrumb` 见上。）
 
@@ -178,13 +178,13 @@
 | `StorageService` | `save(buffer,{sub?,ext?,name?})` · `read` · `exists` · `remove` · `publicUrl(key)` · `absPath(key)` · `resolveDir(sub?)` · `allocateName(ext)` · `ensureRoot()`（**文件落盘唯一入口**；相对键形如 `signed/x.pdf`，对外 URL `/api/files/<键>`；越权路径 400；上传入口已收敛到 `save()`，限制 50MB/10 个并拦截危险类型；审计脚本见 `docs/local-storage-structure.md`） |
 | `LogService` | `operation(...)` · `login(...)`（失败不阻断） |
 | `pickFields(data, allowed, opts?)` | 白名单过滤（默认 warn，`strict` 抛 400） |
-| `utils/money` | `amountToChineseCapital` · `round` / `round2` / `round4` |
+| `@cms/calc/money`（**原 `utils/money` 已下沉 `packages/calc`**） | `amountToChineseCapital` · `round` / `round2` / `round4` |
 | `utils/storage-keys` | `resolveUploadRoot` `defaultSubDir` `storageFileName` `normalizeStorageKey` `assertSafeStorageKey`(越权抛 `StorageKeyError`) `absPathOf` `publicUrlOf`（存储键的纯逻辑，`server/test/storageKeys.spec.mts` 覆盖） |
 | `utils/storage-url` | `storageKeyFromUrl(raw)`（键 / `/api/files/...` / 完整 URL / 双前缀 → 相对键，读取/归档/导出共用） |
 | `utils/storage-audit` | `buildStorageAudit(refs, fileKeys)`（missing / orphans / duplicates / invalid；只读审计，脚本 `server/scripts/storage-audit.mjs`） |
 | `utils/upload-rules` | `isDangerousUploadName(name)`（拦截 html/svg/js/exe 等可执行/可脚本类型） |
-| `utils/helpers` | `num` `sum` `toDate` `monthKey` `yearOf` · `paginate`(上限 500) · `buildResult` · `ratio` · `fmtDate` · `assertImportRows` · `assertVersion`(409) |
-| `utils/docx-patch` | `patchDocx(buffer, setup)` 注入页眉/页脚/页码 |
+| `utils/helpers` | `paginate`(上限 500) · `buildResult` · `sliceByPage` · `assertImportRows` · `assertVersion`(409)（`num/sum/toDate/monthKey/yearOf/ratio/fmtDate` 等数值/日期原语**已迁 `@cms/calc`**：`numeric`/`time`/`rate`） |
+| ~~`utils/docx-patch`~~（**已删除**：Word 导出迁 docxtemplater，页眉/页脚/页码改由模板内域承载） | ~~`patchDocx(buffer, setup)`~~ |
 
 ### 装饰器（`server/src/common/decorators/`）
 
