@@ -123,7 +123,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
 | server | `npm run test` | node:test **纯函数单测**（127 个 spec，无 DB，**CI 门禁**） |
-| server | `npm run test:int` | **DB 集成测试**（47 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
+| server | `npm run test:int` | **DB 集成测试**（48 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
 | server | `npm run test:anomaly` | 6-9 预警的 5 个用例文件快速回归（规则/阈值/措辞/取数形状/评分，无 DB） |
@@ -379,6 +379,7 @@ eceivedQty 实收、单价/税率取明细、合价取明细综合总价）· �
 | `tender-bidders.int.spec.ts` | 招标域：导入**双写**结构化投标单位与幂等、有评标记录的单位不被静默删除、勾选候选人=**定标**（WON+确认价）与取消回落、评标记录全量替换与三条校验、**定标行 → 发布 → 生成多份合同**（快照被篡改也不采信） |
 | `procurement-forms.int.spec.ts` | **采购阶段表单**（P1-3 拆分后回归）：列表批算 `estimatedAmountMap` 与详情单算 `estimatedAmountYuan` **逐分同口径**（P2：旧实现列表用裸浮点会漂移，用 3×333.335 制造分位差）· 采购公告 / 采购文件 / 采前会会议纪要 / 框架协议事前说明 / 成交报告 的 save→get 往返（含 JSON 列解析回数组、候选人快照、采前会金额≥阈值放行） |
 | `procurement-publish.int.spec.ts` | **采购发布主链 + 隔离 fail-closed**（2026-11-22 审计补测）：总清单未编制 → `publish()` **400 且 stage 不变**（门禁真的接在发布上）· 编制后发布 → 阶段推进 + **自动生成 1 份草稿合同**（类型由采购类型派生）+ 总清单量价**带入合同起草清单** · 跨项目按 id 读 **404**、请求内漏带 `x-project-id` **400 + code 1412** |
+| `procurement-full-chain.int.spec.ts` | **单项采购全链路端到端**（真库、逐阶段 `publish` 打穿）：SINGLE + 物资，预估价 ≥ 100 万 → 保存总清单后 **`preMeetingRequired` 自动置 true**（采前会排入链、前置未发布故 locked）· 链上每一步先断言「缺内容发布 400」（总清单/采前会/公告/文件/成交报告/价格对比表逐阶段门禁文案点名）再补齐发布 · 发布到底后 6 个子阶段全 `done`、合同阶段 `editing`、**2 个中标单位生成 2 份草稿合同**（金额取结构化行最终确认价）。补上现有 publish 用例只跑 EMERGENCY 全链的空白，锁住 SINGLE 链的阶段下标同源推进 |
 | `settlement-item.int.spec.ts` | **清单项级结算明细 + 量级校验**（业务 2026-10-17）：items 随结算单落库、综合单价/合价由服务端重算 · update 整体替换明细（replace-all）· 量级闸门（Σ明细量 + 历史已结 ≤ 合同链清单量）：**WARN 策略带 overQtyWarning、BLOCK 策略 400** · 链上无清单行的物资=**无上限不拦** · **草稿不校验量级**（提交时才拦）· **qty 非有限（`"1e999"`→Infinity）→ 400 且不留结算单**（不静默 `round4` 成 0）· 负数量（退货）是合法值不误伤 |
 | `template-management.int.spec.ts` | **三套模板管理语义**（2026-10-18）：合同模板新建接受 Y/N 归一、编辑生成新版本且**停用真的生效**、过期 version 409、**删除整条版本链** · 采购模板 `keyword/moduleType/status` 筛选与 `{list,total}` 分页形态、非法状态 400、同类型覆盖写版本快照、停用后不出现在 `status=1` 查询 · 单据模板**历史 `/api/files/` URL 入库归一为相对键**并能读盘渲染、`.docx`/损坏/不存在文件一律 400 |
 | `anomaly-payment.int.spec.ts` | **结算/付款异常预警的真库口径**（2026-10-23 审计补测，落地计划 §4.5 承诺项）：清单量按**合同链根**归集（结算挂母合同、明细跨补充协议）· 按补充协议**下钻时服务端展开整条链**（不得因收窄合同把链切断）· 付款按**链根**归集（结算挂母合同、付款记补充协议不得报超付）· 真超付时事实为**链级累计口径** · 区间上界取**当日末刻**（库里 14:30 的付款不得漏判） · 不给区间时按**系统默认近 12 个自然月**取数并在 `warnings` 里说明（默认区间必须显式可见）· 区间超上限**未带 `force=1` 一律 400**（文案含「超了 84 个月 / 上限 24 / 怎么继续」），带 `force=1` 才放行并留痕 |
