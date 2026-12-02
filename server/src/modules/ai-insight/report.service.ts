@@ -1,8 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-// html-to-docx 无类型声明：require 引入（理由同 contract.service.ts）
- 
-const HTMLtoDOCX: any = require('html-to-docx');
+import { htmlToDocxTemplate } from '../../common/utils/html-to-docx-blocks';
 import fontkit from '@pdf-lib/fontkit';
 import { StorageService } from '../../common/services/storage.service.ts';
 import { sumAmounts } from '@cms/calc';
@@ -170,20 +168,13 @@ export class ReportService {
     const md = this.requireMarkdown(input);
     const html = markdownToHtml(md);
     const title = this.fileBaseName(input?.title);
-    const header = `<p style="font-size:9pt;color:#666;text-align:center;">${escapeInline(
-      input?.header || title,
-    )}</p>`;
-    const footer = `<p style="font-size:9pt;color:#666;text-align:center;">${escapeInline(
-      input?.footer || '本材料由系统数据自动汇总生成，请核对后使用',
-    )}</p>`;
-    const buffer = (await HTMLtoDOCX(html, header, {
-      footer: true,
+    // docx 迁移（2026-12）：HTML（markdown 渲染产物）→ docx 段落/表格，页眉页脚页码内建。
+    // markdownToHtml 只产出 h1-4/p/ul/ol/li/table/strong —— 正是 html-to-docx-blocks 支持的子集。
+    const buffer = await htmlToDocxTemplate(html, {
+      header: input?.header || title,
+      footer: input?.footer || '本材料由系统数据自动汇总生成，请核对后使用',
       pageNumber: true,
-      font: 'SimSun',
-      fontSize: 21,
-      table: { row: { cantSplit: true } },
-      margins: { top: 1440, bottom: 1440, left: 1440, right: 1440 },
-    }, footer)) as Buffer;
+    });
     return { buffer, fileName: `${title}.docx` };
   }
 
@@ -441,12 +432,6 @@ export class ReportService {
     return risks;
   }
 }
-
-const escapeInline = (s: string): string =>
-  String(s ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 
 /** 区间内是否真的抓到了数据（全 0 说明材料只能写框架） */
 function factNumbersEmpty(f: ReportFacts): boolean {

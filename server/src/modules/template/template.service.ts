@@ -5,6 +5,8 @@ import { fmtDate } from '@cms/calc/time';
 import { paginate, buildResult, assertVersion } from '../../common/utils/helpers';
 import { amountToChineseCapital } from '@cms/calc/money';
 import { pickFields } from '../../common/pick-fields';
+import { StorageService } from '../../common/services/storage.service';
+import { projectScopedSub } from '../../common/utils/storage-keys';
 import { DictService } from '../dict';
 import { requestContext } from '../../common/services/request-context';
 import { SysParamService } from '../../common/services/sys-param.service';
@@ -19,7 +21,7 @@ import { keywordWhere } from '../../common/utils/list-where';
 import { sumAmounts } from '@cms/calc';
 
 // version 只用于乐观锁校验（create/update 里都由服务端显式赋值，不会被请求体覆盖）
-const TPL_FIELDS = ['name', 'categoryCode', 'tags', 'status', 'content', 'pageSetup', 'projectId', 'parentId', 'createdBy', 'version'];
+const TPL_FIELDS = ['name', 'categoryCode', 'tags', 'status', 'content', 'fileUrl', 'fileName', 'pageSetup', 'projectId', 'parentId', 'createdBy', 'version'];
 const CLAUSE_FIELDS = ['title', 'content', 'categoryCode', 'type', 'sortOrder', 'status', 'createdBy'];
 
 /**
@@ -51,6 +53,7 @@ export class TemplateService {
     private prisma: PrismaClient,
     private dict: DictService,
     private sysParam: SysParamService,
+    private storage: StorageService,
   ) {}
 
   async findAll(query: any = {}, projectId?: string) {
@@ -98,6 +101,21 @@ export class TemplateService {
     const t = await this.prisma.contractTemplate.findFirst({ where: this.templateWhere(id), include: { variables: true } });
     if (!t) throw new NotFoundException('模板不存在');
     return t;
+  }
+
+  /**
+   * 解析模板**版本链里最新的启用版本**（合同持有的是初始模板 id；编辑/上传会生成新版本行）。
+   * 用于 Word 导出：取最新版本的 `fileUrl`，否则合同指向的旧版本可能没有 .docx。
+   */
+  async findLatestVersion(id: string): Promise<any> {
+    const t = await this.findOne(id);
+    const rootId = t.parentId || t.id;
+    const latest = await this.prisma.contractTemplate.findFirst({
+      where: { OR: [{ id: rootId }, { parentId: rootId }] },
+      orderBy: [{ version: 'desc' }, { createdAt: 'desc' }],
+      include: { variables: true },
+    });
+    return latest || t;
   }
 
   async create(data: any, user: any) {
@@ -155,6 +173,35 @@ export class TemplateService {
     });
     await this.prisma.contractTemplate.update({ where: { id: old.id }, data: { status: 0 } });
     return created;
+  }
+
+  /**
+   * 上传/替换合同模板的 Word(.docx) 模板文件（docxtemplater 迁移后合同导出依赖它）。
+   * - 校验扩展名必须是 .docx（docxtemplater 只吃 docx）；
+   * - 落盘走 StorageService（键带项目前缀 `p/<projectId>/templates/…`）；
+   * - 走 `update()` 的版本链：生成一个新版本并带上 fileUrl/fileName（保留旧版本可回滚）。
+   */
+  async setWordTemplate(
+    id: string,
+    file: { originalname?: string; buffer: Buffer; size?: number },
+    user: any,
+  ): Promise<any> {
+    const old = await this.findOne(id);
+    if (!file || !file.buffer?.length) throw new BadRequestException('请上传 .docx 模板文件');
+    const ext = (file.originalname || '').toLowerCase().endsWith('.docx') ? '.docx' : '';
+    if (!ext) throw new BadRequestException('合同模板仅支持 .docx 格式（docxtemplater 不支持其他格式）');
+    const owner = old.projectId || '';
+    const stored = await this.storage.save(file.buffer, {
+      sub: owner ? projectScopedSub(owner, 'templates') : 'templates',
+      ext,
+      name: `tpl-${id}-${Date.now()}.docx`,
+    });
+    // 走 update 版本链：带 fileUrl/fileName 生成新版本（version 必须回传原值以过乐观锁）
+    return this.update(
+      id,
+      { fileUrl: stored.key, fileName: file.originalname || 'contract-template.docx', version: old.version },
+      user,
+    );
   }
 
   /** 删除整条版本链（与界面「删除后该模板所有版本将被移除」一致；合同引用为 SetNull，不会误删） */
@@ -223,6 +270,49 @@ export class TemplateService {
   }
 
   /** 构建规范 HTML 表格（含表头），用于占位符表格替换 */
+  /**
+   * 按合同物资清单派生两张子表的**结构化数组**（供 docxtemplater 表格循环 `{#合同清单}…{/合同清单}` 用）。
+   * 与 `buildMaterialTables` 的列/口径完全一致，只是产出对象数组而非 HTML：
+   * - `物料编码清单`：序号、物资名称、规格型号、MDM编码、DSC编码
+   * - `合同清单`：序号、物资名称、规格型号、计量单位、暂定数量、税前单价、增值税(%)、含税单价、暂定含税合价、备注
+   */
+  async buildMaterialTableData(contractId: string): Promise<{
+    codeRows: Record<string, string>[];
+    itemRows: Record<string, string>[];
+    materialTotal: number;
+  }> {
+    const rows = await this.prisma.contractMaterial.findMany({
+      where: { contractId },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      include: { materialBase: true },
+    });
+    const fmt = (v: any) => (v === null || v === undefined || v === '' ? '' : String(v));
+    const fmtNum = (v: any) =>
+      v === null || v === undefined ? '' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 4 });
+
+    const codeRows = rows.map((r: any, i: number) => ({
+      序号: String(i + 1),
+      物资名称: fmt(r.materialBase?.name),
+      规格型号: fmt(r.materialBase?.spec),
+      MDM编码: fmt(r.materialBase?.mdmCode),
+      DSC编码: fmt(r.materialBase?.dscCode),
+    }));
+    const itemRows = rows.map((r: any, i: number) => ({
+      序号: String(i + 1),
+      物资名称: fmt(r.materialBase?.name),
+      规格型号: fmt(r.materialBase?.spec),
+      计量单位: fmt(r.unit),
+      暂定数量: fmtNum(r.qty),
+      税前单价: fmtNum(r.priceBeforeTax),
+      '增值税(%)': fmtNum(r.taxRatePct),
+      含税单价: fmtNum(r.priceWithTax),
+      暂定含税合价: fmtNum(r.totalWithTax),
+      备注: fmt(r.remark),
+    }));
+    const materialTotal = sumAmounts(rows, (r: any) => r.totalWithTax);
+    return { codeRows, itemRows, materialTotal };
+  }
+
   private buildTableHtml(headers: string[], rows: (string | number | null | undefined)[][]): string {
     const esc = (v: any) =>
       String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -291,7 +381,7 @@ export class TemplateService {
    * 单花括号与英文遗留 key 的支持已移除，见 `template-render.ts` 文件头。
    */
   async generate(params: { templateId: string; contractId: string; manual?: Record<string, any> }, projectId: string) {
-    const template = await this.findOne(params.templateId);
+    const template = await this.findLatestVersion(params.templateId);
     const contract = await this.prisma.contract.findUnique({
       where: { id: params.contractId },
       include: { supplier: true, project: true },
@@ -414,7 +504,7 @@ export class TemplateService {
     }
     Object.assign(values, supp);
 
-    return { html, values, tables, templateName: template.name, variables: template.variables, pageSetup: (template as any).pageSetup || null };
+    return { html, values, tables, templateName: template.name, variables: template.variables, pageSetup: (template as any).pageSetup || null, fileUrl: (template as any).fileUrl || null, fileName: (template as any).fileName || null };
   }
 
   /** 读取合同 formData.supplement 中由前端解析好的补充协议占位符值（已含表格 HTML 与各项汇总） */

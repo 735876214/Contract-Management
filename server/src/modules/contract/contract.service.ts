@@ -43,11 +43,8 @@ import { CONTRACT_EXECUTION_STATUS, CONTRACT_STATUS, FINAL_SETTLEMENT_STATUS, LE
 import { contractStageTaskStatus, stageChain } from '../../constants/procurementFlow';
 import { TemplateService } from '../template';
 import { ContractDraftService } from './contract-draft.service';
-// html-to-docx 没有类型声明（也没装 @types）：用 require 引入并当 any 用。
-// 走 ambient `declare module` 在 ts-node 下不生效（它不加载 include 里的 .d.ts），会报 TS7016。
- 
-const HTMLtoDOCX: any = require('html-to-docx');
-import { patchDocx } from '../../common/utils/docx-patch';
+import { renderDocxTemplate } from '../../common/utils/docx-template-render';
+import { storageKeyFromUrl } from '../../common/utils/storage-url';
 import { projectScopedSub } from '../../common/utils/storage-keys';
 
 const CONTRACT_FIELDS = [
@@ -1319,51 +1316,31 @@ export class ContractService {
       { templateId: contract.templateId, contractId: id, manual },
       projectId,
     );
-    const html = gen.html;
-    // 需求 2.2：导出 Word 必须包含「物料编码清单」「合同清单」两张子表；
-    // 模板未放置表格占位符时，自动追加到正文末尾
-    let body = html;
-    if (!/<table/i.test(body)) {
-      const tables = await this.templateSvc.buildMaterialTables(id);
-      body += `<h2>附件一：物料编码清单</h2>${tables.codeTable}`;
-      body += `<h2>附件二：合同清单</h2>${tables.itemTable}`;
+    /**
+     * Word 导出（docxtemplater 迁移，2026-12）：
+     * 合同模板改为「上传 .docx」，`{占位符}` 由 docxtemplater 填充，`{#表名}…{/表名}` 循环展开。
+     * 不再用 html-to-docx（已移除）。模板未上传 .docx → 明确报错（存量 HTML 模板需先迁移/重传）。
+     */
+    const fileUrl: string | null = (gen as any).fileUrl || null;
+    if (!fileUrl) {
+      throw new BadRequestException('该合同模板尚未上传 Word(.docx) 模板文件，无法导出；请到模板管理重新上传 .docx 模板');
     }
-    const full = `<!DOCTYPE html><html><head><meta charset="utf-8" /><style>
-      body { font-family: '宋体', SimSun, serif; font-size: 12pt; line-height: 1.8; }
-      table { border-collapse: collapse; width: 100%; }
-      th, td { border: 1px solid #000; padding: 4pt 6pt; font-size: 10.5pt; }
-    </style></head><body>${body}</body></html>`;
-    // html-to-docx 1.8 不支持单元格上的百分比宽度（<td style="width:50%"> 会抛 Invalid XML name: @w），
-    // 转换前将 td/th 的百分比宽度按 600px 版心换算为像素宽度，保留原列宽比例
-    const safeHtml = full.replace(
-      /(<t[dh]\b[^>]*\bstyle=")([^"]*)(")/gi,
-      (_m: string, pre: string, style: string, post: string) =>
-        pre +
-        style.replace(/width\s*:\s*([\d.]+)\s*%/gi, (_s: string, p: string) =>
-          `width: ${Math.round(parseFloat(p) * 6)}px`,
-        ) +
-        post,
-    );
-    let buffer = (await HTMLtoDOCX(safeHtml, null, { table: { row: { cantSplit: true } } })) as Buffer;
+    const tplKey = storageKeyFromUrl(fileUrl);
+    const tplBuf = await this.storage.read(tplKey);
 
-    // 功能四：页面设置（页边距/页眉/页码）底层 docx 补丁
-    if (gen.pageSetup) {
-      try {
-        const ps = typeof gen.pageSetup === 'string' ? JSON.parse(gen.pageSetup) : gen.pageSetup;
-        if (ps && (ps.margin || ps.header || ps.footerFormat)) {
-          // 解析页眉中的 {变量名}
-          const values: Record<string, any> = (gen as any).values || {};
-          let headerText = ps.header || '';
-          Object.entries(values).forEach(([k, v]) => {
-            headerText = headerText.split(`{${k}}`).join(String(v ?? ''));
-          });
-          buffer = await patchDocx(buffer, { ...ps, header: headerText });
-        }
-      } catch {
-        /* 页面设置解析失败时忽略，仍导出基础 docx */
-      }
-    }
-    // 需求 2.2：导出文件名使用完整合同名称
+    // 表数据：结构化数组（供 docxtemplater 行循环）
+    const tableData = await this.templateSvc.buildMaterialTableData(id);
+
+    // 变量值：generate 已产出全量 values（含系统值/手工值/补充协议）；键与模板占位符同名（单花括号）
+    const data: Record<string, any> = { ...((gen as any).values || {}) };
+    // 表格循环数据
+    data['物料编码清单'] = tableData.codeRows;
+    data['合同清单'] = tableData.itemRows;
+    // 兼容模板用 {{表和}} 命名时的常见别名（双花括号模板迁移后是单花括号同名）
+    data['codeTable'] = tableData.codeRows;
+    data['itemTable'] = tableData.itemRows;
+
+    const buffer = renderDocxTemplate(tplBuf, data);
     return { buffer, filename: `${contract.name}.docx` };
   }
 

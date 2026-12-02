@@ -122,7 +122,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（129 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（130 个 spec，无 DB，**CI 门禁**） |
 | server | `npm run test:int` | **DB 集成测试**（47 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
@@ -204,6 +204,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
   | `test/overdueSummary.spec.mts` | 逾期利息**汇总口径单一实现**（开累/上期开累/本期结算；含「手工期初填在较早月份」回归） |
   | `test/templateRender.spec.mts` | 合同模板占位符只认 `{{变量名}}`（**废弃写法不再被替换**的回归锁；值不转义、未取到值原样保留） |
   | `test/htmlSanitize.spec.mts` | 导出 HTML 净化/转义（**H1/H2**）：变量值必 `escapeHtmlText` 转义、表格/补充协议表走 `sanitizeRichHtml` 白名单，剥离 script/事件/危险 URL |
+  | `test/docxTemplate.spec.mts` | Word 导出迁移 docxtemplater（**M1**）：受限 HTML→docx、`{{x}}`→`{x}` 归一、docxtemplater 标量填充+表格行循环+值 XML 转义+缺值不残留 |
   | `test/listColumns.spec.mts` | 列表列显隐偏好（localStorage 键与降级、至少保留一列、受保护列、列过滤） |
   | `test/tabsStore.spec.mts` | **多页签导航纯逻辑**（`web/src/utils/tabs.ts`）：编辑器标签键与列表键**必须不同**（两者是独立页面实例）· `tabKeyOf` 只认 `editor` 参数并把噪声参数归一（否则会开出重复标签）· 重复打开**不得重置 version**（重置会让页面反复重挂载、页面状态缓存静默失效）· 关闭当前标签的落点顺序（右邻 → 左邻 → 首页）· 超出上限时**只淘汰非编辑器标签**（编辑到一半的页面被淘汰 = 无声的数据丢失）· 持久化**跳过编辑器标签**且能容忍各种脏数据 |
   | `test/clauseSelection.spec.mts` | **条款选择规则锁**（业务口径 2026-10-16：条款只在「合同条款」维护，采购发起第三步/合同起草只做选择）：四个槽位 ↔ 四种条款类型**一一对应**，且与前端条款库页的类型下拉（`web/src/constants/clauseTypes.ts`）逐条一致 · 快照规则：`techQuality` = 技术条款正文 +（选了质量条款时）质量条款正文（换行拼接），`acceptanceMethod`/`paymentMethod` 各取自己的条款正文 · 槽位显式传 `null` = 清除 → 快照**一并清空**（否则界面看着没选、模板变量却还有值）· 全清空归 `null` 不归空串（保持"未填"语义）· 条款不存在 / 类型放错槽位 → 走调用方的 400 |

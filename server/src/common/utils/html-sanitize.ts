@@ -1,8 +1,8 @@
 /**
  * 合同模板导出的 HTML 净化 / 文本转义（零依赖纯函数，可被 `server/test/*.spec.mts` 直接加载）。
  *
- * 背景（H1/H2 审计）：`template.service.generate()` 把两来源内容拼进合同正文 HTML，
- * 再交给 `html-to-docx` 生成 Word：
+ * 背景（H1/H2 审计）：`template.service.generate()` 会把两来源内容拼进合同正文 HTML，
+ * 再交给 Word 导出链（历史 html-to-docx；2026-12 已迁移 docxtemplater/docx）：
  *   1. **模板变量值**（`values`，含外部决定值如供应商名、项目名、以及 `formData` 里手工填的
  *      `manual`）——本质是**纯文本**，此前经 `renderTemplate` 的 `split/join` **原样插入不转义**
  *      （见 `template-render.ts` 契约），于是值里出现 `<w:t>` / `<table>` / 尖括号就能破坏或注入
@@ -17,7 +17,7 @@
  *   保留结构性排版；去掉 `script/style/iframe/object/embed/link/meta` 等整块，
  *   去掉 `on*` 事件属性，`href/src` 非安全协议一律清空。
  *
- * ⚠️ 这是「导出件」的防线（html-to-docx 的 XML 结构完整性 + 文档安全），
+ * ⚠️ 这是「导出件」的防线（Word 文档结构完整性 + 文档安全），
  * 不是浏览器渲染的 XSS 唯一防线（存储型 XSS 另有 `safe-url.ts` 等）；两层独立，勿混为一谈。
  */
 
