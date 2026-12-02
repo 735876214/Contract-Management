@@ -31,7 +31,10 @@ export class FileServeController {
     private prisma: PrismaClient,
   ) {}
 
-  @Get(':key(*)')
+  // 通配键（含 `/` 的多段路径，如 p/<projectId>/xxx.pdf）。
+  // Nest 12 底层升级到 path-to-regexp v8：旧写法 `:key(*)` 已不再支持（会抛 PathError 致启动崩溃），
+  // 新语法用命名通配 `{*key}`（可选通配，覆盖范围与旧 `(*)` 一致）。@Param('key') 仍拿到完整相对键。
+  @Get('{*key}')
   async serve(@Param('key') key: string, @Req() req: Request, @Res() res: Response) {
     await this.assertOwnership(key, req);
     const buffer = await this.storage.read(key);

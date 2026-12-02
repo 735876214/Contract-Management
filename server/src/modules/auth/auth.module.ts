@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { JwtModule } from '@nestjs/jwt';
+import { JwtModule, JwtSignOptions } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
@@ -26,7 +26,11 @@ import { assertJwtSecret } from './jwt-secret';
       useFactory: (cfg: ConfigService) => ({
         // 签发密钥与校验密钥**同一份强校验**：缺省/占位即 throw（不再回退源码可见常量），见 jwt-secret.ts
         secret: assertJwtSecret(cfg.get<string>('JWT_SECRET')),
-        signOptions: { expiresIn: cfg.get<string>('JWT_EXPIRES_IN') || '7d' },
+        // @nestjs/jwt 12 起 expiresIn 收窄为 ms 的 StringValue 字面量类型（如 '7d'/'1h'）；
+        // 配置值来源是运行时字符串，这里按 JwtSignOptions 的类型收敛（运行时语义不变）。
+        signOptions: {
+          expiresIn: (cfg.get<string>('JWT_EXPIRES_IN') || '7d') as JwtSignOptions['expiresIn'],
+        },
       }),
     }),
   ],
