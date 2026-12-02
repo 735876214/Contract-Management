@@ -4,6 +4,30 @@
 > 目的：改动这些能力前先看这里，避免重复造轮子或改坏统一口径。
 > 计数类数字（业务模块数等）以代码为准；本文件**不锁**统计数（锁口径见 `server/test/docStats.spec.mts` 的职责范围）。
 
+## 适用范围
+
+本文件描述 **`server`（NestJS 后端）** 的以下能力，供后端开发、接口联调、审计与回归时查阅：
+
+1. **业务数据导入**（Excel/CSV → 库）：上传、解析、校验、单事务写入、异步大文件、错误报告；以及配套的**导入填写模板**下载。
+2. **文件导出**：Excel 列表导出、CSV、合同 Word（docxtemplater）、单据/报表（ExcelJS / docx / pdf-lib）。
+3. **模板体系**：合同模板（.docx/docxtemplater）、单据模板（.xlsx/ExcelJS）、导入填写模板（程序生成）三层。
+4. 上述能力共用的**统一底座**：`StorageService`（落盘）、`upload-rules`（上传安全）、`common/http/download.ts`（下载出口）、`FileServeController`（文件读取）。
+
+**不覆盖**：前端上传/下载 UI 与交互（见 `web/`，另见 [docs/component-api.md](component-api.md)）、本地存储目录结构细则（见 [docs/local-storage-structure.md](local-storage-structure.md)）、MCP 外部导出/导入（见 [docs/mcp-integration.md](mcp-integration.md)）。所有路由均挂在全局前缀 **`/api`** 之下（如 `/templates` 实际为 `/api/templates`）。
+
+## 相关代码路径（`server/src/`）
+
+| 关注点 | 代码位置 |
+|---|---|
+| 导入执行 / 异步任务 / 填写模板 | `common/services/import-runner.service.ts`、`import-task.service.ts`、`import-template.service.ts` |
+| 导入解析 / 校验 / 上传规则 / 返回形状 | `common/utils/import-parse.ts`、`helpers.ts`(assertImportRows/paginate/buildResult)、`upload-rules.ts`、`import-result.ts`、`import-task.ts` |
+| 导出：Excel 骨架/风格 | `common/services/excel.service.ts`、`styled-excel.service.ts`、`common/utils/excel-sheet.ts`、`csv.ts` |
+| 导出：合同 Word（docxtemplater） | `common/utils/docx-template-render.ts`、`html-to-docx-blocks.ts`；`modules/template/template.service.ts`、`modules/contract/contract.service.ts` |
+| 导出：HTML 净化 / 统一下载出口 | `common/utils/html-sanitize.ts`、`common/http/download.ts` |
+| 存储 / 文件读取 | `common/services/storage.service.ts`、`common/utils/storage-keys.ts`、`storage-url.ts`、`modules/file/file.controller.ts`、`file-serve.controller.ts` |
+| 各业务路由与 handler | `modules/<域>/<域>.controller.ts`（下节逐条列出） |
+| 存量模板迁移脚本 | `server/scripts/migrate-word-templates.ts`、`prisma/word-template-helpers.ts` |
+
 ---
 
 ## 0. 一张图看懂
@@ -126,3 +150,164 @@
 - 导入相关纯函数：`test/importParse*.spec.*`、`import-template` 级联；导出 HTML 净化：`test/htmlSanitize.spec.mts`；Word 模板：`test/docxTemplate.spec.mts`。
 - 新增 spec 须同步 `docs/development.md §5` 清单与计数（`docStats.spec.mts` 锁定）。
 - 真实回归：起后端真打一个导入/导出请求（dev 容器 watch 不感知宿主机变更，需 `docker compose ... restart server`）。
+
+---
+
+## 8. 路由与 Handler 详解
+
+> 全部挂 `/api` 前缀。**鉴权**：所有路由都经 `JwtAuthGuard`（登录）+ `PermissionsGuard`（权限码）；下文「权限」列给出 `@RequirePermissions` 值。
+> **项目上下文**：`@ProjectId()` 从 `JwtAuthGuard` 解析（header `X-Project-Id` / token），**绝不读 body**；service 用它做项目隔离与归属校验。
+> **上传统一**：`@UseInterceptors(FileInterceptor('file', IMPORT_UPLOAD_OPTIONS))`——字段名 **`file`**，单文件、10MB、内存存储；危险扩展名在 `upload-rules` 拒。
+> **导出统一**：读写 `@Res()`，经 `sendFile(res, filename, buffer, kind)` 输出（`kind∈{xlsx,docx,pdf,csv,bin,zip}`），自动 RFC5987 文件名。
+
+### 8.1 统一返回结构
+
+**导入/校验返回**（`ImportOutcome`，见 `common/services/import-runner.service.ts`）：
+
+```ts
+{
+  total: number;                                // 解析出的总行数
+  created: number;                              // 新增条数
+  updated: number;                              // 更新条数
+  errors: { row: number; field?: string; message: string }[];  // 行级错误（行号 + 字段 + 描述）
+  valid?: boolean;                              // 仅 validateOnly：是否全部通过
+  // 异步大文件（>1000 行）额外返回：
+  taskId?: string; async?: boolean; deduped?: boolean;
+}
+```
+
+- "没带文件" 的三种历史形状（`common/utils/import-result.ts`，**只去重不统一**，是前端解析契约）：
+  - `noFileImportResult()` → `{ total:0, created:0, updated:0, errors:[{row:0,message:'未上传文件'}], valid:false }`
+  - `noFileImportResultLegacy()` → `{ created:0, updated:0, errors:['未上传文件'] }`
+  - `noFileImportResultLegacyNoUpdate()` → `{ created:0, errors:['未上传文件'] }`
+- 业务成功走全局响应包裹（`{ code:0, data:<上方结构>, message, timestamp }`，`code===0` 成功）——异步任务时 `data` 里是 `{ total, created:0, updated:0, errors:[], taskId, async:true }`。
+
+### 8.2 业务数据导入（14 域 × `import` / `import/validate`）
+
+模式一致：`POST`、multipart 字段 `file`；`import` 真写库，`import/validate` 只校验（`validateOnly`，始终同步）。返回见 §8.1。
+
+| 方法 | 路径 | 额外请求参数 | Handler → Service |
+|---|---|---|---|
+| POST | `/assets/import` · `/assets/import/validate` | — | `asset.controller.importAssets/…Validate` → `service.importAssets(buffer, projectId, {fileName,user,validateOnly?})` |
+| POST | `/contracts/import` · `/contracts/import/validate` | — | `contract.controller.import/…Validate` → `contractService.import(buffer, projectId, user, [fileName,] [validateOnly])` |
+| POST | `/daily-reports/import` · `…/validate` | — | `daily-report.controller` → `service.import(...)` |
+| POST | `/dict/import` · `…/validate` | — | `dict.controller` → `dictService.import(...)` |
+| POST | `/invoices/import` · `…/validate` | — | `invoice.controller` → `service.import(...)` |
+| POST | `/materials/materials/import` · `…/validate` | — | `material.controller.importBases` → `service.importBases(buffer,{fileName,user,validateOnly?})` |
+| POST | `/materials/contract-materials/import` · `…/validate` | query `contractId`（必填） | `material.controller.importRows` → `service.importRows(contractId, buffer, {…}, projectId)` |
+| POST | `/other-projects/import` · `…/validate` | — | `other-project.controller` → `service.import(...)` |
+| POST | `/payments/records/import` · `…/validate` | — | `payment.controller.importRecords` → `service.importRecords(...)` |
+| POST | `/projects/import` · `…/validate` | — | `project.controller` → `projectService.import(...)` |
+| POST | `/settlements/ledger/import` · `…/validate` | — | `settlement.controller.importLedger` → `service.importLedger(...)` |
+| POST | `/subcontractors/import` · `…/validate` | — | `subcontractor.controller` → `service.import(...)` |
+| POST | `/suppliers/import` · `…/validate` | — | `supplier.controller` → `service.import(...)` |
+
+> 另有采购任务内两个专用导入：`POST /procurement-tasks/:id/framework-explanation/import-price-compare`（`@Param id`，导入价格对比表）、`POST /procurement-tasks/:id/result-report/import`（导入成交报告）。二者非标准 `file` 导入范式，走各自 service。
+
+### 8.3 导入填写模板下载（GET，返回 xlsx 附件）
+
+`GET`，无 body；返回 `application/vnd...spreadsheetml.sheet` 附件（经 `sendFile`）。
+
+| 路径 | 权限 | 说明 |
+|---|---|---|
+| `/assets/template` | `asset:view` | 资产填写模板 |
+| `/contracts/template` | `contract:view` | 合同导入模板 |
+| `/invoices/template` | `invoice:view` | 发票模板 |
+| `/materials/materials/template` | `material:view` | 物资基础库模板 |
+| `/materials/contract-materials/template` | `material:view` | 合同物资清单模板 |
+| `/other-projects/template` | — | 其他项目模板 |
+| `/payments/records/template` | `payment:view` | 付款记录模板 |
+| `/projects/template` | — | 项目模板 |
+| `/settlements/ledger/template` | `settlement:view` | 结算台账模板 |
+| `/subcontractors/template` | — | 分包商模板 |
+| `/suppliers/template` | `supplier:view` | 供应商模板 |
+| `/procurement-tasks/:id/result-report/template` | — | 成交报告模板 |
+
+### 8.4 文件导出（GET，返回二进制附件）
+
+`GET`；多数仅需 `@ProjectId()`，返回二进制（`sendFile`）。`kind` 见各表。
+
+| 路径 | 参数 | 权限 | 输出 |
+|---|---|---|---|
+| `/assets/export` | — | `asset:view` | xlsx |
+| `/daily-reports/export` | — | `daily:view` | xlsx |
+| `/dict/export` | query `typeCode` | `dict:view`/`system:config` | xlsx |
+| `/invoices/export` | — | `invoice:view` | xlsx |
+| `/materials/materials/export` | — | `material:view` | xlsx |
+| `/materials/contract-materials/export` | query `contractId`(必填)、`format`(`csv`→CSV，否则 xlsx) | `material:view` | xlsx/csv |
+| `/other-projects/export` | — | — | xlsx |
+| `/payments/records/export` | — | — | xlsx |
+| `/repayments/export` | — | — | xlsx |
+| `/settlements/ledger/export` | — | `settlement:view` | xlsx |
+| `/ledgers/export` | — | — | xlsx |
+| `/subcontractors/export` | — | `subcontractor:view` | xlsx |
+| `/suppliers/export` | — | `supplier:view` | xlsx |
+| `/labor/auth-ledger/export` | — | — | xlsx（分包材料员授权信息表） |
+| `/cost/labor-receiving/docs/:id/export` | param `id` | `cost:view` | xlsx |
+| `/cost/monthly-profit-loss/:id/export` | param `id` | `cost:view` | xlsx |
+| `/finance/factoring-costs/export` | query `contractId`(可选) | — | xlsx |
+| `/finance/overdue-interests/export` | query `contractId`(可选) + 任意筛选 query | — | xlsx |
+| `/final-settlements/:id/export` | param `id` | `settlement:view` | xlsx |
+| `/analytics/:id/export` | param `id`、query `format` | — | 该分析记录导出 |
+| `/archive/download` | query `scope`(可选) | — | zip（归档下载，archiver 流式） |
+
+> **合同 Word 导出**（特殊，见 §8.5）：`GET /contracts/:id/export-word`。
+
+### 8.5 合同 Word 导出（docxtemplater）
+
+| 项 | 内容 |
+|---|---|
+| 方法/路径 | `GET /contracts/:id/export-word` |
+| 参数 | param `id`（合同 id）；`@ProjectId()` |
+| 权限 | `contract:view` |
+| Handler | `contract.controller.exportWord(id, projectId, res)` → `contractService.exportWord(id, projectId)` |
+| 内部流程 | ①校验非草稿、有 `templateId`；②`templateSvc.generate()` 取**模板版本链最新版本**产出 `values`（系统值 + 模板默认值 + 仅已声明 varKey 的 `formData.manual`）；③`templateSvc.buildMaterialTableData(id)` 取 `物料编码清单/合同清单` 结构化数组；④读模板 `.docx`（`fileUrl`）经 `renderDocxTemplate(tplBuf, data)`（docxtemplater：`{变量}` 填充 + `{#表}` 行循环 + XML 转义）|
+| 返回 | `{ buffer, filename: '<合同名称>.docx' }` → `sendFile(..., 'docx')` |
+| 错误 | 草稿 → 400「草稿中的合同不可导出」；无 .docx 模板 → 400「请到模板管理重新上传 .docx 模板」 |
+
+### 8.6 模板维护（`/templates`，合同模板版本链）
+
+`template.controller` / `template.service`。除 `POST :id/word-template` 用 multipart(`file`) 外，其余 JSON。
+
+| 方法 | 路径 | 权限 | 请求参数 → Handler | 返回 |
+|---|---|---|---|---|
+| GET | `/templates` | `template:view` | query（分页/筛选）+ `@ProjectId` → `findAll` | 分页列表 `{list,total,page,pageSize}` |
+| GET | `/templates/:id` | `template:view` | param `id` → `findOne` | 模板详情（含 variables） |
+| GET | `/templates/:id/versions` | `template:view` | param `id` → 版本列表 | 版本数组 |
+| POST | `/templates` | `template:edit` | body（`pickFields=TPL_FIELDS`: name/categoryCode/tags/status/content/fileUrl/fileName/pageSetup/projectId/parentId）→ `create` | 新建模板行 |
+| PUT | `/templates/:id` | `template:edit` | body（含 `version` 乐观锁）→ `update`（生成新版本，旧版本 status→0） | 新版本行 |
+| **POST** | **`/templates/:id/word-template`** | `template:edit` | multipart 字段 **`file`**（仅 `.docx`）→ `setWordTemplate(id, file, user)` | 走版本链新版本，携带 `fileUrl/fileName` |
+| POST | `/templates/:id/rollback` | `template:edit` | body（目标版本）→ 回滚为当前 | 结果行 |
+| POST | `/templates/:id/toggle` | `template:edit` | body（启停）→ `toggle` | 结果行 |
+| DELETE | `/templates/:id` | `template:edit` | param `id` → `remove`（版本链整体） | — |
+| POST | `/templates/guide/generate` | — | body `{title,content,categoryCode}` 等 → 条款引导生成 | 生成结果 |
+
+### 8.7 单据模板渲染（Excel）
+
+| 方法/路径 | 参数 | 权限 | 返回 |
+|---|---|---|---|
+| GET `/doc-templates/render/payment-procedure/:procedureId` | param `procedureId`、query `templateId`(可选，缺省用启用中的付款单模板)、`@ProjectId` | `template:view` | xlsx（付款单，ExcelJS 渲染） |
+
+### 8.8 通用文件上传 / 读取
+
+| 方法 | 路径 | 参数 | 权限 | 返回 |
+|---|---|---|---|---|
+| POST | `/files/upload` | multipart 字段 **`files`**（1–10 个，单文件 50MB、单请求合计 50MB）；header/query `projectId`（可选，决定 `p/<projectId>/` 前缀） | 登录即可 | **数组** `[{ fileName, url, key, size }]`（`url=/api/files/<key>` 展示用，`key` 相对存储键落库用） |
+| GET | `/files/{*key}` | path 通配 `key`（含 `/` 的多段相对键） | 登录 + **项目成员校验** | 文件二进制；支持单段 Range(206)；`nosniff`+`CSP default-src 'none'; sandbox` |
+
+> `POST /files/upload` 拒 `.html/.svg/.js/.exe` 等（`isDangerousUploadName`）；落盘走 `StorageService.save()`，禁用其它 fs 直写（`test/storageBoundary.spec.mts` 锁）。
+
+### 8.9 AI 报告导出（docx/pdf）
+
+| 方法 | 路径 | 请求参数（body） | Handler → Service | 返回 |
+|---|---|---|---|---|
+| POST | `/ai/report/export` | `{ markdown?, title?, header?, footer?, format? }`（`format`: `docx`(默认)/`pdf`） | `ai.controller.exportReport` → `report.exportDocx` / `report.exportPdf` | `sendFile(..., 'docx'|'pdf')`，文件名 `<title>.docx|.pdf` |
+
+### 8.10 异步导入任务 API（`/import-tasks`）
+
+> 导入返回 `async:true + taskId` 后，用这两个接口轮询进度 / 取错误报告链接。**按提交人隔离**（错误报告含业务行数据，`findOne` 限定 `userId`，超管除外）。
+
+| 方法 | 路径 | 参数 | 返回 |
+|---|---|---|---|
+| GET | `/import-tasks` | query（`module?`/`status?`/分页） | 分页列表 `{list,total,page,pageSize}`；非超管仅见本人任务。行字段含 `status`(PENDING/RUNNING/SUCCESS/FAILED)、`totalRows`、`successCount`、`failCount`、`errorFileUrl`、`message` |
+| GET | `/import-tasks/:id` | param `id` | 单条任务详情（同上字段；`errorFileUrl` 为错误报告 xlsx 下载地址） |
