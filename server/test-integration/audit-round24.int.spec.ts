@@ -2,7 +2,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ConflictException } from '@nestjs/common';
-import * as bcrypt from 'bcryptjs';
+import * as bcrypt from '@node-rs/bcrypt';
 import { bootIntApp, uniq, type IntContext } from './helpers';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { SysParamService } from '../src/common/services/sys-param.service';
@@ -65,7 +65,7 @@ describe('集成 · 第 24 轮审计修复', () => {
     const user = await ctx.prisma.user.create({
       data: {
         username: uniq('int-profile'),
-        password: await bcrypt.hash('int-pass-123', 10),
+        password: await bcrypt.hash('int-pass-123', { cost: 10 }),
         realName: '画像测试用户',
         status: 1,
       },
@@ -80,7 +80,7 @@ describe('集成 · 第 24 轮审计修复', () => {
   it('改密即失效旧令牌：tokenVersion +1，新 JWT 的 tv 跟着变', async () => {
     const username = uniq('int-tv');
     const user = await ctx.prisma.user.create({
-      data: { username, password: await bcrypt.hash('old-pass-123', 10), realName: '令牌版本用户', status: 1 },
+      data: { username, password: await bcrypt.hash('old-pass-123', { cost: 10 }), realName: '令牌版本用户', status: 1 },
     });
     assert.equal(user.tokenVersion, 0);
 

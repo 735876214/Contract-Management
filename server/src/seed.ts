@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import * as bcrypt from 'bcryptjs';
+import * as bcrypt from '@node-rs/bcrypt';
 import { dictTypes, dictItems, sysParams } from './seed-data';
 import { PERMISSIONS } from './constants/permissions';
 import {
@@ -33,7 +33,7 @@ export async function seedAdmin(prisma: PrismaClient): Promise<void> {
     await prisma.user.create({
       data: {
         username,
-        password: await bcrypt.hash(password, 10),
+        password: await bcrypt.hash(password, { cost: 10 }),
         realName: '超级管理员',
         status: 1,
         isSuperAdmin: true,

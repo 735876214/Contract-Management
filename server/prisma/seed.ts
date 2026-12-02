@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import * as bcrypt from 'bcryptjs';
+import * as bcrypt from '@node-rs/bcrypt';
 import { PURCHASE_EXEC_TEMPLATE } from './templates/purchase-exec-contract';
 import { dictTypes, dictItems, sysParams } from '../src/seed-data';
 import { PERMISSIONS } from '../src/constants/permissions';
@@ -113,7 +113,7 @@ async function main() {
   }
 
   // ---------- 用户 ----------
-  const password = await bcrypt.hash('admin123', 10);
+  const password = await bcrypt.hash('admin123', { cost: 10 });
   const admin = await prisma.user.upsert({
     where: { username: 'admin' },
     update: {},

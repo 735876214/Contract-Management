@@ -1,13 +1,14 @@
 import { Injectable, UnauthorizedException, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaClient } from '@prisma/client';
-import * as bcrypt from 'bcryptjs';
+import * as bcrypt from '@node-rs/bcrypt';
 import { LogService } from '../../common/services/log.service';
 import { SysParamService } from '../../common/services/sys-param.service';
 import { ProjectAccessService } from '../../common/services/project-access.service';
 import { pickPublicParams } from '../../common/utils/public-params';
 import { checkPasswordStrength } from '../../common/utils/password-policy';
 import { LoginThrottle } from './login-throttle';
+import { LoginGate } from './login-gate';
 /**
  * User 表归 system 模块：登录记最后登录时间、改密码写哈希都走 system 的写入原语。
  *
@@ -26,6 +27,7 @@ export class AuthService {
     private sysParam: SysParamService,
     private projectAccess: ProjectAccessService,
     private throttle: LoginThrottle,
+    private loginGate: LoginGate,
   ) {}
 
   async validateUser(username: string, password: string) {
@@ -36,7 +38,7 @@ export class AuthService {
      * 等于**不给密码就能确认这个用户名存在**（账号枚举）。现在密码不对一律是
      * 「用户名或密码错误」，只有真正知道口令的人才会看到停用提示。
      */
-    const ok = await bcrypt.compare(password, user.password);
+    const ok = await this.loginGate.run(() => bcrypt.compare(password, user.password));
     if (!ok) throw new UnauthorizedException('用户名或密码错误');
     if (user.status !== 1) throw new UnauthorizedException('账号已停用');
     return user;
@@ -154,7 +156,7 @@ export class AuthService {
     if (weak) throw new BadRequestException(weak);
     await this.throttle.reset(pwdKey);
     // 写哈希的同时把 tokenVersion +1：旧 token（含别处登录的会话）立即失效
-    await (await systemWrites()).setUserPasswordHash(this.prisma, userId, await bcrypt.hash(newPassword, 10));
+    await (await systemWrites()).setUserPasswordHash(this.prisma, userId, await bcrypt.hash(newPassword, { cost: 10 }));
     return true;
   }
 }

@@ -2,7 +2,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { BadRequestException, ForbiddenException, HttpException, UnauthorizedException } from '@nestjs/common';
-import * as bcrypt from 'bcryptjs';
+import * as bcrypt from '@node-rs/bcrypt';
 import { bootIntApp, uniq, type IntContext } from './helpers';
 import { AuthService } from '../src/modules/auth';
 
@@ -36,7 +36,7 @@ describe('集成 · 登录与改密', () => {
     const user = await ctx.prisma.user.create({
       data: {
         username,
-        password: await bcrypt.hash(plain, 10),
+        password: await bcrypt.hash(plain, { cost: 10 }),
         realName: '集成测试账号',
         status: opts.status ?? 1,
         isSuperAdmin: opts.isSuperAdmin ?? false,

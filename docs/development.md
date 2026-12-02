@@ -87,6 +87,9 @@ curl -s localhost:3000/api/health                   # 看 redis / redisBackend �
 | `REDIS_KEY_PREFIX` | `cms:` | 与其它系统共用同一 Redis 实例时用来隔离键空间 |
 | `PARAM_SECRET_KEY` | 未设 | 系统参数里**密钥类值**的静态加密密钥（`openssl rand -base64 32`）。不设则明文落库并在启动时 WARN |
 | `CORS_ORIGINS` | 未设 | **可选**跨源白名单（逗号分隔、写完整 `scheme://host[:port]`）。不设 = 同源部署、**不回任何 CORS 头**；`*` = 回显任意来源（仅本地调试，启动 WARN）。见 `server/src/common/cors.ts` |
+| `CMS_WORKERS` | 未设(=1) | **可选**多 worker 数。未设/`1` → 单进程（行为不变）；数字或 `cpu`（按可用核数）→ `cluster` fork N 个 worker，崩溃自愈。⚠️ **多 worker 必须配 `REDIS_URL`**，否则登录节流/AI 配额各 worker 各记各的（撞库锁定被放大 N 倍，启动会 WARN）。见 `server/src/cluster.ts` |
+| `LOGIN_MAX_CONCURRENT` | `4` | 登录并发闸门：同一时刻最多几个请求在算 bcrypt（超出的排队）。防突发登录打满 CPU 拖慢只读接口。**每 worker 各自一份**。见 `server/src/modules/auth/login-gate.ts` |
+| `LOGIN_ACQUIRE_TIMEOUT_MS` | `3000` | 登录闸门排队等待上限（ms），超时返回 **503「登录繁忙，请稍后重试」**（客户端应退避重试） |
 
 **AI 助手（可选）**：`AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` 三项齐全才启用（OpenAI Chat
 Completions 兼容协议）。**更推荐在「系统管理 → AI 信息登记」页面填这三项**——存进 `SysParam`、
@@ -119,7 +122,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（126 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（127 个 spec，无 DB，**CI 门禁**） |
 | server | `npm run test:int` | **DB 集成测试**（47 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
@@ -254,6 +257,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
   | `test/aiLlmRetry.spec.ts` | **推理型模型「只输出思考、没有正文」的重试口径**（接真上游时发现：`only_reasoning` 模型把 `max_tokens` 先花在 `reasoning_content` 上，思考一长就 `finish_reason:"length"` + 空 `content`，表现为同样提示词随机失败）：空正文且预算烧在思考上 → `max_tokens` 翻倍重试**一次**（未设 maxTokens 时兜底 ≥4096）· 两次都空 → `EMPTY` 错误且消息点明「推理模型、思考占满预算」（不是密钥/地址错）· 首次就有正文不重试 · 真·空回复（无思考、`finish=stop`）不重试，直接报「上游返回空内容」 |
   | `test/aiQuota.spec.ts` | **AI 配额（每用户每小时）的计数与失败退还**（2026-10-20 审计 P2：原来调用前扣、失败也计，上游一挂就把额度烧光并锁一小时）：逐次计数 · 达上限抛 429 · `limit<=0` 不限次 · 不同用户各自计数 · `refund` 退还一次后可再调 · 重复退还/从未调用不会退成负数 · 窗口滑过后旧计数失效 |
   | `test/loginThrottle.spec.ts` | **登录失败节流（撞库防护）**（2026-10-20 第 2 轮审计：原来 `login` 只记失败日志、不限制次数，`admin/admin123` 这种默认口令可被跑穿）：键 = `用户名|IP`（用户名去空格转小写，避免大小写各占一个窗口）· 15 分钟内失败 5 次后 `assertNotThrottled` 抛 **429** 且文案带「N 分钟后再试」· 成功一次即清零 · 窗口过期自动放开（不用重启）· 不同账号/不同 IP 互不影响（共用出口 IP 的同事不被连坐）· 单键只保留最近 `maxFailures` 条（长跑不膨胀） |
+  | `test/loginGate.spec.ts` | **登录并发闸门（过载保护）**（2026-12-02 压测：登录 bcrypt CPU 密集，吞吐恒定 ~13.5 QPS，突发并发只让延迟线性膨胀）：进程级信号量限制同时算 bcrypt 的请求数（默认 `LOGIN_MAX_CONCURRENT=4`）· 未满立即执行、结束时 `active/queued` 归零 · 满则 FIFO 排队、释放后依次放行 · 排队超 `LOGIN_ACQUIRE_TIMEOUT_MS`（默认 3000）抛 **503** · 任务抛错也在 `finally` 释放槽位 |
   | `test/projectScope.spec.ts` | **项目口径收口（跨项目 IDOR）**（2026-10-20 第 3 轮审计：`@ProjectId()` 只回答「能不能进这个项目」，不回答「URL 里这条数据的 id 属不属于它」，于是 `findUnique({ where: { id } })` 成了跨项目读/改/删的入口）：有请求上下文就补 `projectId` · 无上下文（seed/定时任务/单测）保持原样 · 调用方在 `extra` 里塞别的 `projectId` 不能放宽过滤 · 查不到抛 404 且文案不暴露「存在但不属于你」 |
 | `test/versionedLock.spec.ts` | **乐观锁的原子写入**（2026-11-23 第 24 轮审计：`assertVersion` 是「读 → 比 → 按 id 无条件 update」，两人同刻保存会**双双通过校验、后写覆盖前写**）：版本条件进 `where`、同一次写入里 `version + 1`、调用方塞的 `version` 一律被覆盖、版本不符/已删除 → **409**（不伪装成 404/500）、非 P2025 原样抛出、`include` 透传 |
 | `test/secretParams.spec.ts` | **系统参数读取白名单**（第 24 轮审计：`GET /auth/profile` 曾回吐 `sysParam.getAll()`，把 `ai.apiKey` 明文交给**任意登录用户**，违反产品口径「密钥只写不读」）：`ai.apiKey` 必过滤 · 其余键原样保留 · 返回**新对象**（不污染进程内缓存本体）· 空/脏输入不抛错 · 清单不得为空（防恒真） |

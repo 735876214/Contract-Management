@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import * as bcrypt from 'bcryptjs';
+import * as bcrypt from '@node-rs/bcrypt';
 import { PrismaClient } from '@prisma/client';
 
 import { paginate, buildResult } from '../../common/utils/helpers';
@@ -65,7 +65,7 @@ export class SystemService {
       const weak = checkPasswordStrength(data.password);
       if (weak) throw new BadRequestException(weak);
     }
-    const password = await bcrypt.hash(data.password || '123456', 10);
+    const password = await bcrypt.hash(data.password || '123456', { cost: 10 });
     const { roleIds, ...rest } = data;
     const created = await this.prisma.user.create({
       data: {
@@ -98,7 +98,7 @@ export class SystemService {
       const weak = checkPasswordStrength(password);
       if (weak) throw new BadRequestException(weak);
     }
-    const hashed = password ? await bcrypt.hash(password, 10) : undefined;
+    const hashed = password ? await bcrypt.hash(password, { cost: 10 }) : undefined;
     /**
      * 停用 / 改密都要失效旧令牌（2026-11-23）：`status` 变化会被 `JwtStrategy` 的
      * `status !== 1` 挡住，但「改密」挡不住——旧 token 还能用满 7 天。
@@ -134,7 +134,7 @@ export class SystemService {
     // 重置密码 = 管理员认为原口令已不可信：一并失效该用户的所有活跃会话
     const updated = await this.prisma.user.update({
       where: { id },
-      data: { password: await bcrypt.hash(password, 10), tokenVersion: { increment: 1 } },
+      data: { password: await bcrypt.hash(password, { cost: 10 }), tokenVersion: { increment: 1 } },
     });
     return stripPassword(updated);
   }

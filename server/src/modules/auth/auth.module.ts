@@ -6,6 +6,7 @@ import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './jwt.strategy';
 import { LoginThrottle } from './login-throttle';
+import { LoginGate } from './login-gate';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { PermissionsGuard } from './guards/permissions.guard';
 import { assertJwtSecret } from './jwt-secret';
@@ -30,7 +31,7 @@ import { assertJwtSecret } from './jwt-secret';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, JwtAuthGuard, PermissionsGuard, LoginThrottle],
-  exports: [AuthService, JwtAuthGuard, PermissionsGuard, LoginThrottle],
+  providers: [AuthService, JwtStrategy, JwtAuthGuard, PermissionsGuard, LoginThrottle, LoginGate],
+  exports: [AuthService, JwtAuthGuard, PermissionsGuard, LoginThrottle, LoginGate],
 })
 export class AuthModule {}

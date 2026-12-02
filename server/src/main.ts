@@ -12,6 +12,7 @@ import { requestContext } from './common/services/request-context';
 import { buildCorsOptions, parseCorsOrigins, describeCorsPolicy } from './common/cors';
 import { randomUUID } from 'node:crypto';
 import { runStartupSeed } from './seed';
+import { startWithCluster } from './cluster';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -74,4 +75,6 @@ async function bootstrap() {
   const prisma = app.get<PrismaClient>(PrismaClient);
   await runStartupSeed(prisma);
 }
-bootstrap();
+// 多 worker 启动器：CMS_WORKERS 未设/≤1 → 单进程（行为与改造前一致）；>1 → cluster。
+// 见 src/cluster.ts（压测 2026-12-02：单进程只读混合并发≈100 达 ~427 QPS 即饱和）。
+startWithCluster(bootstrap);
