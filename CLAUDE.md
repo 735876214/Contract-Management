@@ -117,6 +117,7 @@ cd server && npm run test:int  # DB 集成测试（47 个 spec，改金额/状�
 | [docs/report-metrics.md](docs/report-metrics.md) | **报表口径登记表**：每个金额/数量指标的唯一实现、owner 与消费方（`metricsRegistry.spec.mts` 锁定） |
 | [docs/component-api.md](docs/component-api.md) | 前端组件与后端通用服务的接口 |
 | [docs/local-storage-structure.md](docs/local-storage-structure.md) | **本地文件存储结构**：目录/命名/字段映射/读写路径/生命周期/只读审计脚本 |
+| [docs/import-export.md](docs/import-export.md) | **文件导入/导出 + 模板体系总览**：三层模板、导入中台（校验/事务/异步/幂等）、四类导出出口、统一底座与已知边界 |
 | [docs/02-数据库ER设计.md](docs/02-数据库ER设计.md) / [03-API接口清单.md](docs/03-API接口清单.md) | 数据模型 / REST 接口清单 |
 | [docs/mcp-integration.md](docs/mcp-integration.md) · [mcp/README.md](mcp/README.md) | **MCP 接入**：外部 AI 查询/导出/导入的架构决策、接口映射与用法 |
 | [docs/04-Docker镜像构建与优化.md](docs/04-Docker镜像构建与优化.md) | 镜像构建 |
