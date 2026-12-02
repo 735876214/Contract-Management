@@ -14,6 +14,7 @@ import {
   pickSupplierSnapshot,
 } from '../supplier';
 import { renderTemplate, pendingPlaceholders } from './template-render';
+import { escapeHtmlText, sanitizeRichHtml } from '../../common/utils/html-sanitize';
 import { keywordWhere } from '../../common/utils/list-where';
 import { sumAmounts } from '@cms/calc';
 
@@ -316,11 +317,24 @@ export class TemplateService {
 
     // 模板变量中配置了默认值的，作为兜底值（系统值与手工填写值优先）
     const varDefaults: Record<string, any> = {};
+    const declaredVarKeys = new Set<string>();
     (template.variables || []).forEach((v: any) => {
+      if (v.varKey) declaredVarKeys.add(String(v.varKey));
       if (v.defaultValue !== null && v.defaultValue !== undefined && v.defaultValue !== '') {
         varDefaults[v.varKey] = v.defaultValue;
       }
     });
+
+    /**
+     * 手工填写值（`formData.manual`）只接受模板**已声明**的变量键（H1 审计）。
+     * 此前 `...params.manual` 全量铺进 `values`：formData 里任何多余键（哪怕是攻击者自造的）
+     * 都会成为可替换占位符的取值，且原样注入 HTML。现在未声明的键一律丢弃。
+     */
+    const manual = params.manual || {};
+    const filteredManual: Record<string, any> = {};
+    for (const [k, v] of Object.entries(manual)) {
+      if (declaredVarKeys.has(k)) filteredManual[k] = v;
+    }
 
     // 表格占位符先生成，并据合同清单「暂定含税合价」合计计算合同额大写
     const tables = await this.buildMaterialTables(params.contractId);
@@ -368,18 +382,29 @@ export class TemplateService {
       甲方名称: (contract as any).project?.undertaker || '中国建筑第八工程局有限公司',
       乙方名称: sup.name || '',
       当前日期: fmtDate(new Date()),
-      ...(params.manual || {}),
+      ...filteredManual,
     };
 
     // 补充协议占位符：前端在 formData.supplement 中已解析好可直接注入的值（含表格 HTML 与各项汇总）
     const supp = this.parseSupplement(contract);
 
     // 占位符替换（纯函数，见 template-render.ts）：表格 → 变量 → 补充协议（同名键以先替换者为准）
+    // H1/H2 审计：`renderTemplate` 本身按契约「原样插入不转义」，故**策略在此处施加**——
+    //   · 变量值是纯文本 → 统一 HTML 转义（值里出现 <w:t>/<table> 也不会破坏文档结构）；
+    //   · 表格 HTML 与补充协议表是富文本 → 走白名单净化（保留 table/tr/td 等排版，剥离脚本/事件/外联）。
+    //   这样既堵住注入，又保住「模板变量可以是富文本/表格」的正常用法。
+    const safeValues: Record<string, string> = {};
+    for (const [k, v] of Object.entries(values)) safeValues[k] = escapeHtmlText(v);
+    const safeSupplement: Record<string, string> = {};
+    for (const [k, v] of Object.entries(supp)) safeSupplement[k] = sanitizeRichHtml(v);
     const html = renderTemplate({
       html: template.content || '',
-      tables: { 物料编码清单: tables.codeTable, 合同清单: tables.itemTable },
-      values,
-      supplement: supp,
+      tables: {
+        物料编码清单: sanitizeRichHtml(tables.codeTable),
+        合同清单: sanitizeRichHtml(tables.itemTable),
+      },
+      values: safeValues,
+      supplement: safeSupplement,
     });
 
     const pending = pendingPlaceholders(html);
