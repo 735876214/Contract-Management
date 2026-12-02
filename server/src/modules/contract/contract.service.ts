@@ -9,6 +9,7 @@ import { fmtDate, startOfDay, endOfDay } from '@cms/calc/time';
 import { paginate, buildResult, assertVersion, versionedUpdate } from '../../common/utils/helpers';
 import { round2 } from '@cms/calc/money';
 import { projectWhere } from '../../common/utils/project-scope';
+import { checkContractAmount } from '../../domain/contract-amount';
 import { pickFields } from '../../common/pick-fields';
 import { DictService } from '../dict';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
@@ -1263,11 +1264,10 @@ export class ContractService {
    * 随后台账金额、付款比例、月度盈亏、预警全部按错值派生（且很难回溯是哪条合同污染的）。
    */
   private assertAmountAndRate(amount: unknown, taxRatePct: unknown): void {
-    if (amount !== undefined && amount !== null && amount !== '') {
-      const amt = num(amount);
-      if (amt === null) throw new BadRequestException(`合同金额不是有效数字：${String(amount)}`);
-      if (amt < 0) throw new BadRequestException('合同金额不能为负数');
-    }
+    // 金额：非负 + 有效数字 + 业务上限（1e15），判定纯函数见 domain/contract-amount.ts
+    // （2026-12-02 渗透：补上限，挡 9e15 落库 / 1e308 超精度变 500）
+    const amountCheck = checkContractAmount(amount);
+    if (!amountCheck.ok) throw new BadRequestException(amountCheck.error);
     if (taxRatePct !== undefined && taxRatePct !== null && taxRatePct !== '') {
       const rate = num(taxRatePct);
       if (rate === null) throw new BadRequestException(`税率不是有效数字：${String(taxRatePct)}`);
