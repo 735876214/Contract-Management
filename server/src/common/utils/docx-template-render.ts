@@ -41,7 +41,7 @@ export function renderDocxTemplate(templateBuf: Buffer | Uint8Array, data: DocxR
     const msg = e?.properties?.errors
       ? e.properties.errors.map((x: any) => x?.properties?.explanation || x?.message).join('; ')
       : e?.message || String(e);
-    throw new Error(`Word 模板解析失败：${msg}`);
+    throw new Error(`Word 模板解析失败：${msg}`, { cause: e });
   }
 
   doc.render(data as any);
