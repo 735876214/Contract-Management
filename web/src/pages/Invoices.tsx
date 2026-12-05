@@ -23,6 +23,13 @@ import { LIST_PATHS } from '@/constants/listPaths';
 
 const money = (v: any) => formatMoney(v);
 
+/**
+ * 二维码识别后新行的默认税率（百分数，13 = 13%）。
+ * 原为字面量 13 散落在 setItems 里（2026-12-05 代码质量审查 P2）：识别结果不一定带税率，
+ * 用命名常量标出「这是默认猜测值、用户仍需逐行确认」，避免魔法数字难追溯。
+ */
+const DEFAULT_RECOGNIZE_TAX_RATE_PCT = 13;
+
 /** 列表与「收票登记/编辑」是同一路由的两种形态（`?editor=new|<id>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = LIST_PATHS.invoice;
 
@@ -563,7 +570,7 @@ function BatchRecognizeModal({ open, contractOptions, onClose, onDone }: {
           error: r.error,
           ...(r.ok ? r.data : {}),
           contractId: undefined,
-          taxRatePct: 13,
+          taxRatePct: DEFAULT_RECOGNIZE_TAX_RATE_PCT,
           goodsCategory: undefined,
         })),
       );
