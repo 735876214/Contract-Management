@@ -225,11 +225,19 @@ const COMMON_UTILS_ALLOWLIST = new Set([
   'assert-permission.ts',
   'csv.ts',
   'doc-vars.ts',
+  // Word 导出链的通用件（html-to-docx→docxtemplater/docx 迁移配套，零业务口径）：
+  // - docx-patch.ts：在任意基础 docx 之上打底层 XML 补丁（页边距/页眉/页脚 PAGE 域）；
+  // - docx-template-render.ts：docxtemplater 渲染器（把变量填进 .docx 模板的 {占位符}）；
+  // - html-to-docx-blocks.ts：受限 HTML → docx 分块构建器（存量 HTML 模板转 .docx）；
+  // - html-sanitize.ts：导出 HTML 的净化/转义（纯函数，可被 .mts spec 直接加载）。
   'docx-patch.ts',
+  'docx-template-render.ts',
   'error-envelope.ts',
   'excel-sheet.ts',
   'group-sum.ts',
   'helpers.ts',
+  'html-sanitize.ts',
+  'html-to-docx-blocks.ts',
   'import-parse.ts',
   'import-result.ts',
   'import-task.ts',
