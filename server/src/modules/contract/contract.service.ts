@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { normalizeContractDecimals } from './contract-decimals';
 import * as path from 'node:path';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 
 import { checkFileUrl } from '../../common/utils/safe-url';
 import { num } from '@cms/calc/numeric';
