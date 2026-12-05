@@ -115,13 +115,15 @@ export interface LlmCallResult {
 }
 
 export class LlmError extends Error {
-  constructor(
-    message: string,
-    readonly kind: 'NOT_CONFIGURED' | 'TIMEOUT' | 'HTTP' | 'EMPTY',
-    readonly status?: number,
-  ) {
+  readonly kind: 'NOT_CONFIGURED' | 'TIMEOUT' | 'HTTP' | 'EMPTY';
+  readonly status?: number;
+  // 不用构造函数参数属性（`readonly kind: ...`）：Node 的 `.mts` 原生类型擦除不支持该语法，
+  // 而 `server/test/*.spec.mts` 直接加载本文件（见 testing.md）。显式字段赋值等价且可被擦除。
+  constructor(message: string, kind: 'NOT_CONFIGURED' | 'TIMEOUT' | 'HTTP' | 'EMPTY', status?: number) {
     super(message);
     this.name = 'LlmError';
+    this.kind = kind;
+    this.status = status;
   }
 }
 
@@ -281,6 +283,74 @@ export function stripFence(text: string): string {
   const raw = String(text ?? '').trim();
   const m = /^``(?:markdown|md)?\s*([\s\S]*?)\s*``$/i.exec(raw);
   return (m ? m[1] : raw).trim();
+}
+
+/** 拼出 embeddings 地址：与 chat 同源，`/v1` 带不带都认 */
+export function embeddingsUrl(baseUrl: string): string {
+  const base = String(baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (!base) return '';
+  return /\/v1$/i.test(base) ? `${base}/embeddings` : `${base}/v1/embeddings`;
+}
+
+/**
+ * **文本向量化**（阶段 0 / pgvector 底座）：调 OpenAI 兼容的 `POST /v1/embeddings`。
+ *
+ * 与 chat 同源、同一把 key（`product-decisions`：「不做 provider 抽象层」依旧成立——
+ * embedding 也是一个 OpenAI 兼容端点，切换只改模型名/地址）。
+ *
+ * 硬约束：
+ * 1. **超时必须可控**：AbortController 兜底，绝不让挂起的上游拖住事件循环；
+ * 2. **批量入参**：`input` 可传多段文本，返回等长向量数组（灌库时按批，减少往返）；
+ * 3. **维度校验**：返回值维度与调用方声明不一致 → 抛错（维度错配会让整个向量库废掉）。
+ *
+ * `fetchImpl` 显式注入：单测用假上游替换，不打真网（与 `chatJson` 同一约定）。
+ */
+export async function embedText(
+  fetchImpl: typeof fetch,
+  opts: { baseUrl: string; apiKey: string; model: string; timeoutMs: number; dim?: number },
+  input: string | string[],
+): Promise<number[][]> {
+  const url = embeddingsUrl(opts.baseUrl);
+  if (!url || !opts.apiKey || !opts.model) {
+    throw new LlmError('向量化未配置（缺少接口地址 / API Key / 模型名）', 'NOT_CONFIGURED');
+  }
+  const texts = (Array.isArray(input) ? input : [input]).map((t) => String(t ?? ''));
+  if (texts.length === 0) return [];
+  const budget = Math.max(1000, opts.timeoutMs);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), budget);
+  try {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${opts.apiKey}` },
+      body: JSON.stringify({ model: opts.model, input: texts, encoding_format: 'float' }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw new LlmError(`向量化上游返回 ${res.status}：${detail.slice(0, 300)}`, 'HTTP', res.status);
+    }
+    const body: any = await res.json().catch(() => null);
+    const arr = body?.data;
+    if (!Array.isArray(arr) || arr.length !== texts.length) {
+      throw new LlmError('向量化上游返回的条数与输入不一致', 'EMPTY');
+    }
+    const vecs: number[][] = arr.map((d: any) => (Array.isArray(d?.embedding) ? d.embedding.map(Number) : []));
+    if (vecs.some((v) => v.length === 0)) throw new LlmError('向量化上游返回空向量', 'EMPTY');
+    if (opts.dim && vecs.some((v) => v.length !== opts.dim)) {
+      throw new LlmError(
+        `向量维度不符：期望 ${opts.dim}，实际 ${vecs[0].length}（换 embedding 模型必须同步 AI_EMBEDDING_DIM 并重灌向量库）`,
+        'EMPTY',
+      );
+    }
+    return vecs;
+  } catch (e: any) {
+    if (e instanceof LlmError) throw e;
+    if (e?.name === 'AbortError') throw new LlmError(`向量化超时（>${Math.round(budget / 1000)}s）`, 'TIMEOUT');
+    throw new LlmError(`向量化失败：${e?.message || '网络异常'}`, 'HTTP');
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

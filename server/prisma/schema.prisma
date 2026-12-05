@@ -1959,3 +1959,38 @@ model AiAnalyticsReport {
   // 问答历史按 answerMode='chat' 过滤，报告历史不过滤 → 让两者都走索引
   @@index([createdBy, answerMode, createdAt])
 }
+
+
+/// 向量检索底座（阶段 0 / pgvector）：把业务文本块向量化入库，供语义检索（列 5）与
+/// 以图搜物（列 6，图片经文本描述向量化）复用。**只读检索**：写入口仅 embedding-store，
+/// 检索必经 vector-search（显式 projectId 隔离）。设计口径见 docs/ai-application-matrix-plan.md 阶段 0。
+///
+/// 为什么向量列是 `Unsupported("vector(N)")`：Prisma 5 不原生支持 pgvector 类型，
+/// Prisma 读不到它（生成的 client 不含该字段），读写一律走 `$queryRaw`/`$executeRaw`。
+/// N（维度）由 embedding 模型决定，本仓默认 1024（bge-m3 / text-embedding-3-small 等均可设），
+/// 建表时按 AI_EMBEDDING_DIM 固定；换模型改维度 = 新迁移（历史不兼容，必须重灌）。
+model AiEmbedding {
+  id        String  @id @default(cuid())
+  /// 项目隔离键（检索必须显式带，沿用全仓铁律）
+  projectId String
+  /// 来源域，如 contract / supplier / material / settlement（对应矩阵列 5 的可检索对象）
+  source    String
+  /// 源记录主键（如 contractId / supplierId），用于回查与去重
+  refId     String
+  /// 同一记录的文本块序号（长文分段；短记录恒为 0）
+  chunk     Int     @default(0)
+  /// 原文（供混合检索的关键词路径与结果回显；不对外当唯一事实源）
+  content   String  @db.Text
+  /// 向量化所用模型名（如 bge-m3），换模型时据此区分/重灌
+  model     String
+  /// 维度快照（与 Unsupported 列一致；便于查询层校验，不依赖读 vector 列）
+  dim       Int
+  /// 向量列（pgvector）。Prisma 不读该字段，读写走原始 SQL
+  vector    Unsupported("vector(1024)")?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, source, refId, chunk, model])
+  @@index([projectId, source])
+  @@index([model])
+}

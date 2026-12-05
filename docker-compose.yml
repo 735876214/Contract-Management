@@ -35,7 +35,7 @@
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     container_name: cms-postgres
     init: true                   # tini 作 PID1：回收 docker exec 进去的短命进程（与 dev compose 保持一致）
     restart: unless-stopped
