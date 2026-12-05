@@ -35,7 +35,8 @@ const MAX_SIZE = 20 * 1024 * 1024;
  * - 需求 2.3：签章时选择的签订日期覆盖合同主表签订日期
  */
 export default function ContractQuery() {
-  const [, setRows] = useState<any[]>([]);
+  // 原 `const [, setRows] = useState<any[]>([])` 是只写不读的死状态（setRows 仅在 fetcher 里调用、
+  // 值从不被读），重构遗留已删除（2026-12-05 代码质量审查 P1-3）。
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [listRefresh, setListRefresh] = useState(0);
   const refreshList = useCallback(() => setListRefresh((k) => k + 1), []);
@@ -74,7 +75,6 @@ export default function ContractQuery() {
     const res: any = await contractApi.published(req);
     const data = res?.data ?? res;
     const list = Array.isArray(data) ? data : data?.list || [];
-    setRows(list);
     return { list, total: Array.isArray(data) ? list.length : data?.total ?? list.length };
   }, []);
 
