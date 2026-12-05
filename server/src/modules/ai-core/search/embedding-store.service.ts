@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { AiSettingService } from '../ai-setting.service.ts';
 import { aiEmbeddingEnabled } from '../ai-config.ts';
@@ -43,12 +43,32 @@ export interface UpsertResult {
 }
 
 @Injectable()
-export class EmbeddingStoreService {
+export class EmbeddingStoreService implements OnModuleInit {
   private readonly logger = new Logger(EmbeddingStoreService.name);
   constructor(
     private readonly prisma: PrismaClient,
     private readonly setting: AiSettingService,
   ) {}
+
+  /**
+   * 运行期幂等创建 HNSW 近似最近邻索引（**不在迁移里建**，见迁移文件第 5 段说明：
+   * Prisma `migrate diff --exit-code` 无法表达 HNSW 索引，会把它判成漂移）。
+   * 只在 `vector` 扩展可用时建；空表上极快；`IF NOT EXISTS` 保证重复启动不报错。
+   * 失败只记日志、不阻断启动（没索引检索仍可用，只是精确扫描慢一些）。
+   */
+  async onModuleInit(): Promise<void> {
+    try {
+      const rows = await this.prisma.$queryRawUnsafe<Array<{ ok: boolean }>>(
+        `SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') AS ok`,
+      );
+      if (!rows?.[0]?.ok) return; // 未装 pgvector：不建索引（迁移也会在前面失败，这里仅防御）
+      await this.prisma.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "AiEmbedding_vector_hnsw_idx" ON "AiEmbedding" USING hnsw ("vector" vector_cosine_ops)`,
+      );
+    } catch (e: any) {
+      this.logger.warn(`HNSW 索引幂等创建失败（不影响检索可用性）：${e?.message || e}`);
+    }
+  }
 
   /**
    * 批量写入/更新（upsert）。同一 (projectId, source, refId, chunk, model) 覆盖旧向量。
