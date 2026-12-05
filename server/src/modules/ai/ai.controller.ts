@@ -520,6 +520,31 @@ export class AiController {
   }
 
   /**
+   * **内容安全（列 3）**：扫描/脱敏正文里的敏感信息（身份证/手机/银行账号/信用代码/邮箱）。
+   * 纯规则识别，不调模型。`mode=scan` 只报命中，`mode=redact` 返回脱敏正文。权限：ai:view。
+   */
+  @RequirePermissions('ai:view')
+  @Post('content/redact')
+  // @body: typed=inline
+  contentRedact(@Body() body: { text?: string; mode?: 'scan' | 'redact' }, @CurrentUser() user: JwtUser) {
+    return this.aiBase.redactContent({ text: body?.text, mode: body?.mode }, user);
+  }
+
+  /**
+   * **供应商推荐排序（列 10）**：按特征加权打分（当前合作规模有数据，其余缺失如实标注）。
+   * 只读、规则打分、不调模型。权限：路由 ai:view，service contract:view。
+   */
+  @RequirePermissions('ai:view')
+  @Get('recommend/supplier')
+  recommendSupplier(
+    @Query() query: { limit?: number },
+    @ProjectId() projectId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.aiBase.recommendSuppliers({ limit: query?.limit }, projectId, user);
+  }
+
+  /**
    * 供应链运营全景（课题 7-11）——**只读**，不写库、不发通知。
    *
    * 与前三个预警不同：它是**跨项目**的，所以不接 `@ProjectId()`——项目集合由前端显式传

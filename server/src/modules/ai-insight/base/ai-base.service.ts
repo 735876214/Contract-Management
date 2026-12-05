@@ -6,6 +6,8 @@ import { EmbeddingStoreService } from "../../ai-core/search/embedding-store.serv
 import { buildProfile, type ProfileSummary } from "../../ai-core/profile.ts";
 import { forecastNext, FORECAST_METHODS, type ForecastPoint, type ForecastMethod } from "../../ai-core/forecast.ts";
 import { centsToYuan, moneyToCents } from "../../ai-core/common/money.ts";
+import { redactText, scanSensitive, summarizeSensitive } from "../../ai-core/content-safety.ts";
+import { rankCandidates, SUPPLIER_RECOMMEND_WEIGHTS, type ScoredCandidate, type RankedCandidate } from "../../ai-core/recommend.ts";
 import {
   loadSupplierProfileFacts,
   loadSettlementMonthlySeries,
@@ -89,6 +91,68 @@ export class AiBaseService {
       months: months.length,
       history: months.map((m) => ({ month: m, amount: centsToYuan(byMonth.get(m)!) })),
       forecast: { ...point, valueYuan: point.value.toFixed(2) } as ForecastPoint & { valueYuan: string },
+    };
+  }
+
+  /**
+   * 内容安全（列 3）：扫描并脱敏一段正文里的敏感信息（身份证/手机/银行账号/信用代码/邮箱）。
+   * 纯函数识别+掩码，不调模型（红线：判定走规则）。供报告导出前/上传件预审调用。
+   */
+  redactContent(params: { text?: string; mode?: 'scan' | 'redact' }, user: any) {
+    assertPermission(user, 'ai:view', '内容安全扫描需要 AI 查看权限');
+    const text = String(params.text ?? '');
+    if (params.mode === 'scan') {
+      const hits = scanSensitive(text);
+      return { mode: 'scan', total: hits.length, counts: summarizeSensitive(hits), hits };
+    }
+    const { text: redacted, hits } = redactText(text);
+    return { mode: 'redact', total: hits.length, counts: summarizeSensitive(hits), redacted, hits };
+  }
+
+  /**
+   * 供应商推荐排序（列 10）：按特征加权打分（历史履约/报价竞争力/合作年限/主数据完整度）。
+   *
+   * 阶段 3 口径：只做**规则打分**（特征由本方法从已有事实推出），不调模型、不写库。
+   * 特征缺失记入 missingFeatures（前端提示"信息不足"），不当作"最差"。
+   * 说明：履约/价格特征需历史数据，当前从"签约额占比 + 主数据完整度"可算的特征先上线；
+   * 报价竞争力等留待接入历史报价（后续工单），此处按"缺失"处理并如实标注。
+   */
+  async recommendSuppliers(params: { limit?: number }, projectId: string, user: any): Promise<{ generatedAt: string; ranked: RankedCandidate[]; weights: typeof SUPPLIER_RECOMMEND_WEIGHTS; note: string }> {
+    assertPermission(user, 'contract:view', '供应商推荐会暴露合同金额，需要「合同-查看」权限');
+    const facts = await loadSupplierProfileFacts(this.prisma, projectId);
+    // 汇总每个供应商的签约额与笔数
+    const agg = new Map<string, { label: string; cents: bigint; count: number }>();
+    for (const f of facts) {
+      if (!f.key) continue;
+      const cur = agg.get(f.key) ?? { label: f.label || f.key.slice(0, 8), cents: 0n, count: 0 };
+      const c = moneyToCents(f.amount) ?? 0n;
+      cur.cents += c > 0n ? c : 0n;
+      cur.count += 1;
+      agg.set(f.key, cur);
+    }
+    const maxCents = [...agg.values()].reduce((m, v) => (v.cents > m ? v.cents : m), 0n);
+    const cands: ScoredCandidate[] = [...agg.entries()].map(([id, v]) => {
+      const share = maxCents > 0n ? Number((v.cents * 10000n) / maxCents) / 10000 : 0;
+      return {
+        id,
+        label: v.label,
+        features: [
+          // 合作规模（签约额相对最大者，0..1）——"合作年限/合作次数"当前用规模代理
+          { name: '合作规模', value: share, weight: SUPPLIER_RECOMMEND_WEIGHTS.history },
+          // 履约与报价竞争力当前无历史数据 → 缺失，如实标注
+          { name: '历史履约', value: null, weight: SUPPLIER_RECOMMEND_WEIGHTS.fulfillment },
+          { name: '报价竞争力', value: null, weight: SUPPLIER_RECOMMEND_WEIGHTS.price },
+          // 主数据完整度暂不深入取，标缺失（后续接入 supplier 完整字段）
+          { name: '主数据完整度', value: null, weight: SUPPLIER_RECOMMEND_WEIGHTS.completeness },
+        ],
+      };
+    });
+    const ranked = rankCandidates(cands).slice(0, params.limit && params.limit > 0 ? params.limit : undefined);
+    return {
+      generatedAt: new Date().toISOString(),
+      ranked,
+      weights: SUPPLIER_RECOMMEND_WEIGHTS,
+      note: '当前仅"合作规模"特征有数据，履约/报价/完整度因缺少历史数据按缺失处理（名次仅供参考，不代表综合最优）',
     };
   }
 }
