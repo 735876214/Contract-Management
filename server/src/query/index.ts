@@ -22,6 +22,8 @@ export {
 
 export { loadAnomalyChainChildren, loadAnomalyChainParent, loadAnomalyChainSeed, loadAnomalyRows } from './ai-anomaly-queries';
 
+export { loadSupplierAlertRows } from './ai-supplier-alert-queries';
+
 export { loadAiDatasetBundle, loadAiProjectCoreGroups, loadAiScopedProjects } from './ai-dataset-queries';
 
 export {

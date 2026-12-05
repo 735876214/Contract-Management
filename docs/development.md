@@ -122,7 +122,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（136 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（139 个 spec，无 DB，**CI 门禁**） |
 | server | `npm run test:int` | **DB 集成测试**（47 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
@@ -249,6 +249,9 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
    | `test/aiForecast.spec.mts` | **预测底座—确定性统计预测**（阶段 0 / 矩阵列 8）：移动平均（最近 N 期均值、null 跳过不当 0、全空返 null、样本不足用全部）· 线性趋势（等差外推、下降趋势如实为负、单点 confidence 0、缺月用原始下标不压缩）· 季节分解（完美周期可预测、样本不足退回移动平均、全空返 null）· 统一入口（默认移动平均、未知方法退回不抛错） |
    | `test/aiProfile.spec.mts` | **画像底座—维度聚合**（阶段 0 / 矩阵列 7）：按 key 聚合笔数/金额合计/平均/最大/最近日期 · 金额占比合计为 1 且单项正确 · amount 为 null 计入笔数但不并入金额 · 全部无金额时 note 提示且 grandTotal 0 · 默认按金额降序（无金额排末尾）· limit 截断 · 空 key 跳过 · 同 key 不同 label 取先到的有效 label |
    | `test/aiAgentFramework.spec.mts` | **Agent 执行框架—规划校验与两阶段确认**（阶段 0 / 矩阵列 11 底座）：白名单校验（未知工具拒绝）· 写工具需人确认、只读不需 · 必填参数缺失 → 失败并带步号 · **DANGER 高危工具一律拒绝自动执行** · 计划指纹对参数键顺序不敏感、参数变则指纹变 · 确认令牌与指纹绑定（确认后被篡改 → 拒绝执行，防"确认 A 执行 B"）· 空令牌拒绝 |
+   | `test/aiSupplierAlerts.spec.mts` | **供应商主数据异常预警**（阶段 1 / 矩阵列 9·课题 1-9/2-9；纯函数 `ai-insight/alerts/rules-supplier.ts`）：名称规范化（去公司后缀/括号内容/全角分隔符，不同名不误并）· 停用供应商仍有未完成合同 → HIGH · 启用中缺关键字段（银行账号/法人/联系方式）→ MEDIUM · 规范化名称相同 → 疑似重复各成员各报一条 · 干净数据 0 命中 · HIGH 优先 · 两次调用逐字相同 |
+   | `test/aiOpsAlerts.spec.mts` | **项目运营异常预警**（阶段 1 / 矩阵列 9·课题 7-9；纯函数 `ai-insight/alerts/rules-operations.ts`）：签约超 N 天无结算命中 · 阈值内不报 · 已结算 0 开票超期命中 · 成本>结算倒挂 HIGH 且金额正确 · 无成本数据进 notEvaluated 不误判 · 单供应商占比≥阈值命中 · 干净项目 0 命中 · HIGH 优先 · 基准日 asOf 注入不读系统时钟 |
+   | `test/aiReview.spec.mts` | **单据字段完整性预审**（阶段 1 / 矩阵列 2·4·课题 1-2/2-2/5-2/6-2；纯函数 `ai-insight/review/review-service.ts`）：必填校验 · USCC/手机/邮箱格式（空值跳过、非法报错）· 结算单据表头=Σ明细（分比较、容差内通过、超容差报错、空明细/缺数量/表头为空报错）· 验收单据实收超应收仅 WARN、收货早于下单 ERROR、缺实收数量 ERROR |
   | `test/aiPurposeModel.spec.mts` | **AI 用途级模型解析**（2026-10-23 需求：不同用途用不同模型）：四个用途（表单核验/文件登记/汇报材料/异常预警）码与环境变量名唯一且格式锁定 · 存储键 `ai.model.<用途>` 不侵占原有 `ai.*` 四键 · 未指定用途 → 全部等于全局模型且来源标 `default`（老部署只配全局的行为不变）· 取值链 **页面登记 > 用途环境变量 `AI_MODEL_<用途>` > 全局 `ai.model`** · 页面空串/空白 = 未覆盖（回落而非「用空模型」） · `aiModelFor()` 缺值回落全局（调用点拿不到空串） · **`enabled` 判据不变**：只配了某用途、全局模型为空 → 仍不启用 · 对外快照含 `models` 但不含 apiKey、未启用时不下发任何模型名 |
   | `test/aiAnomalyPayment.spec.mts` | **AI 预警「结算/付款异常」的 8 条规则**（矩阵课题 6-9；纯函数，`server/src/modules/ai-insight/anomaly/`）：金额全程 `bigint` 分（`Decimal(18,2)` 超 2^53 不丢精度 · 分位半进位 · **未填 ≠ 0** · 付款比例只认 0~1 小数，`13` 这种「百分数误填」必须 null 而不是 13 倍）· 夹具**双向对锁**（脏数据 8 条规则各命中、共 10 条；净数据 0 命中——防误报比防漏报更要紧）· `DRAFT` 结算与 `FAILED/REFUNDED` 付款不计入累计 · 付款**恰好等于**比例上限不算超付、超容差才报 · 跨单累计超清单量才判（没有清单量口径 → 记 `notEvaluated`）· 缺口径必须显式说出来（**0 命中 ≠ 账没问题**）· 输出确定性（两次调用逐字相同、HIGH 全排在 MEDIUM 之前） |
   | `test/aiAnomalyPrompt.spec.mts` | **AI 预警的阈值解析 + 措辞兜底**（同一模块，`anomaly-config.ts` / `anomaly-prompt.ts`）：系统参数 `ai.anomaly.*` 全空取默认值 · `0/false/off` 认作关 · **非法值回落并留 problem**（不静默变成「永不报」）· 金额容差按元→分、`0` 合法（严格相等）、负数与非数回落 · 数量容差夹 0~100、Jaccard 夹 0~1 · 默认值表必须覆盖全部键 · **数字对账**：模型结论里出现 `facts` 之外的数字即判编造（`HT-2026-001` 这类单据编号里的数字**不**误判）· 允许 0~10 计数词 · 兜底文案把「0 命中」与「N 条规则未判定」分得开（**0 命中 ≠ 账没问题**）· 提示词含铁律「不得计算任何新的数字」「不得给法律/税务定性」 |

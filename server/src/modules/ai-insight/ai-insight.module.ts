@@ -11,6 +11,7 @@ import { AnalyticsStore } from './analytics/analytics-store.service.ts';
 import { ChatRunService } from './analytics/chat-run.service.ts';
 import { DatasetCollector } from './analytics/dataset-collector.service.ts';
 import { IntentService } from './intent/intent.service.ts';
+import { AlertsService } from './alerts/alerts.service.ts';
 
 /**
  * **AI 只读分析模块**：数据集/经营分析、异常预警、供应链全景（SCM）、报告、字段取值。
@@ -33,6 +34,7 @@ import { IntentService } from './intent/intent.service.ts';
     ChatRunService,
     DatasetCollector,
     IntentService,
+    AlertsService,
   ],
   exports: [
     AiService,
@@ -45,6 +47,7 @@ import { IntentService } from './intent/intent.service.ts';
     ChatRunService,
     DatasetCollector,
     IntentService,
+    AlertsService,
   ],
 })
 export class AiInsightModule {}

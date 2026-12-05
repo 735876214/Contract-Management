@@ -20,7 +20,7 @@ import { AiSettingService } from '../ai-core/ai-setting.service.ts';
 import type { AiSettingInput, AiSettingTestInput } from '../ai-core/ai-setting.service.ts';
 import { RegisterService, type RegisterConfirmInput } from '../ai-fill/index.ts';
 import { ReportService } from '../ai-insight/index.ts';
-import { AnomalyService, type PaymentAnomalyQuery } from '../ai-insight/index.ts';
+import { AnomalyService, type PaymentAnomalyQuery, AlertsService, type SupplierAlertResult } from '../ai-insight/index.ts';
 import { QuoteService, type QuoteAnomalyQuery } from '../ai-fill/index.ts';
 import { FulfillmentService, type FulfillmentAnomalyQuery } from '../ai-fill/index.ts';
 import { ScmService, type ScmAnalysisQuery } from '../ai-insight/index.ts';
@@ -83,6 +83,7 @@ export class AiController {
     private register: RegisterService,
     private report: ReportService,
     private anomaly: AnomalyService,
+    private alerts: AlertsService,
     private quote: QuoteService,
     private fulfillment: FulfillmentService,
     private scm: ScmService,
@@ -442,6 +443,19 @@ export class AiController {
     @CurrentUser() user: JwtUser,
   ) {
     return this.fulfillment.fulfillment(query || {}, projectId, user);
+  }
+
+  /**
+   * 供应商主数据异常预警（课题 1-9 供应商认证/状态异常 + 2-9 重复建档）——**只读**。
+   *
+   * 权限：路由层 `ai:view`；命中项带供应商主数据，service 里再要 `contract:view`。
+   * 覆盖当前字段能判定的项：停用供应商仍有未完成合同、关键主数据缺失、疑似重复建档。
+   * （资质到期需先加资质子表，当前字段无法判定，服务不臆造「有效期」数据。）
+   */
+  @RequirePermissions('ai:view')
+  @Get('alerts/supplier')
+  supplierAlerts(@ProjectId() projectId: string, @CurrentUser() user: JwtUser): Promise<SupplierAlertResult> {
+    return this.alerts.supplierAlerts(projectId, user);
   }
 
   /**

@@ -18,6 +18,8 @@ export type { PaymentAnomalyQuery } from './anomaly/anomaly.service.ts';
 export { FieldResolverService } from './field-resolver.service.ts';
 export { IntentService } from './intent/intent.service.ts';
 export { ReportService } from './report.service.ts';
+export { AlertsService } from './alerts/alerts.service.ts';
+export type { SupplierAlertResult } from './alerts/alerts.service.ts';
 // 口径提示词目录：对外（MCP prompts）暴露同一份正文，不复制第二份
 export { AI_PROMPT_CATALOG, AI_PROMPT_MAP, listAiPrompts, renderAiPrompt } from './prompt-catalog.ts';
 // 口径上下文（MCP resources + 站内问数工具共用；放这里是因为 chat 工具要读它，
