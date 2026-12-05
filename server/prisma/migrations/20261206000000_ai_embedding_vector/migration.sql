@@ -31,6 +31,9 @@ CREATE UNIQUE INDEX "AiEmbedding_projectId_source_refId_chunk_model_key"
 CREATE INDEX "AiEmbedding_projectId_source_idx" ON "AiEmbedding"("projectId", "source");
 CREATE INDEX "AiEmbedding_model_idx" ON "AiEmbedding"("model");
 
--- 5) HNSW 近似最近邻索引（余弦距离）。空表上建索引很快；数据量上来后比 ivfflat 免训练更省心。
-CREATE INDEX "AiEmbedding_vector_hnsw_idx"
-  ON "AiEmbedding" USING hnsw ("vector" vector_cosine_ops);
+-- 5) HNSW 近似最近邻索引**不在本迁移里建**。
+--    原因：Prisma 的 `migrate diff --exit-code`（CI 迁移完整性门禁）无法在 schema.prisma 里表达
+--    HNSW 索引，会把迁移里多出来的这个索引判成漂移（"Removed index on columns (vector)"）而红。
+--    改为运行期幂等创建：`EmbeddingStoreService.onModuleInit()` 用 `CREATE INDEX IF NOT EXISTS ... USING hnsw`
+--    建（空表上极快，且带 IF NOT EXISTS 不会重复建）。索引定义：
+--      CREATE INDEX "AiEmbedding_vector_hnsw_idx" ON "AiEmbedding" USING hnsw ("vector" vector_cosine_ops);
