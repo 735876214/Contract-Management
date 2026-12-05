@@ -64,7 +64,7 @@ name: cms-dev
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     container_name: cms-postgres-dev
     init: true                   # 回收僵尸进程（docker exec 进去敲 psql 等短命命令也不会留 defunct）
     environment:
