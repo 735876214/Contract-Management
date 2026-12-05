@@ -93,7 +93,7 @@ export function sanitizeRichHtml(html: unknown): string {
   const src = String(html ?? '');
   if (!src) return '';
   // 先整体掐掉注释，避免注释里的标签干扰
-  let s = src.replace(/<!--[\s\S]*?-->/g, '');
+  const s = src.replace(/<!--[\s\S]*?-->/g, '');
 
   // 逐段扫描：<...> 与文本交替
   let out = '';
