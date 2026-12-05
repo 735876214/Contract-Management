@@ -18,7 +18,7 @@ import { AiService, AnalyticsService, ChatRunService, listAiPrompts, renderAiPro
 import { listContextDocs, renderContextDoc } from '../ai-insight/index.ts';
 import { AiSettingService } from '../ai-core/ai-setting.service.ts';
 import type { AiSettingInput, AiSettingTestInput } from '../ai-core/ai-setting.service.ts';
-import { RegisterService, type RegisterConfirmInput } from '../ai-fill/index.ts';
+import { RegisterService, type RegisterConfirmInput, AgentService } from '../ai-fill/index.ts';
 import { ReportService } from '../ai-insight/index.ts';
 import { AnomalyService, type PaymentAnomalyQuery, AlertsService, type SupplierAlertResult, AiBaseService } from '../ai-insight/index.ts';
 import { QuoteService, type QuoteAnomalyQuery } from '../ai-fill/index.ts';
@@ -85,6 +85,7 @@ export class AiController {
     private anomaly: AnomalyService,
     private alerts: AlertsService,
     private aiBase: AiBaseService,
+    private agent: AgentService,
     private quote: QuoteService,
     private fulfillment: FulfillmentService,
     private scm: ScmService,
@@ -542,6 +543,38 @@ export class AiController {
     @CurrentUser() user: JwtUser,
   ) {
     return this.aiBase.recommendSuppliers({ limit: query?.limit }, projectId, user);
+  }
+
+  /**
+   * **Agent 计划（列 11）**：提交一份步骤计划，校验工具白名单/必填参数，返回是否需要确认与令牌。
+   * 只做校验、不执行；写操作必须拿到 confirmToken 再调 execute。权限：ai:use。
+   */
+  @RequirePermissions('ai:use')
+  @Post('agent/plan')
+  // @body: typed=inline
+  agentPlan(@Body() body: { steps?: Array<{ tool: string; args: Record<string, unknown> }> }) {
+    return this.agent.plan(Array.isArray(body?.steps) ? body!.steps : []);
+  }
+
+  /**
+   * **Agent 执行（列 11）**：执行一份计划。写工具必须带与计划指纹一致的 `confirmToken`，
+   * 且只走 owner 模块写入原语（SupplierService.create）。全程由 operation-log 拦截器留痕。
+   * 权限：路由 ai:use，service 另需 supplier:create。
+   */
+  @RequirePermissions('ai:use')
+  @Post('agent/execute')
+  // @body: typed=inline
+  agentExecute(
+    @Body() body: { steps?: Array<{ tool: string; args: Record<string, unknown> }>; confirmToken?: string },
+    @ProjectId() projectId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.agent.execute(
+      Array.isArray(body?.steps) ? body!.steps : [],
+      String(body?.confirmToken ?? ''),
+      projectId,
+      user,
+    );
   }
 
   /**
