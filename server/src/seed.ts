@@ -18,17 +18,36 @@ import {
  * - 凭据可通过环境变量 DEFAULT_ADMIN_USERNAME / DEFAULT_ADMIN_PASSWORD 覆盖。
  * - 任何数据库异常都只记录日志、不向上抛错，避免阻塞后端启动。
  *
+ * 安全（2026-12-05 代码质量审查 P2）：**生产环境不允许用源码兜底的弱口令建超管**。
+ * 原实现缺省 `DEFAULT_ADMIN_PASSWORD || 'admin123'`，空库首次启动即用弱口令建出一个
+ * 超级管理员，若部署方忘记改密即成公开后门。现在：
+ * - `NODE_ENV=production` 且未显式配置 `DEFAULT_ADMIN_PASSWORD` → **拒绝播种**并大声报错，
+ *   要求运维先设置强口令环境变量（或先手工建号）后重启；
+ * - 非生产环境保留便捷默认口令，便于本地开发/CI。
+ *
  * @param prisma 从 Nest DI 取出的 PrismaClient 实例
  */
 export async function seedAdmin(prisma: PrismaClient): Promise<void> {
   const username = process.env.DEFAULT_ADMIN_USERNAME || 'admin';
-  const password = process.env.DEFAULT_ADMIN_PASSWORD || 'admin123';
+  const envPassword = (process.env.DEFAULT_ADMIN_PASSWORD || '').trim();
+  const isProd = (process.env.NODE_ENV || '').toLowerCase() === 'production';
 
   try {
     const count = await prisma.user.count();
     if (count > 0) {
       return;
     }
+
+    // 生产环境：没有显式强口令就拒绝建超管，避免弱口令后门
+    if (isProd && !envPassword) {
+      console.error(
+        '[seed] 拒绝创建默认管理员：生产环境（NODE_ENV=production）未设置 DEFAULT_ADMIN_PASSWORD。' +
+          '请先设置强口令环境变量（或用初始化脚本手工建号）后重启。',
+      );
+      return;
+    }
+
+    const password = envPassword || 'admin123';
 
     await prisma.user.create({
       data: {
@@ -41,6 +60,9 @@ export async function seedAdmin(prisma: PrismaClient): Promise<void> {
     });
 
     console.log('[seed] 已创建默认管理员账号:', username);
+    if (isProd && envPassword) {
+      console.warn('[seed] 默认管理员使用环境变量口令创建；请登录后立即修改为独立强口令。');
+    }
   } catch (e) {
     console.error('[seed] 初始化默认管理员失败:', e);
   }

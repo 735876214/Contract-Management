@@ -879,7 +879,11 @@ export class ProcurementStageFormsService {
         secondPreTaxTotal: s?.secondPreTaxTotal ?? null,
         secondTax: s?.secondTax ?? null,
         remark: textOf(s?.remark),
-        supplierId: await resolveSupplierId(this.prisma, bidderName),
+        // 事务内必须用 tx（本函数两个调用点都在 $transaction 内传入 tx）：
+        // 用 this.prisma 会在写事务之外另开池化连接查询，连接池紧张时拖住整个写入事务（2026-12-05 代码质量审查 P1）。
+        // `tx as any` 与 settlement.service.ts 同一惯用法：Prisma.TransactionClient 不能直接赋给
+        // 形参类型 PrismaClient，但运行期交易客户端具备同样的模型委托，故按既有约定转一次。
+        supplierId: await resolveSupplierId(tx as any, bidderName),
       };
       await tx.procurementBidder.upsert({
         where: { taskId_bidderName: { taskId: task.id, bidderName } },
@@ -1004,14 +1008,18 @@ export class ProcurementStageFormsService {
     const ids = new Set(rows.map((r) => r.id));
     const price = numOf('最终确认不含税价格', { min: 0 });
 
+    // 先在事务外完成校验（含字典校验——口径：事务内不调 dict/sysParam，避免长事务持锁），
+    // 收集成待写数组；再把多行 update 放进同一个 $transaction，保证「要么全改、要么全不改」，
+    // 与 saveEvaluations 的原子口径一致（2026-12-05 代码质量审查 P1）。
+    const updates: Array<{ id: string; data: Prisma.ProcurementBidderUncheckedUpdateInput }> = [];
     for (const item of list) {
       const id = String(item?.id ?? '').trim();
       if (!id) continue;
       // 项目/任务隔离：id 必须属于本任务，否则视为越权（不静默跳过）
       if (!ids.has(id)) throw new BadRequestException('投标单位不属于该采购任务');
       const status = await this.dict.validate(DICT_TYPES.BIDDER_STATUS, item?.status, true);
-      await this.prisma.procurementBidder.update({
-        where: { id },
+      updates.push({
+        id,
         data: {
           status: status as string,
           bidFileUrl: textOf(item?.bidFileUrl),
@@ -1019,6 +1027,11 @@ export class ProcurementStageFormsService {
           remark: textOf(item?.remark),
         },
       });
+    }
+    if (updates.length) {
+      await this.prisma.$transaction(
+        updates.map((u) => this.prisma.procurementBidder.update({ where: { id: u.id }, data: u.data })),
+      );
     }
     return this.bidders(taskId);
   }

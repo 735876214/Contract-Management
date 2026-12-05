@@ -4,9 +4,19 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
  * 分页参数处理。
  * maxPageSize 供导出等批量场景显式放宽单页上限（默认 500），
  * 避免 pageSize 被静默截断导致导出数据缺失。
+ *
+ * 深分页保护（2026-12-05 代码质量审查 P2）：`page` 无上限时，`skip=(page-1)*pageSize`
+ * 可被构造得极大，PostgreSQL 仍需扫描丢弃前 N 行，可拖垮数据库。1e6 页 × 500/页 已达 5 亿行，
+ * 远超本项目任何列表的真实量级；越界视为非法参数而非静默夹取（避免"看起来翻到了却重复/空"）。
  */
+const MAX_PAGE = 1_000_000;
+
 export function paginate(query: any = {}, maxPageSize = 500) {
-  const page = Math.max(1, Number(query.page) || 1);
+  const rawPage = Math.max(1, Math.floor(Number(query.page)) || 1);
+  if (rawPage > MAX_PAGE) {
+    throw new BadRequestException('分页页码过大');
+  }
+  const page = rawPage;
   const pageSize = Math.min(maxPageSize, Math.max(1, Number(query.pageSize) || 20));
   return { page, pageSize, skip: (page - 1) * pageSize, take: pageSize };
 }

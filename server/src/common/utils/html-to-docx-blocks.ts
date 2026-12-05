@@ -175,7 +175,7 @@ function paraFromInline(inner: string, opts: IParagraphOptions = {}): Paragraph 
  */
 export function htmlBlocks(html: string): (Paragraph | Table)[] {
   const out: (Paragraph | Table)[] = [];
-  let src = String(html ?? '').replace(/<!--[\s\S]*?-->/g, '');
+  const src = String(html ?? '').replace(/<!--[\s\S]*?-->/g, '');
 
   // 顺序扫描顶层标签：table / p / h1..6 / ul / ol / 其它
   let i = 0;

@@ -1147,28 +1147,39 @@ export class ContractService {
      * 有下游单据的合同不允许物理删除（改为归档）：新表外键为 Restrict，
      * 不先拦会由数据库抛 500；这里给出可操作的 400 提示。
      */
-    const chainIds = await contractChainIds(this.prisma, id);
-    // 下游存在性计数统一走查询层（10 张跨域表各取行数）；是否放行与文案仍在本方法内判定
-    const counts = await countContractDownstream(this.prisma, projectId, chainIds);
-    const downstreamTotal =
-      counts.receipts + counts.settlements + counts.daily + counts.finals + counts.invoices +
-      counts.payments + counts.milestones + counts.factorings + counts.overduePayables + counts.overduePayments;
-    // 补充协议：`Contract.parentContract` 外键是 ON DELETE SET NULL（schema 未声明 onDelete），
-    // 删主合同不会删子合同，只会把 parentContractId 清空 → 留下无主的补充协议，
-    // 其编号还占着「主编号（N）」的位，后续按 parentContractId 计数取号会撞 code 唯一键。
-    // ⚠️ 只能数**直接下级**：`contractChainIds()` 返回的恒是 [链根, …链根的补充协议]，
-    //    用 `in: chainIds` 会把被删对象自己（当它本身就是补充协议时）也数进去 → 补充协议永远删不掉。
-    const supplements = await this.prisma.contract.count({ where: { projectId, parentContractId: id } });
-    if (downstreamTotal > 0) {
-      throw new BadRequestException(
-        '存在下游单据（收领单/总日报/结算/总结算/发票/付款/履约节点/资金费用/逾期利息），不能删除合同，请改为归档',
-      );
-    }
-    if (supplements > 0) {
-      throw new BadRequestException(`该合同下存在 ${supplements} 份补充协议，不能删除主合同；请先删除补充协议，或改为归档`);
-    }
-    await this.prisma.contract.delete({ where: { id } });
-    return true;
+    /**
+     * ⚠️ 计数与删除必须在**同一事务**内（2026-12-05 代码质量审查 P1）：原实现「先 countContractDownstream /
+     * count 补充协议、再 delete」分三步独立执行，中间无锁。并发时若另一请求在计数之后才插入下游单据，
+     * 删除会命中外键 Restrict 抛出**本方法本意要避免的 500**，或误删「刚被挂上单据」的合同。
+     * 收敛进一个交互式事务：计数与删除看到同一快照，且 delete 会持有该行的锁直到提交。
+     * 是否放行与文案仍在本方法内判定（查询层只搬读表，不搬口径）。
+     */
+    return this.prisma.$transaction(async (tx) => {
+      // 查询层形参类型是 Db=PrismaClient，不能直接接 TransactionClient；按既有惯用法（settlement.service.ts）
+      // 转一次 —— 运行期交易客户端具备同样的模型委托，读到的是本事务快照。
+      const chainIds = await contractChainIds(tx as any, id);
+      // 下游存在性计数统一走查询层（10 张跨域表各取行数）；是否放行与文案仍在本方法内判定
+      const counts = await countContractDownstream(tx as any, projectId, chainIds);
+      const downstreamTotal =
+        counts.receipts + counts.settlements + counts.daily + counts.finals + counts.invoices +
+        counts.payments + counts.milestones + counts.factorings + counts.overduePayables + counts.overduePayments;
+      // 补充协议：`Contract.parentContract` 外键是 ON DELETE SET NULL（schema 未声明 onDelete），
+      // 删主合同不会删子合同，只会把 parentContractId 清空 → 留下无主的补充协议，
+      // 其编号还占着「主编号（N）」的位，后续按 parentContractId 计数取号会撞 code 唯一键。
+      // ⚠️ 只能数**直接下级**：`contractChainIds()` 返回的恒是 [链根, …链根的补充协议]，
+      //    用 `in: chainIds` 会把被删对象自己（当它本身就是补充协议时）也数进去 → 补充协议永远删不掉。
+      const supplements = await tx.contract.count({ where: { projectId, parentContractId: id } });
+      if (downstreamTotal > 0) {
+        throw new BadRequestException(
+          '存在下游单据（收领单/总日报/结算/总结算/发票/付款/履约节点/资金费用/逾期利息），不能删除合同，请改为归档',
+        );
+      }
+      if (supplements > 0) {
+        throw new BadRequestException(`该合同下存在 ${supplements} 份补充协议，不能删除主合同；请先删除补充协议，或改为归档`);
+      }
+      await tx.contract.delete({ where: { id } });
+      return true;
+    });
   }
 
   // ==================== 合同起草（需求 2.1） ====================
