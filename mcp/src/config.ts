@@ -19,6 +19,8 @@ export interface CmsConfig {
   projectId?: string;
   exportDir: string;
   timeoutMs: number;
+  /** 单次导入文件大小上限（字节）；超限在本地直接拒绝，避免把超大文件读进内存上报。默认 50MB。 */
+  maxUploadBytes: number;
 }
 
 function env(name: string): string | undefined {
@@ -32,6 +34,7 @@ export function loadConfig(): CmsConfig {
   const baseUrl = rawBase.replace(/\/+$/, '');
 
   const timeout = Number(env('CMS_TIMEOUT_MS') ?? '30000');
+  const maxUploadMb = Number(env('CMS_MAX_UPLOAD_MB') ?? '50');
   const config: CmsConfig = {
     baseUrl,
     username: env('CMS_USERNAME'),
@@ -40,6 +43,7 @@ export function loadConfig(): CmsConfig {
     projectId: env('CMS_PROJECT_ID'),
     exportDir: resolve(env('CMS_EXPORT_DIR') ?? 'exports'),
     timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 30000,
+    maxUploadBytes: (Number.isFinite(maxUploadMb) && maxUploadMb > 0 ? maxUploadMb : 50) * 1024 * 1024,
   };
 
   if (!config.token && !(config.username && config.password)) {

@@ -174,6 +174,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_list_resources',
     {
       title: '列出可操作的资源与能力',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description:
         '返回本 MCP 支持的全部业务资源（项目/供应商/合同/物料/日报/资产/结算/付款/发票/台账/还款/采购任务/字典），' +
         '以及每个资源是否支持查询、Excel 导出、模板下载、导入，是否需要项目上下文。外部 AI 应先调用它了解能力边界。',
@@ -232,6 +233,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_whoami',
     {
       title: '查看当前身份与权限',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description: '返回当前登录用户、权限码与可访问项目列表，帮助外部 AI 判断能查询/导入哪些项目的数据。',
       inputSchema: {},
     },
@@ -251,6 +253,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_query',
     {
       title: '查询列表（分页 + 关键字 + 筛选）',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description:
         '按资源查询列表数据，返回后端统一信封中的 data。支持 page/pageSize/keyword 及任意筛选字段（filter）。' +
         '合同/物料/日报/资产/结算/付款/发票/台账/还款/采购任务需项目上下文 projectId（可省略，回落 CMS_PROJECT_ID）。',
@@ -282,6 +285,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_get',
     {
       title: '查询单条详情',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description: '按资源 + id 查询单条详情（GET /<资源路径>/<id>）。',
       inputSchema: {
         resource: resourceEnum,
@@ -316,6 +320,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_export',
     {
       title: '导出 Excel 到本地文件',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description:
         '调用后端导出接口，把 Excel 下载到本机导出目录，返回绝对路径与字节数。' +
         '仅对 canExport=true 的资源可用；字典导出需传 query.typeCode。',
@@ -350,6 +355,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_download_template',
     {
       title: '下载导入模板',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description: '下载某资源的 Excel 导入模板到本机导出目录，返回绝对路径。仅对 canDownloadTemplate=true 的资源可用。',
       inputSchema: {
         resource: resourceEnum,
@@ -382,6 +388,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_export_contract_word',
     {
       title: '导出合同 Word',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description: '按合同 id 导出 Word 文档（变量替换后的正文），下载到本机导出目录，返回绝对路径。',
       inputSchema: {
         id: z.string().describe('合同 id'),
@@ -409,6 +416,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_import',
     {
       title: '导入 Excel（可预校验）',
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       description:
         '把本机一个 Excel 文件导入到指定资源（multipart，字段名 file）。' +
         'validateOnly=true 时只预校验不写库（/import/validate），返回逐行问题。' +
@@ -467,6 +475,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
       t.name,
       {
         title: '插件工具 · ' + t.plugin,
+        annotations: { readOnlyHint: true, openWorldHint: false },
         description: t.description,
         inputSchema: shape,
       },

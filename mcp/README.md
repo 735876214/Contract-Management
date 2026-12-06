@@ -101,7 +101,7 @@ CMS_MCP_HTTP_TOKEN=换成强随机串 node dist/index.js --http 8787
 启动时与核心工具一起注册。示例插件 `dev-example` 就带两个（`dev_example_summary` / `dev_example_permissions`）。
 
 支持的资源：`projects` / `suppliers` / `contracts` / `materials` / `contract-materials` /
-`daily-reports` / `assets` / `settlements` / `payments` / `invoices` / `ledger` /
+`daily-reports` / `assets` / `settlements`（结算单）/ `settlement-ledger`（结算台账） / `payments` / `invoices` / `ledger` /
 `repayments` / `procurement-tasks` / `dict`。各资源能力见 `src/resources.ts`（单一事实源）。
 
 ### 工具级权限（按账号过滤）

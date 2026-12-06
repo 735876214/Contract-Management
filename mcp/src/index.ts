@@ -8,6 +8,8 @@
  *   node dist/index.js --http 8787
  */
 import http from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { loadConfig } from './config.js';
 import { createServer } from './server.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -62,6 +64,13 @@ async function runHttp(port: number): Promise<void> {
     return bearer === token || alt === token;
   }
 
+  // ---- 有状态单例模式（MCP Streamable HTTP 官方推荐）----
+  // 一个进程一个 McpServer（复用 CmsClient 的登录 token / 权限 scope 缓存，避免每请求重建与重登），
+  // 多个客户端会话各自一条 transport，按 Mcp-Session-Id 复用，状态在内存（连接/消息历史）。
+  // 相比早先「每请求 new server+transport」：省掉冷启动与重复 profile 请求，且支持会话级并发与续传。
+  const server = createServer(config);
+  const transports = new Map<string, StreamableHTTPServerTransport>();
+
   const httpServer = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://localhost:${port}`);
     if (url.pathname !== '/mcp') {
@@ -78,20 +87,45 @@ async function runHttp(port: number): Promise<void> {
       return;
     }
     try {
-      // 无状态模式：每个请求一个独立 server+transport
-      const server = createServer(config);
-      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-      res.on('close', () => {
-        void transport.close();
-        void server.close();
-      });
-      await server.connect(transport);
+      const sessionId = req.headers['mcp-session-id'];
+      const sid = typeof sessionId === 'string' ? sessionId : undefined;
       let body: unknown;
       if (req.method === 'POST') {
         const raw = await readBody(req);
         body = raw ? JSON.parse(raw) : undefined;
       }
-      await transport.handleRequest(req, res, body);
+
+      let transport: StreamableHTTPServerTransport | undefined;
+      if (sid && transports.has(sid)) {
+        // 已有会话：复用其 transport（状态在内存）
+        transport = transports.get(sid);
+      } else if (!sid && req.method === 'POST' && isInitializeRequest(body)) {
+        // 新会话的初始化请求：新建一条有状态 transport，connect 到单例 server
+        const t = new StreamableHTTPServerTransport({
+          sessionIdGenerator: () => randomUUID(),
+          onsessioninitialized: (newSid: string) => {
+            transports.set(newSid, t);
+          },
+        });
+        t.onclose = () => {
+          if (t.sessionId) transports.delete(t.sessionId);
+        };
+        await server.connect(t);
+        transport = t;
+      } else {
+        // 带了未知 sessionId，或非初始化的无 session 请求：按规范拒绝
+        res.statusCode = sid ? 404 : 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(
+          JSON.stringify({
+            error: sid
+              ? 'session not found（会话已过期，请重新 initialize）'
+              : 'bad request: 缺少 Mcp-Session-Id（先发送 initialize 请求）',
+          }),
+        );
+        return;
+      }
+      await transport!.handleRequest(req, res, body);
     } catch (e) {
       console.error('[cms-mcp] HTTP 请求处理失败', e);
       if (!res.headersSent) {

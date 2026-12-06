@@ -159,14 +159,27 @@ export const RESOURCES: CmsResource[] = [
   {
     key: 'settlements',
     permissions: { read: ['settlement:view'], write: ['settlement:edit'] },
-    label: '结算（结算台账）',
+    label: '结算单（月度结算）',
     path: 'settlements',
     detailPath: 'settlements',
+    needsProject: true,
+    // 结算单（GET /settlements、GET /settlements/:id）与结算台账（GET /settlements/ledger）是两份数据：
+    // 前者是月度结算单据，后者是台账视图。这里分开建模，避免「查到的」与「导出的」不是同一份。
+    // 结算单本身不提供 Excel 导出/导入（那属于台账）。
+    note: '月度结算单据（非台账）。需要导出/导入台账请用 settlement-ledger 资源。无 Excel 导出/导入。',
+  },
+  {
+    key: 'settlement-ledger',
+    permissions: { read: ['settlement:view'], write: ['settlement:edit'] },
+    label: '结算台账',
+    path: 'settlements/ledger',
+    detailPath: 'settlements/ledger',
     needsProject: true,
     exportPath: 'settlements/ledger/export',
     templateUrl: 'settlements/ledger/template',
     importPath: 'settlements/ledger/import',
     importValidatePath: 'settlements/ledger/import/validate',
+    note: '结算台账视图（与「结算单 settlements」是两份数据）。支持导出/导入。',
   },
   {
     key: 'payments',

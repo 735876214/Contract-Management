@@ -5,7 +5,7 @@
  * MCP 服务端不直接连数据库、不复制任何业务规则。
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { readFile, stat, mkdir, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 import type { CmsConfig } from './config.js';
@@ -306,6 +306,17 @@ export class CmsClient {
   ): Promise<unknown> {
     if (!existsSync(filePath)) throw new Error(`文件不存在：${filePath}`);
     const abs = isAbsolute(filePath) ? filePath : resolve(filePath);
+    // 大小上限（安全）：超限在本地即拒绝，避免把超大文件整个读进内存再上传（DoS/资源耗尽）。
+    // 阈值走 CMS_MAX_UPLOAD_MB（默认 50MB），与后端 maxFileBytes 是两层：这里挡「会撑爆内存的大包」，
+    // 后端给业务级「文件超限」人话。先 stat 后 read，避免为错误文件读满内存。
+    const st = await stat(abs);
+    const limit = this.config.maxUploadBytes;
+    if (st.size > limit) {
+      throw new Error(
+        `文件过大：${(st.size / 1024 / 1024).toFixed(1)}MB 超过上限 ${(limit / 1024 / 1024).toFixed(0)}MB` +
+          `（可用 CMS_MAX_UPLOAD_MB 调整）`,
+      );
+    }
     const buf = await readFile(abs);
     const url = this.buildUrl(path, opts.query);
     const doFetch = async (): Promise<Response> => {
