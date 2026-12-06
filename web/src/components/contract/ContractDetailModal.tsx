@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatMoney } from '@/utils/money';
+import { formatMoney, formatDateTime } from '@/utils/money';
 import { Button, DatePicker, Descriptions, Empty, Form, Input, Modal, Space, Spin, Table, Tabs, Tag } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { contractApi } from '@/api/business';
@@ -144,7 +144,7 @@ export default function ContractDetailModal({ contractId, onClose, onChanged }: 
                         { title: '变更后', dataIndex: 'afterValue' },
                         // 窄容器收起次要列（见 styles/containers.css §2）
                         { title: '操作人', dataIndex: 'operator', className: 'col-secondary' },
-                        { title: '时间', dataIndex: 'createdAt', className: 'col-secondary', render: (v) => v?.slice(0, 19).replace('T', ' ') },
+                        { title: '时间', dataIndex: 'createdAt', className: 'col-secondary', render: (v) => formatDateTime(v) },
                       ]}
                     />
                   ),
@@ -225,7 +225,7 @@ function ContractDetailInfo({ detail }: { detail: any }) {
         <Descriptions.Item label="联系人电话">{detail.supplier?.contactPhone || '-'}</Descriptions.Item>
         <Descriptions.Item label="合同额">{money(detail.amount)}</Descriptions.Item>
         <Descriptions.Item label="税率">{detail.taxRatePct != null ? `${Number(detail.taxRatePct).toFixed(2)}%` : '-'}</Descriptions.Item>
-        <Descriptions.Item label="签订日期">{detail.signDate?.slice(0, 10)}</Descriptions.Item>
+        <Descriptions.Item label="签订日期">{detail.signDate ? String(detail.signDate).slice(0, 10) : '-'}</Descriptions.Item>
         <Descriptions.Item label="执行情况"><DictTag typeCode="contract_execution_status" value={detail.execStatus} /></Descriptions.Item>
         <Descriptions.Item label="备注" span={size.isNarrow ? 1 : 2}>{detail.remark || '-'}</Descriptions.Item>
         {detail.attachments?.length ? (

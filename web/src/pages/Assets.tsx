@@ -82,7 +82,7 @@ function AssetList({ suppliers, units }: { suppliers: any[]; units: any[] }) {
 
   const columns: any[] = [
     { title: '序号', key: 'index', width: 70, fixed: 'left', render: (_: any, __: any, i: number) => (pagination.current - 1) * pagination.pageSize + i + 1 },
-    { title: '日期', dataIndex: 'date', width: 110, fixed: 'left', render: (v: any) => v?.slice(0, 10) },
+    { title: '日期', dataIndex: 'date', width: 110, fixed: 'left', render: (v: any) => (v ? String(v).slice(0, 10) : '-') },
     { title: '来源', dataIndex: 'sourceCode', width: 110, fixed: 'left', render: (v: any) => <DictTag typeCode="asset_ledger_source" value={v} /> },
     { title: '资产类别（一级）', dataIndex: 'categoryL1Code', width: 140, render: (v: any) => <DictTag typeCode="asset_category_l1" value={v} /> },
     { title: '资产类别（重点关注）', dataIndex: 'categoryFocusCode', width: 160, render: (v: any) => <DictTag typeCode="asset_category_focus" value={v} /> },

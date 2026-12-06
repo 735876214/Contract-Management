@@ -54,6 +54,13 @@ export default function ReceiptOrders() {
   const { ref: cqRef, size: containerSize } = useContainerWidth<HTMLDivElement>();
   const canEdit = usePermission('receipt:edit');
   const [filterForm] = Form.useForm();
+  /** 列表筛选参数据源统一口径：「查询」按钮与关键词框回车共用，避免回车丢掉日期区间（2026-12 审计） */
+  const buildFilterParams = (v: any) => {
+    const p: any = { keyword: v.keyword, status: v.status };
+    if (v.dateRange?.[0]) p.startDate = v.dateRange[0].format('YYYY-MM-DD');
+    if (v.dateRange?.[1]) p.endDate = v.dateRange[1].format('YYYY-MM-DD');
+    return p;
+  };
 
   /**
    * 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`）。
@@ -600,7 +607,7 @@ export default function ReceiptOrders() {
               allowClear
               placeholder="收领单编号 / 供应单位 / 领用单位 / 领料人"
               style={{ width: 280 }}
-              onPressEnter={() => search(filterForm.getFieldsValue())}
+              onPressEnter={() => search(buildFilterParams(filterForm.getFieldsValue()))}
             />
           </Form.Item>
           <Form.Item name="status" label="状态">
@@ -622,13 +629,7 @@ export default function ReceiptOrders() {
               <Button
                 type="primary"
                 icon={<SearchOutlined />}
-                onClick={() => {
-                  const v = filterForm.getFieldsValue();
-                  const p: any = { keyword: v.keyword, status: v.status };
-                  if (v.dateRange?.[0]) p.startDate = v.dateRange[0].format('YYYY-MM-DD');
-                  if (v.dateRange?.[1]) p.endDate = v.dateRange[1].format('YYYY-MM-DD');
-                  search(p);
-                }}
+                onClick={() => search(buildFilterParams(filterForm.getFieldsValue()))}
               >
                 查询
               </Button>

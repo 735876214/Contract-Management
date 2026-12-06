@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Card, Table, Button, Form, Input, Space, Modal, Popconfirm, Tag, Select, Checkbox } from 'antd';
 import { message, modal as antdModal } from '@/utils/antdStatic';
+import { formatDateTime } from '@/utils/money';
 import type { ColumnsType } from 'antd/es/table';
 import { PlusOutlined, SearchOutlined, HistoryOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
 import { templateApi } from '@/api/business';
@@ -152,7 +153,7 @@ export default function Templates() {
       // 状态列是 Int（1/0）；yes_no 字典是 Y/N，用 DictTag 会显示成 "1"
       render: (v: number) => (v === 0 ? <Tag>停用</Tag> : <Tag color="green">启用</Tag>),
     },
-    { title: '创建时间', dataIndex: 'createdAt', width: 180, render: (v) => v?.slice(0, 19).replace('T', ' ') },
+    { title: '创建时间', dataIndex: 'createdAt', width: 180, render: (v) => formatDateTime(v) },
     {
       title: '操作',
       width: 230,

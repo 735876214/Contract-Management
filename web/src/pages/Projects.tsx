@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatAmount } from '@/utils/money';
+import { formatAmount, formatDateTime } from '@/utils/money';
 import { useAuthStore } from '@/store/auth';
 import { Card, Table, Button, Form, Input, InputNumber, Space, Modal, Select, Popconfirm, Tag, Row, Col, DatePicker } from 'antd';
 import { message } from '@/utils/antdStatic';
@@ -108,7 +108,7 @@ function ProjectList() {
             width: 90,
             render: (_, row) => <Tag color="blue">{row.members?.length ?? 0}</Tag>,
           },
-          { title: '创建时间', dataIndex: 'createdAt', width: 170, render: (v) => v?.slice(0, 19).replace('T', ' ') },
+          { title: '创建时间', dataIndex: 'createdAt', width: 170, render: (v) => formatDateTime(v) },
           {
             title: '操作',
             width: 200,

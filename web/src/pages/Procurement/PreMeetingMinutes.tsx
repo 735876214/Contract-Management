@@ -502,7 +502,7 @@ export default function PreMeetingMinutes() {
             <Descriptions column={2} size="small" bordered>
               <Descriptions.Item label="采购内容">{form.content || currentTask.content}</Descriptions.Item>
               <Descriptions.Item label="预计采购金额">
-                {fmtWan(det?.estimatedAmountWan ?? 0)} 万元
+                {det?.estimatedAmountWan == null ? '-' : `${fmtWan(det.estimatedAmountWan)} 万元`}
               </Descriptions.Item>
               <Descriptions.Item label="会议时间">{form.meetingTime || '-'}</Descriptions.Item>
               <Descriptions.Item label="发布时间">

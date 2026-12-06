@@ -1,5 +1,5 @@
 import { sanitizeHtml } from '@/utils/sanitizeHtml';
-import { formatMoney } from '@/utils/money';
+import { formatMoney, formatDateTime } from '@/utils/money';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Card, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Tabs, Tag, Tooltip } from 'antd';
@@ -347,7 +347,7 @@ export default function ContractDraft() {
       title: '最后编辑时间',
       dataIndex: 'updatedAt',
       width: 170,
-      render: (v: any) => v?.slice(0, 19).replace('T', ' '),
+      render: (v: any) => formatDateTime(v),
     },
   ];
 

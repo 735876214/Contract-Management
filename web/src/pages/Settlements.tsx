@@ -192,7 +192,7 @@ function SettlementsTab({
     { title: '结算金额', dataIndex: 'amount', width: 140, align: 'right', render: money },
     { title: '扣款金额', dataIndex: 'deductAmount', width: 140, align: 'right', render: money },
     { title: '实际结算金额', dataIndex: 'actualAmount', width: 150, align: 'right', render: money },
-    { title: '结算日期', dataIndex: 'settleDate', width: 120, render: (v: SettlementRow['settleDate']) => v?.slice(0, 10) },
+    { title: '结算日期', dataIndex: 'settleDate', width: 120, render: (v: SettlementRow['settleDate']) => fmtDay(v) },
     { title: '结算状态', dataIndex: 'statusCode', width: 110, render: (v: SettlementRow['statusCode'] | undefined) => <DictTag typeCode="settlement_status" value={v ?? undefined} /> },
     { title: '备注', dataIndex: 'remark', width: 160, ellipsis: true },
   ];

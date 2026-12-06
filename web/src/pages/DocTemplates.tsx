@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Form, Input, Select, Space, Modal, Table, Popconfirm, Tag, Card } from 'antd';
 import { message } from '@/utils/antdStatic';
+import { formatDateTime } from '@/utils/money';
 import { DeleteOutlined, EditOutlined, FileExcelOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { docTemplateApi } from '@/api/modules';
 import { dictApi, type DictOption } from '@/api/dict';
@@ -184,7 +185,7 @@ export default function DocTemplates() {
             render: (v: any) => (v === 0 ? <Tag>停用</Tag> : <Tag color="green">启用</Tag>),
           },
           { title: '版本', dataIndex: 'version', width: 80 },
-          { title: '更新时间', dataIndex: 'updatedAt', width: 180, render: (v: any) => v?.slice(0, 19).replace('T', ' ') },
+          { title: '更新时间', dataIndex: 'updatedAt', width: 180, render: (v: any) => formatDateTime(v) },
           {
             title: '操作',
             width: 150,

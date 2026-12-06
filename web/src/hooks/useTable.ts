@@ -11,6 +11,8 @@ export function useTable<T = any>(fetcher: (params: any) => Promise<any>, defaul
   const [loading, setLoading] = useState(false);
   const [list, setList] = useState<T[]>([]);
   const [total, setTotal] = useState(0);
+  /** 最近一次取数是否失败（页面可据此显示表内错误态；全局拦截器仍会 toast，这里只补「表内可见」） */
+  const [error, setError] = useState(false);
   const [params, setParams] = useState<any>({ page: 1, pageSize: 20, ...defaultParams });
 
   const fetcherRef = useRef(fetcher);
@@ -28,11 +30,13 @@ export function useTable<T = any>(fetcher: (params: any) => Promise<any>, defaul
       if (seq !== seqRef.current) return;
       setList(res?.list || []);
       setTotal(res?.total || 0);
+      setError(false);
     } catch {
-      // 错误已由 http 拦截器统一提示，这里仅避免未捕获的 rejection
+      // 错误已由 http 拦截器统一 toast；这里额外置 error，供页面显示表内错误态（不再「加载完空白」）
       if (seq === seqRef.current) {
         setList([]);
         setTotal(0);
+        setError(true);
       }
     } finally {
       if (seq === seqRef.current) setLoading(false);
@@ -47,6 +51,7 @@ export function useTable<T = any>(fetcher: (params: any) => Promise<any>, defaul
 
   return {
     loading,
+    error,
     list,
     total,
     params,

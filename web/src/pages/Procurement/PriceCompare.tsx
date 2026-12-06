@@ -419,10 +419,10 @@ export default function PriceCompare() {
             />
             <Descriptions style={{ marginTop: 12 }} size="small" bordered column={4} title="表底汇总">
               <Descriptions.Item label="清单收入不含税总金额">
-                {fmtAmount(summary.incomeAmount) || '0.00'} 元
+                {fmtAmount(summary.incomeAmount) || '-'} 元
               </Descriptions.Item>
               <Descriptions.Item label="标准成本不含税总金额">
-                {fmtAmount(summary.stdAmount) || '0.00'} 元
+                {fmtAmount(summary.stdAmount) || '-'} 元
               </Descriptions.Item>
               <Descriptions.Item label="采购效益率">{fmtRate(summary.benefitRate) || '-'}</Descriptions.Item>
               <Descriptions.Item label="采购成本降低率">{fmtRate(summary.costReduceRate) || '-'}</Descriptions.Item>

@@ -146,7 +146,7 @@ function InvoiceList({
           : '未关联',
     },
     { title: '开票单位', dataIndex: 'issuer', width: 200, ellipsis: true },
-    { title: '开票日期', dataIndex: 'invoiceDate', width: 120, render: (v: any) => v?.slice(0, 10) },
+    { title: '开票日期', dataIndex: 'invoiceDate', width: 120, render: (v: any) => (v ? String(v).slice(0, 10) : '-') },
     { title: '发票代码', dataIndex: 'invoiceCode', width: 140 },
     { title: '发票号码', dataIndex: 'invoiceNo', width: 160 },
     {
@@ -164,7 +164,7 @@ function InvoiceList({
     { title: '税前金额', dataIndex: 'amountBeforeTax', width: 140, align: 'right', render: money },
     { title: '税率', dataIndex: 'taxRatePct', width: 90, align: 'right', render: (v: any) => (v == null ? '-' : `${Number(v).toFixed(2)}%`) },
     { title: '含税金额', dataIndex: 'amountWithTax', width: 140, align: 'right', render: money },
-    { title: '发票收取时间', dataIndex: 'receiveDate', width: 130, render: (v: any) => v?.slice(0, 10) },
+    { title: '发票收取时间', dataIndex: 'receiveDate', width: 130, render: (v: any) => (v ? String(v).slice(0, 10) : '-') },
     { title: '发票信息审核', dataIndex: 'reviewStatus', width: 130, render: (v: any) => <DictTag typeCode="invoice_review_status" value={v} /> },
     { title: '责任人', dataIndex: 'responsiblePerson', width: 120 },
     { title: '财务移交情况', dataIndex: 'financeTransferStatus', width: 130, render: (v: any) => <DictTag typeCode="finance_transfer_status" value={v} /> },

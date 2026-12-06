@@ -126,9 +126,10 @@ export default function DailyReports() {
 
   const onSearch = (v: any) => {
     const p: any = { ...v };
+    // 后端 daily-report.service 读的是 startDate/endDate（进场日期区间），不是 entryDateStart/End
     if (p.entryDate && p.entryDate.length === 2) {
-      p.entryDateStart = p.entryDate[0].format('YYYY-MM-DD');
-      p.entryDateEnd = p.entryDate[1].format('YYYY-MM-DD');
+      p.startDate = p.entryDate[0].format('YYYY-MM-DD');
+      p.endDate = p.entryDate[1].format('YYYY-MM-DD');
       delete p.entryDate;
     }
     if (p.materialType === undefined) delete p.materialType;

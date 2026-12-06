@@ -206,6 +206,9 @@ export default function FinalSettlements() {
         loading={loading}
         dataSource={list}
         scroll={{ x: 1100 }}
+        // 列表接口一次拉最多 200 条（后端 pageSize 上限）；这里做客户端分页，
+        // 否则 AntD 会在无 pagination 配置时退化为「只显示 10 条」而用户无法翻页看到其余。
+        pagination={{ defaultPageSize: 20, showSizeChanger: true, showTotal: (t: number) => `共 ${t} 条` }}
         expandable={{
           expandedRowRender: (row: any) => (
             <Table
