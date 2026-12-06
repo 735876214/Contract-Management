@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { formatMoney, formatNumber } from '@/utils/money';
+import { formatMoney, formatNumber, formatDateTime } from '@/utils/money';
 import { Alert, Button, Card, DatePicker, Descriptions, Form, Input, Modal, Progress, Space, Tag, Timeline, Upload } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { ExportOutlined, FileProtectOutlined, FileWordOutlined, UploadOutlined, PlusSquareOutlined, RollbackOutlined } from '@ant-design/icons';
@@ -409,7 +409,7 @@ export default function ContractQuery() {
                   签订日期：{String(signTarget.signDate || signTarget.signedDate).slice(0, 10)}
                 </Tag>
                 {signTarget.signedAt && (
-                  <Tag>签章时间：{String(signTarget.signedAt).slice(0, 19).replace('T', ' ')}</Tag>
+                  <Tag>签章时间：{formatDateTime(signTarget.signedAt)}</Tag>
                 )}
                 {signTarget.signedFileName && <Tag>{signTarget.signedFileName}</Tag>}
               </Space>
@@ -611,7 +611,7 @@ function ContractQueryDetailBody({ detail }: { detail: any }) {
         </Descriptions.Item>
         {detail.signedAt && (
           <Descriptions.Item label="签章操作时间">
-            {String(detail.signedAt).slice(0, 19).replace('T', ' ')}
+            {formatDateTime(detail.signedAt)}
           </Descriptions.Item>
         )}
         <Descriptions.Item label="合同金额">{money(detail.amount)}</Descriptions.Item>
@@ -632,7 +632,7 @@ function ContractQueryDetailBody({ detail }: { detail: any }) {
           <Descriptions.Item label="签章备注">{detail.signedRemark}</Descriptions.Item>
         )}
         <Descriptions.Item label="创建时间">
-          {detail.createdAt ? String(detail.createdAt).slice(0, 19).replace('T', ' ') : '-'}
+          {formatDateTime(detail.createdAt)}
         </Descriptions.Item>
         <Descriptions.Item label="备注">{detail.remark || '-'}</Descriptions.Item>
       </Descriptions>

@@ -1,5 +1,6 @@
 import { Button, Modal, Popconfirm, Table, Tag } from 'antd';
 import EmptyState from '@/components/EmptyState';
+import { formatDateTime } from '@/utils/money';
 
 /**
  * 模板「版本历史」共享弹窗（合同模板 / 采购模板 2026-10-18 统一）。
@@ -53,7 +54,7 @@ export default function VersionHistoryModal({
           {
             title: '时间',
             dataIndex: 'createdAt',
-            render: (v?: string) => (v ? String(v).slice(0, 19).replace('T', ' ') : '-'),
+            render: (v?: string) => formatDateTime(v),
           },
           {
             title: '操作',

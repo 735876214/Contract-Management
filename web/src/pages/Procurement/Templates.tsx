@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Card, Table, Button, Form, Input, Select, Space, Modal, Popconfirm, Tag } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
+import { formatDateTime } from '@/utils/money';
 import type { ColumnsType } from 'antd/es/table';
 import {
   PlusOutlined,
@@ -216,7 +217,7 @@ export default function ProcurementTemplates() {
       title: '更新时间',
       dataIndex: 'updatedAt',
       width: 180,
-      render: (v: string) => (v ? String(v).slice(0, 19).replace('T', ' ') : '-'),
+      render: (v: string) => formatDateTime(v),
     },
     {
       title: '操作',
