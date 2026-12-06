@@ -180,6 +180,24 @@ export class CmsClient {
     return Array.isArray(list) ? list : [];
   }
 
+  /**
+   * 取全部字典类型（GET /dict/types），供 MCP 字典资源模板的 list/补全用。
+   * 权限：后端 dict:view / system:config（与 cms://context/statuses 同档）。
+   * 失败返回空数组——资源枚举不能因为后端抖动就整体报错。
+   */
+  async dictTypes(): Promise<string[]> {
+    try {
+      const data = await this.requestJson<unknown>('/dict/types', { method: 'GET' });
+      const rows = Array.isArray(data) ? data : ((data as any)?.list ?? (data as any)?.rows ?? []);
+      const codes = (Array.isArray(rows) ? rows : [])
+        .map((r: any) => (typeof r === 'string' ? r : (r?.typeCode ?? r?.code ?? r?.value)))
+        .filter((x: unknown): x is string => typeof x === 'string' && x.length > 0);
+      return codes;
+    } catch {
+      return [];
+    }
+  }
+
   async promptText(key: string, args: Record<string, string | undefined> = {}): Promise<string> {
     const data = await this.requestJson<{ text: string }>(`/ai/prompts/${encodeURIComponent(key)}`, {
       method: 'GET',

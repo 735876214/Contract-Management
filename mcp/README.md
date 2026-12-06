@@ -98,6 +98,9 @@ CMS_MCP_HTTP_TOKEN=换成强随机串 node dist/index.js --http 8787
 | `cms_export_contract_word` | 按合同 id 导出 Word |
 | `cms_import` | 导入 Excel（multipart）；`validateOnly=true` 只预校验不写库 |
 
+所有工具除人类可读的 `text` 外，还返回 `structuredContent`（每个工具声明了宽松 `outputSchema`，根为 object），
+支持结构化的客户端可直接按对象消费结果，不必自己 parse 文本。
+
 插件还会自带工具：`plugin.json` 的 `mcpTools` 经 `scripts/gen-plugins.mjs` 校验（**只允许 GET**、
 权限 ⊆ 插件声明、path 必须是控制器里真实存在的 `@Get`）后生成为 `src/generated/plugin-tools.generated.ts`，
 启动时与核心工具一起注册。示例插件 `dev-example` 就带两个（`dev_example_summary` / `dev_example_permissions`）。
@@ -131,7 +134,7 @@ CMS_MCP_HTTP_TOKEN=换成强随机串 node dist/index.js --http 8787
 | `cms://context/statuses` | 所有 status 字段的合法取值 + **不计入统计的状态** + 字典类型清单 |
 | `cms://context/procurement-flow` | 采购任务类型、固定阶段链（前一阶段未发布后续不可编辑）、阶段↔状态 |
 | `cms://context/metrics` | 每个金额/数量指标的唯一实现、owner 与口径说明（含关键排除项） |
-| `cms://dict/{typeCode}` | 字典项 `code → 中文标签`（状态码的中文标签在库里，不在代码里） |
+| `cms://dict/{typeCode}` | 字典项 `code → 中文标签`（状态码的中文标签在库里，不在代码里）；支持 `resources/list` 枚举类型 + `typeCode` 参数补全 |
 
 为什么需要：AI 拿到 `status: 'PARTIAL'`、`execStatus: 'DONE_UNSETTLED'` 会按自己的理解解释，
 于是出现「把失败付款算进累计付款」「自己给采购任务编一个阶段顺序」「把台账合同额当成看板合同额」。
