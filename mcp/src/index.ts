@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { loadConfig } from './config.js';
 import { createServer } from './server.js';
+import { CmsClient } from './cms-client.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
@@ -64,12 +65,15 @@ async function runHttp(port: number): Promise<void> {
     return bearer === token || alt === token;
   }
 
-  // ---- 有状态单例模式（MCP Streamable HTTP 官方推荐）----
-  // 一个进程一个 McpServer（复用 CmsClient 的登录 token / 权限 scope 缓存，避免每请求重建与重登），
-  // 多个客户端会话各自一条 transport，按 Mcp-Session-Id 复用，状态在内存（连接/消息历史）。
-  // 相比早先「每请求 new server+transport」：省掉冷启动与重复 profile 请求，且支持会话级并发与续传。
-  const server = createServer(config);
-  const transports = new Map<string, StreamableHTTPServerTransport>();
+  // ---- 有状态会话（MCP Streamable HTTP 官方推荐）----
+  // ⚠️ 关键约束：MCP SDK 的 Protocol.connect 明确「一个 Protocol 实例只能连一条 transport」
+  //   （重复 connect 抛 "Already connected to a transport"）。所以**不能**用一个 McpServer 共享给多个会话。
+  // 正确做法：**每个会话一个独立 McpServer 实例**，但共享同一个 CmsClient——
+  //   登录 token / 权限 scope 缓存在 client 里，跨会话复用（避免每会话重登 / 重复 /auth/profile）；
+  //   server 只是 MCP 协议壳，每会话新建开销极小。
+  // 状态在内存（每会话的 transport 连接与消息历史），按 Mcp-Session-Id 定位。
+  const sharedClient = new CmsClient(config);
+  const sessions = new Map<string, { transport: StreamableHTTPServerTransport; server: ReturnType<typeof createServer> }>();
 
   const httpServer = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://localhost:${port}`);
@@ -96,21 +100,27 @@ async function runHttp(port: number): Promise<void> {
       }
 
       let transport: StreamableHTTPServerTransport | undefined;
-      if (sid && transports.has(sid)) {
+      if (sid && sessions.has(sid)) {
         // 已有会话：复用其 transport（状态在内存）
-        transport = transports.get(sid);
+        transport = sessions.get(sid)!.transport;
       } else if (!sid && req.method === 'POST' && isInitializeRequest(body)) {
-        // 新会话的初始化请求：新建一条有状态 transport，connect 到单例 server
+        // 新会话的初始化请求：为**本会话**新建独立 McpServer（共享 client）+ 有状态 transport。
+        // （一个 Protocol/server 实例只能连一条 transport，故每会话一个 server。）
+        const sessionServer = createServer(config, sharedClient);
         const t = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
           onsessioninitialized: (newSid: string) => {
-            transports.set(newSid, t);
+            sessions.set(newSid, { transport: t, server: sessionServer });
           },
         });
         t.onclose = () => {
-          if (t.sessionId) transports.delete(t.sessionId);
+          const id = t.sessionId;
+          if (id) {
+            sessions.delete(id);
+            void sessionServer.close().catch(() => undefined);
+          }
         };
-        await server.connect(t);
+        await sessionServer.connect(t);
         transport = t;
       } else {
         // 带了未知 sessionId，或非初始化的无 session 请求：按规范拒绝

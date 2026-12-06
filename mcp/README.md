@@ -78,6 +78,7 @@ CMS_MCP_HTTP_TOKEN=换成强随机串 node dist/index.js --http 8787
 | `CMS_PROJECT_ID` | 否 | 默认项目上下文，可被工具参数 `projectId` 覆盖 |
 | `CMS_EXPORT_DIR` | 否 | 导出/下载落盘目录，默认 `<cwd>/exports` |
 | `CMS_TIMEOUT_MS` | 否 | 单次请求超时，默认 `30000` |
+| `CMS_MAX_UPLOAD_MB` | 否 | 导入单个文件的大小上限（MB），默认 `50`；超限在本地直接拒绝（避免超大文件读进内存） |
 | `CMS_MCP_HTTP_PORT` | 否 | `--http` 模式端口，默认 `8787` |
 | `CMS_MCP_HTTP_HOST` | 否 | `--http` 监听地址，默认 `127.0.0.1`；设 `0.0.0.0` 对外时必须配 Token |
 | `CMS_MCP_HTTP_TOKEN` | HTTP 模式建议 | Bearer Token 鉴权；未设时仅回环可访问，非回环则拒绝启动 |

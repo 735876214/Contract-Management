@@ -61,6 +61,23 @@ try {
   const bad = await post({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} });
   assert.equal(bad.status, 400, `无 session 的非初始化请求应 400，实际 ${bad.status}`);
 
+  // ④ 并发多会话：两个独立会话各自 initialize + tools/list 都应成功。
+  //    回归点：SDK 一个 server 只能连一条 transport；若共用单例 server，第二个会话会 500。
+  const init2 = await post({
+    jsonrpc: '2.0',
+    id: 10,
+    method: 'initialize',
+    params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'smoke2', version: '1.0.0' } },
+  });
+  assert.equal(init2.status, 200, `第二个并发会话 initialize 应 200，实际 ${init2.status}`);
+  const sid2 = init2.headers.get('mcp-session-id');
+  assert.ok(sid2 && sid2 !== sid, '第二个会话应拿到不同的 Mcp-Session-Id');
+  const list2 = await post({ jsonrpc: '2.0', id: 11, method: 'tools/list', params: {} }, sid2);
+  assert.equal(list2.status, 200, `第二个并发会话 tools/list 应 200，实际 ${list2.status}`);
+  // 原会话仍可用
+  const list1again = await post({ jsonrpc: '2.0', id: 12, method: 'tools/list', params: {} }, sid);
+  assert.equal(list1again.status, 200, `第一个会话复用仍应 200，实际 ${list1again.status}`);
+
   console.log('HTTP SMOKE OK');
 } finally {
   child.kill();

@@ -8,6 +8,7 @@
  * CMS_PROJECT_ID     默认项目 id（可被工具参数的 projectId 覆盖）
  * CMS_EXPORT_DIR     导出/下载落盘目录，默认 <cwd>/exports
  * CMS_TIMEOUT_MS     单次请求超时，默认 30000
+ * CMS_MAX_UPLOAD_MB  导入单文件大小上限（MB），默认 50；超限本地即拒（防超大文件读进内存）
  */
 import { resolve } from 'node:path';
 
