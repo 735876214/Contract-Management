@@ -108,7 +108,7 @@ export function buildProfile(
     if (d && (!a.lastDate || d > a.lastDate)) a.lastDate = d;
   }
 
-  let entries: ProfileEntry[] = [...acc.entries()].map(([key, a]) => ({
+  const entries: ProfileEntry[] = [...acc.entries()].map(([key, a]) => ({
     key,
     label: a.label,
     count: a.count,

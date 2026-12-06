@@ -72,7 +72,7 @@ export interface SupplierAlertInput {
  */
 export function normalizeEntityName(raw: string | null | undefined): string {
   if (!raw) return '';
-  let s = String(raw)
+  const s = String(raw)
     .replace(/\u3000/g, ' ')
     // 全角括号转半角
     .replace(/（/g, '(')
