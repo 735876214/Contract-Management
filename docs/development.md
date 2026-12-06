@@ -123,7 +123,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
 | server | `npm run test` | node:test **纯函数单测**（140 个 spec，无 DB，**CI 门禁**） |
-| server | `npm run test:int` | **DB 集成测试**（47 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
+| server | `npm run test:int` | **DB 集成测试**（49 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
 | server | `npm run test:anomaly` | 6-9 预警的 5 个用例文件快速回归（规则/阈值/措辞/取数形状/评分，无 DB） |
@@ -404,6 +404,8 @@ eceivedQty 实收、单价/税率取明细、合价取明细综合总价）· �
 | `supplier.int.spec.ts` | **供应商库写路径**（此前零集成覆盖）：`name` 全库唯一（同名 400 且不留残行）· 乐观锁缺 version/旧版本号 **409**、改名撞名 400 · 被合同引用时**不可删除**（文案点明仅可停用，防裸 P2003 → 500）· 停用/启用只翻 `status` 不改名 |
 | `auth.int.spec.ts` | **登录/改密的真实写路径**（此前只有纯函数层）：**账号枚举防线**——密码错与用户不存在**同一句文案**、停用账号只在**密码正确**时才提示「账号已停用」· 弱口令改密 400 且**零写入** · 改密成功 `tokenVersion` +1 且旧口令立即失效、原密码错 403 · 撞库节流：同「用户名+IP」连错 5 次 → **429**（锁定期间连 bcrypt 都不做） |
 | `dashboard.int.spec.ts` | **工作台「合同额」按合同链只计一次**（2026-11-23 P1，治看板/台账口径不一致）：无补充协议时与旧实现等价 · 有补充协议时 = 主合同 + Σ`changeAmount` 且**忽略手填 `amount`** · 草稿补充协议（`changeAmount` 空）贡献 0 · `contractType` 按**链根类型**归桶且各桶之和 == `overview.contractAmount` · 父合同在别项目（本项目行集缺失）时按自身金额计入、不漏不掺 |
+| `procurement-full-chain.int.spec.ts` | **单项采购全链路端到端**（SINGLE + 物资，预计采购 ≥100 万触发采前会）：从「未发起」逐阶段先验证「缺内容发布 400」再补齐 publish，一路推到「合同阶段」；断言阶段链推进（总清单→采前会→公告→文件→成交报告→价格对比表→生成合同）与 2 中标生成 2 份草稿合同。补 `procurement-publish`（仅 EMERGENCY）缺失的 SINGLE 全链覆盖，挡住阶段下标错位这类回归 |
+| `receipt-settlement-invoice-chain.int.spec.ts` | **收领 → 结算 → 发票 全链路端到端**（真库真明细真闸门真台账）：建收领单（含物资明细）挂到结算单 → `rebuildItemsFromReceipts()` 明细按**收领单明细**带出（非日报兜底）、合价 = 实收×含税单价、表头金额不被改写、差额如实返回 → 提交结算按链上清单量放量级闸门 → 建发票自动挂同期结算单 → 台账「本月开票额」按关联归集。把既有一段一段测的用例串成一条主链，任一环断开必红 |
 
 ```bash
 # 1) 准备一个**专用测试库**（库名必须含 test 或 int，否则测试拒绝启动——防误连开发/生产库）
