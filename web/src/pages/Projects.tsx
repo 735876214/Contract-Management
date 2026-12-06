@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { formatAmount, formatDateTime } from '@/utils/money';
 import { useAuthStore } from '@/store/auth';
-import { Card, Table, Button, Form, Input, InputNumber, Space, Modal, Select, Popconfirm, Tag, Row, Col, DatePicker } from 'antd';
+import { Card, Table, Button, Form, Input, Space, Modal, Select, Popconfirm, Tag, Row, Col } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -13,6 +13,7 @@ import EditorTabPage from '@/components/editor/EditorTabPage';
 import ImportButton from '@/components/ImportButton';
 import Can from '@/components/Can';
 import DictSelect, { DictTag } from '@/components/DictSelect';
+import { DateField, MoneyInput, TextArea } from '@/components/controls';
 
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`） */
 const LIST_PATH = '/base/project';
@@ -282,7 +283,7 @@ function ProjectEditor({ seed }: { seed: unknown }) {
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="selfContractAmount" label="项目自施合同额（万元）" rules={[{ required: true }]}>
-              <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+              <MoneyInput min={0} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
@@ -308,14 +309,14 @@ function ProjectEditor({ seed }: { seed: unknown }) {
               label="月度结算起始日期"
               extra="每期 = 起始日 → 下月同日的前一日；只取日期里的「日」，其余部分不参与计算。留空则按自然月（每月 1 日）"
             >
-              <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="如 2026-01-01（即每月 1 日）" />
+              <DateField format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="如 2026-01-01（即每月 1 日）" />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="status" label="项目状态"><DictSelect typeCode="project_status" /></Form.Item>
           </Col>
           <Col xs={24}>
-            <Form.Item name="description" label="项目描述"><Input.TextArea rows={3} /></Form.Item>
+            <Form.Item name="description" label="项目描述"><TextArea rows={3} /></Form.Item>
           </Col>
         </Row>
       </Form>

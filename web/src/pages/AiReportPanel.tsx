@@ -16,7 +16,6 @@ function pctText(d: AiReportDelta): string {
     : `${d.pct > 0 ? '+' : ''}${d.pct.toFixed(2)}%（上期 ${d.prev} → 本期 ${d.now}）`;
 }
 
-const { RangePicker } = DatePicker;
 const { TextArea } = Input;
 
 type ReportKind = 'monthly' | 'project' | 'brief';
@@ -121,7 +120,7 @@ export default function AiReportPanel() {
             />
           </Form.Item>
           <Form.Item label="统计区间" style={{ marginBottom: 8 }}>
-            <RangePicker
+            <DatePicker.RangePicker
               value={range}
               allowClear={false}
               onChange={(v) => v && v[0] && v[1] && setRange([v[0], v[1]])}

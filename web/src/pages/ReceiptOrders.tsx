@@ -34,6 +34,7 @@ const fmtMoney = (v: any) => formatMoney(v);
 
 import { round2 } from '@cms/calc/money';
 import { calcPriceWithTax as calcPriceWithTaxShared, calcTotalWithTax as calcTotalShared } from '@cms/calc/amounts';
+import { DateField } from '@/components/controls';
 
 /** 综合单价 = 税前单价 × (1 + 税率/100)，统一 4 位精度 */
 const calcPriceWithTax = (priceBeforeTax?: number | null, taxRatePct?: number | null) =>
@@ -821,7 +822,7 @@ export default function ReceiptOrders() {
 
             <Col xs={24} md={12}>
               <Form.Item name="orderDate" label="日期" rules={[{ required: true, message: '请选择日期' }]}>
-                <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="yyyy-mm-dd" />
+                <DateField format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="yyyy-mm-dd" />
               </Form.Item>
             </Col>
 

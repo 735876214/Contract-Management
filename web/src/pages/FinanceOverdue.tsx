@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
-import { Button, Card, Form, Input, InputNumber, Select, Space, Modal, Statistic, DatePicker, Switch, Alert, Table, Tag, Row, Col, Empty } from 'antd';
+import { Button, Card, Form, Input, InputNumber, Select, Space, Modal, Statistic, Switch, Alert, Table, Tag, Row, Col, Empty } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { PlusOutlined, ExportOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -12,6 +12,7 @@ import EditorTabPage from '@/components/editor/EditorTabPage';
 import ContractFundParams from '@/components/finance/ContractFundParams';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import Can from '@/components/Can';
+import { DateField, MoneyInput, QtyInput, TextArea } from '@/components/controls';
 
 /** 金额口径与「结算台账」一致：`¥` + 千分位，固定两位小数；空值显示 `-` */
 const money = (v: any) => formatMoney(v);
@@ -112,7 +113,7 @@ function OverdueList({ contractOptions }: { contractOptions: any[] }) {
       label: '结算月份',
       control: 'input',
       placeholder: '选择月份',
-      render: () => <DatePicker picker="month" format="YYYY-MM" style={{ width: '100%' }} placeholder="选择月份" />,
+      render: () => <DateField picker="month" format="YYYY-MM" style={{ width: '100%' }} placeholder="选择月份" />,
     },
   ];
 
@@ -450,7 +451,7 @@ function PaymentModal({
       />
       <Form form={form} layout="inline" style={{ marginBottom: 12, rowGap: 8 }}>
         <Form.Item name="paymentDate" rules={[{ required: true, message: '请选择付款日期' }]}>
-          <DatePicker placeholder="付款日期" format="YYYY-MM-DD" />
+          <DateField placeholder="付款日期" format="YYYY-MM-DD" />
         </Form.Item>
         <Form.Item name="paymentAmount" rules={[{ required: true, message: '请输入付款金额' }]}>
           <InputNumber placeholder="付款金额" min={0.01} precision={2} style={{ width: 150 }} />
@@ -808,7 +809,7 @@ function OverdueEditor({
               rules={[{ required: true, message: '请选择结算月份' }]}
               tooltip="逾期利息按这个月归集；应付款日期默认按付款模式从该月往后推"
             >
-              <DatePicker picker="month" format="YYYY-MM" style={{ width: '100%' }} placeholder="选择月份" />
+              <DateField picker="month" format="YYYY-MM" style={{ width: '100%' }} placeholder="选择月份" />
             </Form.Item>
           </Col>
           {contractId && (
@@ -823,7 +824,7 @@ function OverdueEditor({
               label="本期材料款金额（不含资金费用）"
               rules={[{ required: true, message: '请输入材料款金额' }]}
             >
-              <InputNumber style={{ width: '100%' }} min={0.01} precision={2} />
+              <MoneyInput min={0.01} />
             </Form.Item>
           </Col>
           {!editing && (
@@ -844,7 +845,7 @@ function OverdueEditor({
             <>
               <Col xs={24} md={12}>
                 <Form.Item name="periodSeq" label="期次" tooltip="同一结算月内第几期">
-                  <InputNumber style={{ width: '100%' }} min={1} precision={0} />
+                  <QtyInput min={1} />
                 </Form.Item>
               </Col>
               <Col xs={24} md={12}>
@@ -854,14 +855,14 @@ function OverdueEditor({
               </Col>
               <Col xs={24} md={12}>
                 <Form.Item name="payableDate" label="应付款日期" tooltip="留空则该期不参与逾期计息">
-                  <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} />
+                  <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
                 </Form.Item>
               </Col>
             </>
           )}
           <Col xs={24} md={12}>
             <Form.Item name="prevCumulative" label="上期开累逾期利息（期初，可留空自动结转）">
-              <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+              <MoneyInput min={0} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
@@ -871,7 +872,7 @@ function OverdueEditor({
           </Col>
           <Col xs={24}>
             <Form.Item name="remark" label="备注">
-              <Input.TextArea rows={2} placeholder="减免等特殊情况请注明" />
+              <TextArea rows={2} placeholder="减免等特殊情况请注明" />
             </Form.Item>
           </Col>
         </Row>
@@ -942,7 +943,7 @@ function OverdueEditor({
               {
                 title: '应付款日期',
                 render: (_: any, _row: any, i: number) => (
-                  <DatePicker
+                  <DateField
                     value={tranches[i]?.payableDate ? dayjs(tranches[i].payableDate) : null}
                     format="YYYY-MM-DD"
                     style={{ width: '100%' }}
@@ -1023,4 +1024,3 @@ function OverdueEditor({
     </EditorTabPage>
   );
 }
-

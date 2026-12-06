@@ -8,6 +8,7 @@ import { useDictStore } from '@/store/dict';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { usePermission } from '@/hooks/usePermission';
 import Can from '@/components/Can';
+import { TextArea } from '@/components/controls';
 
 const COLORS = ['blue', 'green', 'red', 'orange', 'gold', 'cyan', 'purple', 'magenta', 'volcano', 'geekblue', 'default'];
 
@@ -389,7 +390,7 @@ export default function Dict() {
             <Select options={[{ value: 1, label: '启用' }, { value: 0, label: '停用' }]} />
           </Form.Item>
           <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} />
+            <TextArea rows={2} />
           </Form.Item>
         </Form>
       </Modal>
@@ -421,7 +422,7 @@ export default function Dict() {
             <Select options={[{ value: 1, label: '启用' }, { value: 0, label: '停用' }]} />
           </Form.Item>
           <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} />
+            <TextArea rows={2} />
           </Form.Item>
         </Form>
       </Modal>

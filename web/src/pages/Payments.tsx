@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
-import { Button, DatePicker, Form, Input, Select, Space, Row, Col, InputNumber } from 'antd';
+import { Button, Form, Input, Select, Space, Row, Col } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { PlusOutlined, ExportOutlined } from '@ant-design/icons';
 import { fileApi } from '@/api/auth';
@@ -16,6 +16,7 @@ import ImportButton from '@/components/ImportButton';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import Can from '@/components/Can';
 import dayjs from 'dayjs';
+import { DateField, MoneyInput, TextArea } from '@/components/controls';
 
 const money = (v: unknown) => formatMoney(v);
 
@@ -202,7 +203,7 @@ function PaymentEditor({ contractOptions, seed }: { contractOptions: any[]; seed
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="amount" label="本月付款额" rules={[{ required: true }]}>
-              <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+              <MoneyInput min={0} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
@@ -212,7 +213,7 @@ function PaymentEditor({ contractOptions, seed }: { contractOptions: any[]; seed
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="payDate" label="付款日期">
-              <DatePicker style={{ width: '100%' }} />
+              <DateField style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
@@ -264,7 +265,7 @@ function PaymentEditor({ contractOptions, seed }: { contractOptions: any[]; seed
           </Col>
           <Col xs={24}>
             <Form.Item name="remark" label="备注">
-              <Input.TextArea rows={2} placeholder="备注" />
+              <TextArea rows={2} placeholder="备注" />
             </Form.Item>
           </Col>
         </Row>

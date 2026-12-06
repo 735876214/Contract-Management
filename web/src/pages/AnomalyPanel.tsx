@@ -24,7 +24,6 @@ import { coverageState } from '../utils/aiCoverage';
 import EmptyState from '@/components/EmptyState';
 
 const { Text, Paragraph } = Typography;
-const { RangePicker } = DatePicker;
 
 /**
  * 命中码 → 中文名。
@@ -223,7 +222,7 @@ export default function AnomalyPanel() {
       <Space wrap size={16} align="center" style={{ width: '100%', marginBottom: 12 }}>
         <span>
           <Text type="secondary">统计区间 </Text>
-          <RangePicker
+          <DatePicker.RangePicker
             value={range}
             allowClear={false}
             presets={[

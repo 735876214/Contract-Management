@@ -14,6 +14,7 @@ import { usePermission } from '@/hooks/usePermission';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import { LIST_PATHS } from '@/constants/listPaths';
 import { calcPriceWithTax, calcTotalWithTax } from '@cms/calc/amounts';
+import { QtyInput, TextArea } from '@/components/controls';
 
 /** 列表与「添加/编辑清单行」是同一路由的两种形态（`?editor=new|<id>`） */
 const LIST_PATH = LIST_PATHS.contractMaterial;
@@ -513,10 +514,10 @@ function MaterialRowEditor({ seed }: { seed: unknown }) {
             <InputNumber style={{ width: '100%' }} min={0} max={100} precision={2} placeholder="留空自动继承" />
           </Form.Item>
           <Form.Item name="sortOrder" label="序号" style={{ width: 120 }}>
-            <InputNumber style={{ width: '100%' }} precision={0} />
+            <QtyInput />
           </Form.Item>
         </Space>
-        <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+        <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
         <Alert
           type="info"
           showIcon={false}

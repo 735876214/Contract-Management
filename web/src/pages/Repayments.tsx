@@ -12,6 +12,7 @@ import EditorTabPage from '@/components/editor/EditorTabPage';
 import Can from '@/components/Can';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
+import { DateField, MoneyInput, TextArea } from '@/components/controls';
 
 const money = (v: any) => formatMoney(v);
 
@@ -327,30 +328,30 @@ function EditorBody({
       </Form.Item>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
         <Form.Item label="签订日期" name="signDate" style={{ flex: 1, minWidth: 200 }}>
-          <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} />
+          <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
         </Form.Item>
         <Form.Item label="结算金额" name="settleAmount" style={{ flex: 1, minWidth: 200 }}>
-          <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+          <MoneyInput min={0} />
         </Form.Item>
       </div>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
         <Form.Item label="协议约定欠款金额" name="agreedDebtAmount" style={{ flex: 1, minWidth: 200 }}>
-          <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+          <MoneyInput min={0} />
         </Form.Item>
         <Form.Item label="截至签订已付款" name="paidBeforeSign" style={{ flex: 1, minWidth: 200 }}>
-          <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+          <MoneyInput min={0} />
         </Form.Item>
       </div>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
         <Form.Item label="签订后付款" name="paidAfterSign" style={{ flex: 1, minWidth: 200 }}>
-          <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+          <MoneyInput min={0} />
         </Form.Item>
         <Form.Item label="到期未付款" name="overdueUnpaid" style={{ flex: 1, minWidth: 200 }}>
-          <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+          <MoneyInput min={0} />
         </Form.Item>
       </div>
       <Form.Item label="备注" name="remark">
-        <Input.TextArea rows={2} />
+        <TextArea rows={2} />
       </Form.Item>
 
       <Form.List name="details">
@@ -371,7 +372,7 @@ function EditorBody({
                   name={[field.name, 'dueDate']}
                   rules={[{ required: true, message: '请选择日期' }]}
                 >
-                  <DatePicker format="YYYY-MM-DD" style={{ width: 180 }} />
+                  <DateField format="YYYY-MM-DD" style={{ width: 180 }} />
                 </Form.Item>
                 <Form.Item label="期数（可空）" name={[field.name, 'period']}>
                   <InputNumber min={0} placeholder="自动编号" style={{ width: 120 }} />

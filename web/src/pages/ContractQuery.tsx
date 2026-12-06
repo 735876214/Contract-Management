@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatMoney, formatNumber, formatDateTime } from '@/utils/money';
-import { Alert, Button, Card, DatePicker, Descriptions, Form, Input, Modal, Progress, Space, Tag, Timeline, Upload } from 'antd';
+import { Alert, Button, Card, Descriptions, Form, Input, Modal, Progress, Space, Tag, Timeline, Upload } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { ExportOutlined, FileProtectOutlined, FileWordOutlined, UploadOutlined, PlusSquareOutlined, RollbackOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -12,6 +12,7 @@ import SupplementDraft from '@/components/contract/SupplementDraft';
 import { withToken } from '../utils/download';
 import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
+import { DateField, TextArea } from '@/components/controls';
 
 const money = (v: any) => formatMoney(v);
 
@@ -382,7 +383,7 @@ export default function ContractQuery() {
             rules={[{ required: true, message: '请选择签订日期' }]}
             extra="保存后将以本次选择的日期覆盖该合同的签订日期"
           >
-            <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="YYYY-MM-DD" />
+            <DateField format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="YYYY-MM-DD" />
           </Form.Item>
           <Form.Item
             label="签章合同文件"
@@ -416,7 +417,7 @@ export default function ContractQuery() {
             </Form.Item>
           )}
           <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} placeholder="选填" />
+            <TextArea rows={2} placeholder="选填" />
           </Form.Item>
         </Form>
       </Modal>
@@ -764,7 +765,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
             <Input placeholder="节点名" style={{ width: 140 }} />
           </Form.Item>
           <Form.Item name="planDate">
-            <DatePicker placeholder="计划日期" style={{ width: 130 }} />
+            <DateField placeholder="计划日期" style={{ width: 130 }} />
           </Form.Item>
           <Form.Item name="owner">
             <Input placeholder="责任人" style={{ width: 110 }} />
@@ -791,7 +792,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
                   <Input placeholder="节点名" style={{ width: 130 }} size="small" />
                 </Form.Item>
                 <Form.Item name="planDate">
-                  <DatePicker placeholder="计划日期" style={{ width: 130 }} size="small" />
+                  <DateField placeholder="计划日期" style={{ width: 130 }} size="small" />
                 </Form.Item>
                 <Form.Item name="owner">
                   <Input placeholder="责任人" style={{ width: 100 }} size="small" />

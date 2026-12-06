@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { formatMoney, formatDateTime } from '@/utils/money';
-import { Button, DatePicker, Descriptions, Empty, Form, Input, Modal, Space, Spin, Table, Tabs, Tag } from 'antd';
+import { Button, Descriptions, Empty, Form, Input, Modal, Space, Spin, Table, Tabs, Tag } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { contractApi } from '@/api/business';
 import Can from '@/components/Can';
 import DictSelect, { DictTag } from '@/components/DictSelect';
 import { usePermission } from '@/hooks/usePermission';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
+import { DateField, TextArea } from '@/components/controls';
 
 /**
  * 合同详情弹窗（只读 + 变更记录 + 新增补充协议向导）。
@@ -194,8 +195,8 @@ export default function ContractDetailModal({ contractId, onClose, onChanged }: 
           <Form.Item name="supplementTypeCode" label="补充协议类型" rules={[{ required: true, message: '请选择补充协议类型' }]}>
             <DictSelect typeCode="supplement_agreement_type" />
           </Form.Item>
-          <Form.Item name="signDate" label="签订日期"><DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+          <Form.Item name="signDate" label="签订日期"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
         </Form>
       </Modal>
     </>

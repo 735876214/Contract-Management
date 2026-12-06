@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { formatNumber } from '@/utils/money';
-import { Alert, Button, Card, Col, DatePicker, Descriptions, Input, InputNumber, Modal, Row, Space, Table, Upload } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, Input, InputNumber, Modal, Row, Space, Table, Upload } from 'antd';
 import { message } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
 import type { UploadFile } from 'antd/es/upload/interface';
@@ -28,6 +28,7 @@ import {
   type PreMeetingData,
   type PurchaseItemRow,
 } from '@/utils/preMeetingMinutes';
+import { DateField } from '@/components/controls';
 
 /** 模块类型（与采购模板 moduleType、变量占位符前缀一致） */
 const MODULE_TYPE = 'PRE_MEETING';
@@ -521,7 +522,7 @@ export default function PreMeetingMinutes() {
               <Col xs={24} md={8}>
                 <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>会议时间</div>
                 {editable ? (
-                  <DatePicker
+                  <DateField
                     style={{ width: '100%' }}
                     value={form.meetingTime ? dayjs(form.meetingTime) : null}
                     onChange={(d) => patchForm({ meetingTime: d ? d.format('YYYY-MM-DD') : null })}

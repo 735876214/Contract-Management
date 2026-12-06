@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
-import { Button, Form, Input, InputNumber, DatePicker, Select, Space, Modal, Table, Popconfirm, Tag, Upload, Divider, Typography } from 'antd';
+import { Button, Form, InputNumber, Select, Space, Modal, Table, Popconfirm, Tag, Upload, Divider, Typography } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { PlusOutlined, UploadOutlined, ExportOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -10,6 +10,7 @@ import { fileApi } from '@/api/auth';
 import { contractApi } from '@/api/business';
 import { DictTag } from '@/components/DictSelect';
 import Can from '@/components/Can';
+import { DateField, TextArea } from '@/components/controls';
 
 const money = (v: any) => formatMoney(v);
 const num = (v: any) => {
@@ -371,7 +372,7 @@ export default function FinalSettlements() {
               title: '结算月份',
               width: 200,
               render: (_v: any, r: EditItem) => (
-                <DatePicker
+                <DateField
                   picker="month"
                   style={{ width: '100%' }}
                   placeholder="选择月份"
@@ -437,7 +438,7 @@ export default function FinalSettlements() {
       <Modal title="备注" open={!!editing} onOk={saveRemark} onCancel={() => setEditing(null)} width={520} destroyOnHidden>
         <Form form={form} layout="vertical">
           <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={3} />
+            <TextArea rows={3} />
           </Form.Item>
         </Form>
       </Modal>

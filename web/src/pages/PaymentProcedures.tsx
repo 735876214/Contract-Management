@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
-import { Button, Form, Input, Select, Space, Row, Col, DatePicker, Alert } from 'antd';
+import { Button, Form, Input, Select, Space, Row, Col, Alert } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { PlusOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -13,6 +13,7 @@ import ModuleListPage, { type ModuleListFilterField } from '@/components/procure
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import Can from '@/components/Can';
+import { DateField, TextArea } from '@/components/controls';
 
 const money = (v: unknown) => formatMoney(v);
 
@@ -193,7 +194,7 @@ function ProcedureEditor({ contractOptions, seed }: { contractOptions: any[]; se
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="payDate" label="付款时间">
-              <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} />
+              <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           {editing && (
@@ -217,7 +218,7 @@ function ProcedureEditor({ contractOptions, seed }: { contractOptions: any[]; se
           )}
           <Col xs={24}>
             <Form.Item name="remark" label="备注">
-              <Input.TextArea rows={2} />
+              <TextArea rows={2} />
             </Form.Item>
           </Col>
         </Row>

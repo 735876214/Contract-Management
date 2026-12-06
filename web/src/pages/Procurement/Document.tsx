@@ -2,7 +2,7 @@ import { sanitizeHtml } from '@/utils/sanitizeHtml';
 
 import { useCallback, useMemo, useState } from 'react';
 import { formatNumber } from '@/utils/money';
-import { Alert, Button, Card, Col, DatePicker, Descriptions, InputNumber, Modal, Row, Space, Table } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, InputNumber, Modal, Row, Space, Table } from 'antd';
 import { message } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
 import { EyeOutlined, FileWordOutlined } from '@ant-design/icons';
@@ -28,6 +28,7 @@ import {
   type DocumentData,
   type DocumentPurchaseItem,
 } from '@/utils/procurementDocument';
+import { DateField } from '@/components/controls';
 
 /** 模块类型（与采购模板 moduleType、变量占位符前缀一致） */
 const MODULE_TYPE = 'DOCUMENT';
@@ -380,7 +381,7 @@ export default function Document() {
               <Col xs={24} md={8}>
                 <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购时间</div>
                 {editable ? (
-                  <DatePicker
+                  <DateField
                     style={{ width: '100%' }}
                     value={form.procurementTime ? dayjs(form.procurementTime) : null}
                     onChange={(d) => patchForm({ procurementTime: d ? d.format('YYYY-MM-DD') : null })}

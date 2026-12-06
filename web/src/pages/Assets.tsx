@@ -3,7 +3,7 @@ import { formatNumber } from '@/utils/money';
 import { formatAmount } from '@/utils/money';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
-import { Card, Table, Button, Form, Input, Select, Space, Popconfirm, Row, Col, InputNumber, DatePicker, Alert, Statistic } from 'antd';
+import { Card, Table, Button, Form, Input, Select, Space, Popconfirm, Row, Col, InputNumber, Alert, Statistic } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { PlusOutlined, SearchOutlined, ExportOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -18,6 +18,7 @@ import DictSelect, { DictTag } from '@/components/DictSelect';
 import ImportButton from '@/components/ImportButton';
 import Can from '@/components/Can';
 import EditorTabPage from '@/components/editor/EditorTabPage';
+import { DateField, MoneyInput, QtyInput, TextArea } from '@/components/controls';
 
 const money = (v: any) => formatAmount(v);
 const qty = (v: any) => formatNumber(v, 2);
@@ -285,7 +286,7 @@ function AssetForm({
     <Form form={form} layout="vertical" onValuesChange={onDirty}>
       <Row gutter={16}>
         <Col xs={24} md={6}>
-          <Form.Item name="date" label="日期" rules={[{ required: true }]}><DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="date" label="日期" rules={[{ required: true }]}><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
         </Col>
         <Col xs={24} md={6}>
           <Form.Item name="sourceCode" label="来源" rules={[{ required: true }]}><DictSelect typeCode="asset_ledger_source" /></Form.Item>
@@ -314,12 +315,12 @@ function AssetForm({
         </Col>
         <Col xs={24} md={6}>
           <Form.Item name="qty" label={feeMode ? '数量（该来源无需填写）' : '进/出场数量'} rules={qtyRules} tooltip="负数表示退货/调出冲减">
-            <InputNumber style={{ width: '100%' }} precision={2} disabled={feeMode} />
+            <MoneyInput disabled={feeMode} />
           </Form.Item>
         </Col>
         <Col xs={24} md={6}>
           <Form.Item name="price" label={feeMode ? '金额' : '进/出场单价'} rules={[{ required: true, message: '请填写金额' }]}>
-            <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+            <MoneyInput min={0} />
           </Form.Item>
         </Col>
         <Col xs={24} md={6}>
@@ -356,16 +357,16 @@ function AssetForm({
           </Col>
         )}
         <Col xs={24} md={6}>
-          <Form.Item name="turnoverCount" label="周转次数（含本次）"><InputNumber style={{ width: '100%' }} min={0} precision={0} /></Form.Item>
+          <Form.Item name="turnoverCount" label="周转次数（含本次）"><QtyInput min={0} /></Form.Item>
         </Col>
         <Col xs={24} md={6}>
-          <Form.Item name="originalPrice" label="原值单价"><InputNumber style={{ width: '100%' }} min={0} precision={2} /></Form.Item>
+          <Form.Item name="originalPrice" label="原值单价"><MoneyInput min={0} /></Form.Item>
         </Col>
         <Col xs={24} md={6}>
-          <Form.Item name="transferOutPrice" label="调出物资本项目进场时单价"><InputNumber style={{ width: '100%' }} min={0} precision={2} /></Form.Item>
+          <Form.Item name="transferOutPrice" label="调出物资本项目进场时单价"><MoneyInput min={0} /></Form.Item>
         </Col>
         <Col xs={24}>
-          <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+          <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
         </Col>
       </Row>
     </Form>

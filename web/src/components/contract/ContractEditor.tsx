@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Tabs, Typography } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Tabs, Typography } from 'antd';
 import { message } from '@/utils/antdStatic';
 import dayjs from 'dayjs';
 import { contractApi, materialApi, projectApi, supplierApi, templateApi } from '@/api/business';
@@ -13,6 +13,7 @@ import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { useAuthStore } from '@/store/auth';
 import { sanitizeHtml } from '@/utils/sanitizeHtml';
 import { CLAUSE_TYPE_LABEL } from '@/constants/clauseTypes';
+import { DateField, MoneyInput, TextArea } from '@/components/controls';
 
 /**
  * 合同编辑器（列表 + 编辑器是同一路由的两种形态：`?editor=new|<id>`）。
@@ -264,7 +265,7 @@ export default function ContractEditor({ seed }: { seed: unknown }) {
                       </Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="signDate" label="签订日期"><DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+                      <Form.Item name="signDate" label="签订日期"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
                     </Col>
                     {!editing && (
                       <Col xs={24} md={16}>
@@ -286,10 +287,10 @@ export default function ContractEditor({ seed }: { seed: unknown }) {
                       </Col>
                     )}
                     <Col xs={24} md={8}>
-                      <Form.Item name="amount" label="合同额"><InputNumber style={{ width: '100%' }} min={0} precision={2} /></Form.Item>
+                      <Form.Item name="amount" label="合同额"><MoneyInput min={0} /></Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="taxRatePct" label="税率(%)"><InputNumber style={{ width: '100%' }} min={0} max={100} step={0.01} precision={2} /></Form.Item>
+                      <Form.Item name="taxRatePct" label="税率(%)"><MoneyInput min={0} max={100} step={0.01} /></Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
                       <Form.Item name="paymentMethodCode" label="合同约定付款方式"><DictSelect typeCode="payment_method" /></Form.Item>
@@ -318,7 +319,7 @@ export default function ContractEditor({ seed }: { seed: unknown }) {
                       <Form.Item name="execStatus" label="合同执行情况"><DictSelect typeCode="contract_execution_status" /></Form.Item>
                     </Col>
                     <Col xs={24}>
-                      <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+                      <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
                     </Col>
                     <Col xs={24}>
                       <Form.Item label="附件"><Uploader value={attachments} onChange={setAttachments} /></Form.Item>
@@ -455,16 +456,16 @@ export default function ContractEditor({ seed }: { seed: unknown }) {
                       </Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="bidStartDate" label="开始招标时间"><DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+                      <Form.Item name="bidStartDate" label="开始招标时间"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="bidWinDate" label="定标时间"><DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+                      <Form.Item name="bidWinDate" label="定标时间"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="disclosureDate" label="合同交底时间"><DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+                      <Form.Item name="disclosureDate" label="合同交底时间"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
                     </Col>
                     <Col xs={24}>
-                      <Form.Item name="complaint" label="投诉情况"><Input.TextArea rows={2} /></Form.Item>
+                      <Form.Item name="complaint" label="投诉情况"><TextArea rows={2} /></Form.Item>
                     </Col>
                   </Row>
                 </Form>

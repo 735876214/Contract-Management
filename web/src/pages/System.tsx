@@ -5,6 +5,7 @@ import { message } from '@/utils/antdStatic';
 import { PlusOutlined, ReloadOutlined, DeleteOutlined } from '@ant-design/icons';
 import { systemApi } from '@/api/auth';
 import { useTable } from '@/hooks/useTable';
+import { TextArea } from '@/components/controls';
 
 const STATUS_TAG = (v: any) => (v === 1 || v === '1' ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>);
 
@@ -281,7 +282,7 @@ function RolesTab() {
         <Form form={form} layout="vertical">
           <Form.Item name="code" label="角色编码" rules={[{ required: true }]}><Input disabled={!!editing} /></Form.Item>
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+          <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
           <Form.Item label="权限">
             <Tree
               checkable

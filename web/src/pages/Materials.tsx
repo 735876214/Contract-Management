@@ -11,6 +11,7 @@ import { usePermission } from '@/hooks/usePermission';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import ImportButton from '@/components/ImportButton';
 import Can from '@/components/Can';
+import { TextArea } from '@/components/controls';
 
 const YES_NO = [
   { label: '是', value: true },
@@ -261,7 +262,7 @@ function MaterialEditor({ seed }: { seed: unknown }) {
         </Form.Item>
         <Form.Item name="mdmCode" label="MDM编码（可空）"><Input /></Form.Item>
         <Form.Item name="dscCode" label="DSC编码（可空）"><Input /></Form.Item>
-        <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+        <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
       </Form>
     </EditorTabPage>
   );

@@ -2,7 +2,7 @@ import { sanitizeHtml } from '@/utils/sanitizeHtml';
 import { formatMoney, formatDateTime } from '@/utils/money';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Tabs, Tag, Tooltip } from 'antd';
+import { Alert, Button, Card, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Tabs, Tag, Tooltip } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import {
   CheckOutlined,
@@ -23,6 +23,7 @@ import ContractItemTab from '@/components/contract/ContractItemTab';
 import { highlightPlaceholders } from '@/utils/docExport';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import ClauseSelectRow from '@/components/clause/ClauseSelectRow';
+import { DateField } from '@/components/controls';
 
 /** 草稿超时阈值（需求 2.1.3：新增后 2 小时内未完成即视为超时） */
 const OVERDUE_HOURS = 2;
@@ -549,7 +550,7 @@ export default function ContractDraft() {
                       label="签订日期"
                       extra="支持日期选择器或按 YYYY-MM-DD 手动输入"
                     >
-                      <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="yyyy-mm-dd" />
+                      <DateField format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="yyyy-mm-dd" />
                     </Form.Item>
                   </Col>
                   <Col xs={24} md={8}>

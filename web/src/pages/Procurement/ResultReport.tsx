@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Col, DatePicker, Descriptions, Input, InputNumber, Row, Space, Table, Tag, Tooltip } from 'antd';
+import { Alert, Button, Card, Checkbox, Col, Descriptions, Input, InputNumber, Row, Space, Table, Tag, Tooltip } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
 import { RollbackOutlined } from '@ant-design/icons';
@@ -26,6 +26,7 @@ import {
   type ResultReportData,
   type ResultSupplier,
 } from '@/utils/procurementResultReport';
+import { DateField } from '@/components/controls';
 
 /** 模块类型（与采购模板 moduleType、变量占位符前缀一致） */
 const MODULE_TYPE = 'RESULT_REPORT';
@@ -481,7 +482,7 @@ export default function ResultReport() {
               <Col xs={24} md={6}>
                 <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购开启时间</div>
                 {editable ? (
-                  <DatePicker
+                  <DateField
                     style={{ width: '100%' }}
                     value={form.openTime ? dayjs(form.openTime) : null}
                     onChange={(d) => patchForm({ openTime: d ? d.format('YYYY-MM-DD') : null })}

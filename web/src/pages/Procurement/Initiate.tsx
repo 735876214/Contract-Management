@@ -26,6 +26,7 @@ import {
 } from '@/constants/procurementWorkflow';
 import { exportTaskModuleWord, TASK_MODULE_LABELS, type TaskModuleType } from '@/utils/procurementTaskDocs';
 import dayjs from 'dayjs';
+import { TextArea } from '@/components/controls';
 
 /** 采购品类（补充三：采购发起第一步填写；决定合同模板映射） */
 const PROCUREMENT_CATEGORIES = [
@@ -463,7 +464,7 @@ export default function Initiate() {
             {editing && (
               <>
                 <Form.Item name="purpose" label="采购用途">
-                  <Input.TextArea rows={3} placeholder="选填" maxLength={500} />
+                  <TextArea rows={3} placeholder="选填" maxLength={500} />
                 </Form.Item>
                 <Alert
                   type="info"
