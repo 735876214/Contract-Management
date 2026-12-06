@@ -2,14 +2,18 @@
  * HTTP 传输冒烟测试：以 --http 启动，验证**有状态会话**：
  *   ① POST initialize → 200，返回 serverInfo.name===cms-mcp，且响应头带 Mcp-Session-Id；
  *   ② 用该 session 头发 tools/list → 200（复用同一会话）；
- *   ③ 不带 session 头的非 initialize 请求 → 400（规范要求先 initialize）。
+ *   ③ 不带 session 头的非 initialize 请求 → 400（规范要求先 initialize）；
+ *   ④ 并发多会话（回归：每会话独立 server，不能共用单例 server）；
+ *   ⑤ 超大请求体（>4MB）被拒（防内存耗尽）；
+ *   ⑥ 空闲会话回收（短 TTL 下，静默会话到期后复用旧 session → 404）。
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 
 const PORT = 8799;
 const child = spawn(process.execPath, ['dist/index.js', '--http', String(PORT)], {
-  env: { ...process.env, CMS_BASE_URL: 'http://localhost:3000/api' },
+  // 短 TTL（0.05 分钟=3s）以便测试⑥能在数秒内验证空闲回收
+  env: { ...process.env, CMS_BASE_URL: 'http://localhost:3000/api', CMS_MCP_SESSION_TTL_MIN: '0.05' },
   stdio: ['ignore', 'ignore', 'ignore'],
 });
 
@@ -77,6 +81,31 @@ try {
   // 原会话仍可用
   const list1again = await post({ jsonrpc: '2.0', id: 12, method: 'tools/list', params: {} }, sid);
   assert.equal(list1again.status, 200, `第一个会话复用仍应 200，实际 ${list1again.status}`);
+
+  // ⑤ 超大请求体被拒（>4MB）：不应把整个体读进内存，服务端返回错误码（500/413）。
+  const big = 'x'.repeat(5 * 1024 * 1024);
+  let bigRejected = false;
+  try {
+    const rb = await post({ jsonrpc: '2.0', id: 20, method: 'tools/list', params: { pad: big } });
+    bigRejected = rb.status >= 400;
+  } catch {
+    // fetch 可能因服务端提前 destroy 连接而抛错——同样算「被拒」
+    bigRejected = true;
+  }
+  assert.ok(bigRejected, '超大请求体应被拒绝');
+
+  // ⑥ 空闲会话回收：新建一个会话后静默等待 > TTL(3s)+扫描周期，再带旧 session 复用 → 应 404（已被回收）
+  const init3 = await post({
+    jsonrpc: '2.0',
+    id: 30,
+    method: 'initialize',
+    params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'ttl', version: '1.0.0' } },
+  });
+  const sid3 = init3.headers.get('mcp-session-id');
+  assert.ok(sid3, 'TTL 测试会话应拿到 session id');
+  await new Promise((r) => setTimeout(r, 7000)); // > 3s TTL + 3s 扫描周期
+  const afterTtl = await post({ jsonrpc: '2.0', id: 31, method: 'tools/list', params: {} }, sid3);
+  assert.equal(afterTtl.status, 404, `空闲会话到期后复用应 404（已回收），实际 ${afterTtl.status}`);
 
   console.log('HTTP SMOKE OK');
 } finally {

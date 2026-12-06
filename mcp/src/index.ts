@@ -25,10 +25,23 @@ async function runStdio(): Promise<void> {
   console.error(`[cms-mcp] stdio 就绪，后端=${config.baseUrl}`);
 }
 
-function readBody(req: http.IncomingMessage): Promise<string> {
+/** 单条 HTTP 请求体上限（MCP 的 JSON-RPC 体很小，4MB 已极宽松；超限直接拒绝防内存耗尽） */
+const MAX_HTTP_BODY_BYTES = 4 * 1024 * 1024;
+
+function readBody(req: http.IncomingMessage, maxBytes = MAX_HTTP_BODY_BYTES): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+    let total = 0;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > maxBytes) {
+        // 超限：停止接收并拒绝（避免把超大请求体读进内存）
+        req.destroy();
+        reject(new Error(`请求体过大：超过 ${(maxBytes / 1024 / 1024).toFixed(0)}MB 上限`));
+        return;
+      }
+      chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+    });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });
@@ -73,7 +86,37 @@ async function runHttp(port: number): Promise<void> {
   //   server 只是 MCP 协议壳，每会话新建开销极小。
   // 状态在内存（每会话的 transport 连接与消息历史），按 Mcp-Session-Id 定位。
   const sharedClient = new CmsClient(config);
-  const sessions = new Map<string, { transport: StreamableHTTPServerTransport; server: ReturnType<typeof createServer> }>();
+  type Session = {
+    transport: StreamableHTTPServerTransport;
+    server: ReturnType<typeof createServer>;
+    /** 最近一次请求时间戳（ms）；用于空闲会话回收，防止客户端静默消失后会话滞留内存 */
+    lastActive: number;
+  };
+  const sessions = new Map<string, Session>();
+
+  // 空闲会话回收：客户端若既不 DELETE 也不正常断开（如宿主机崩溃/网络中断），会话会滞留内存。
+  // 定时扫描，超过 TTL 未活动的会话关闭并移除。TTL 走 CMS_MCP_SESSION_TTL_MIN（默认 30 分钟）。
+  // 定时器 unref()：不阻止进程正常退出。0/非法 = 关闭自动回收。
+  const ttlMin = Number(process.env.CMS_MCP_SESSION_TTL_MIN ?? '30');
+  const ttlMs = Number.isFinite(ttlMin) && ttlMin > 0 ? ttlMin * 60_000 : 0;
+  let reaper: NodeJS.Timeout | undefined;
+  if (ttlMs > 0) {
+    const interval = Math.min(ttlMs, 5 * 60_000); // 最多每 5 分钟扫一次
+    reaper = setInterval(() => {
+      const now = Date.now();
+      for (const [id, s] of sessions) {
+        if (now - s.lastActive > ttlMs) {
+          sessions.delete(id);
+          void s.transport.close().catch(() => undefined);
+          void s.server.close().catch(() => undefined);
+        }
+      }
+    }, interval);
+    reaper.unref();
+  }
+  const closeReaper = () => {
+    if (reaper) clearInterval(reaper);
+  };
 
   const httpServer = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://localhost:${port}`);
@@ -101,8 +144,10 @@ async function runHttp(port: number): Promise<void> {
 
       let transport: StreamableHTTPServerTransport | undefined;
       if (sid && sessions.has(sid)) {
-        // 已有会话：复用其 transport（状态在内存）
-        transport = sessions.get(sid)!.transport;
+        // 已有会话：复用其 transport（状态在内存），并刷新活跃时间（喂给空闲回收）
+        const s = sessions.get(sid)!;
+        s.lastActive = Date.now();
+        transport = s.transport;
       } else if (!sid && req.method === 'POST' && isInitializeRequest(body)) {
         // 新会话的初始化请求：为**本会话**新建独立 McpServer（共享 client）+ 有状态 transport。
         // （一个 Protocol/server 实例只能连一条 transport，故每会话一个 server。）
@@ -110,7 +155,7 @@ async function runHttp(port: number): Promise<void> {
         const t = new StreamableHTTPServerTransport({
           sessionIdGenerator: () => randomUUID(),
           onsessioninitialized: (newSid: string) => {
-            sessions.set(newSid, { transport: t, server: sessionServer });
+            sessions.set(newSid, { transport: t, server: sessionServer, lastActive: Date.now() });
           },
         });
         t.onclose = () => {
@@ -149,8 +194,24 @@ async function runHttp(port: number): Promise<void> {
   await new Promise<void>((resolve) => httpServer.listen(port, host, resolve));
   console.error(
     `[cms-mcp] HTTP 就绪：http://${host}:${port}/mcp （POST/GET/DELETE，后端=${config.baseUrl}，` +
-      (token ? '已启用 Token 鉴权）' : '未鉴权·仅回环）'),
+      (token ? '已启用 Token 鉴权' : '未鉴权·仅回环') +
+      `；空闲会话回收=${ttlMs > 0 ? ttlMs / 60000 + ' 分钟' : '关闭'}）`,
   );
+
+  // 优雅退出：清空闲回收定时器并关闭所有活动会话（否则 SIGINT 时连接悬空）
+  const shutdown = () => {
+    closeReaper();
+    for (const s of sessions.values()) {
+      void s.transport.close().catch(() => undefined);
+      void s.server.close().catch(() => undefined);
+    }
+    sessions.clear();
+    httpServer.close(() => process.exit(0));
+    // 兜底：2s 内未干净退出则硬退
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }
 
 const arg = process.argv.slice(2);
