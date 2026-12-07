@@ -464,8 +464,7 @@ export default function FrameworkExplanation() {
           value={form[field]}
           maxLength={5000}
           placeholder={`请填写${label}`}
-          onChange={(e) => patchForm({ [field]: e.target.value } as Partial<ExplanationForm>)}
-        />
+          onChange={(e) => patchForm({ [field]: e.target.value } as Partial<ExplanationForm>)} style={{ width: '100%' }} />
       ) : (
         <div style={{ whiteSpace: 'pre-wrap', color: form[field] ? undefined : 'var(--cms-muted-soft)' }}>
           {form[field] || '（待填写）'}

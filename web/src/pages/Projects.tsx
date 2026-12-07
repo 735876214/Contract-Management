@@ -283,7 +283,7 @@ function ProjectEditor({ seed }: { seed: unknown }) {
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="selfContractAmount" label="项目自施合同额（万元）" rules={[{ required: true }]}>
-              <MoneyInput min={0} />
+              <MoneyInput min={0} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
@@ -309,14 +309,14 @@ function ProjectEditor({ seed }: { seed: unknown }) {
               label="月度结算起始日期"
               extra="每期 = 起始日 → 下月同日的前一日；只取日期里的「日」，其余部分不参与计算。留空则按自然月（每月 1 日）"
             >
-              <DateField format="YYYY-MM-DD" placeholder="如 2026-01-01（即每月 1 日）" />
+              <DateField format="YYYY-MM-DD" placeholder="如 2026-01-01（即每月 1 日）" style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="status" label="项目状态"><DictSelect typeCode="project_status" /></Form.Item>
           </Col>
           <Col xs={24}>
-            <Form.Item name="description" label="项目描述"><TextArea rows={3} /></Form.Item>
+            <Form.Item name="description" label="项目描述"><TextArea rows={3} style={{ width: '100%' }} /></Form.Item>
           </Col>
         </Row>
       </Form>

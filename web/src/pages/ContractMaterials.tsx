@@ -514,10 +514,10 @@ function MaterialRowEditor({ seed }: { seed: unknown }) {
             <InputNumber style={{ width: '100%' }} min={0} max={100} precision={2} placeholder="留空自动继承" />
           </Form.Item>
           <Form.Item name="sortOrder" label="序号" style={{ width: 120 }}>
-            <QtyInput />
+            <QtyInput style={{ width: '100%' }} />
           </Form.Item>
         </Space>
-        <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
+        <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
         <Alert
           type="info"
           showIcon={false}

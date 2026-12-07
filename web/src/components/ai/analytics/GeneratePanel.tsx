@@ -271,8 +271,7 @@ export default function GeneratePanel({
               showCount
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="例：汇总全部项目今年合同、结算、付款和发票，出一份给领导的简报"
-            />
+              placeholder="例：汇总全部项目今年合同、结算、付款和发票，出一份给领导的简报" style={{ width: '100%' }} />
           </Form.Item>
 
           <Collapse

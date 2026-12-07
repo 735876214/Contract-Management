@@ -286,7 +286,7 @@ function AssetForm({
     <Form form={form} layout="vertical" onValuesChange={onDirty}>
       <Row gutter={16}>
         <Col xs={24} md={6}>
-          <Form.Item name="date" label="日期" rules={[{ required: true }]}><DateField format="YYYY-MM-DD" /></Form.Item>
+          <Form.Item name="date" label="日期" rules={[{ required: true }]}><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
         </Col>
         <Col xs={24} md={6}>
           <Form.Item name="sourceCode" label="来源" rules={[{ required: true }]}><DictSelect typeCode="asset_ledger_source" /></Form.Item>
@@ -315,12 +315,12 @@ function AssetForm({
         </Col>
         <Col xs={24} md={6}>
           <Form.Item name="qty" label={feeMode ? '数量（该来源无需填写）' : '进/出场数量'} rules={qtyRules} tooltip="负数表示退货/调出冲减">
-            <MoneyInput disabled={feeMode} />
+            <MoneyInput disabled={feeMode} style={{ width: '100%' }} />
           </Form.Item>
         </Col>
         <Col xs={24} md={6}>
           <Form.Item name="price" label={feeMode ? '金额' : '进/出场单价'} rules={[{ required: true, message: '请填写金额' }]}>
-            <MoneyInput min={0} />
+            <MoneyInput min={0} style={{ width: '100%' }} />
           </Form.Item>
         </Col>
         <Col xs={24} md={6}>
@@ -357,16 +357,16 @@ function AssetForm({
           </Col>
         )}
         <Col xs={24} md={6}>
-          <Form.Item name="turnoverCount" label="周转次数（含本次）"><QtyInput min={0} /></Form.Item>
+          <Form.Item name="turnoverCount" label="周转次数（含本次）"><QtyInput min={0} style={{ width: '100%' }} /></Form.Item>
         </Col>
         <Col xs={24} md={6}>
-          <Form.Item name="originalPrice" label="原值单价"><MoneyInput min={0} /></Form.Item>
+          <Form.Item name="originalPrice" label="原值单价"><MoneyInput min={0} style={{ width: '100%' }} /></Form.Item>
         </Col>
         <Col xs={24} md={6}>
-          <Form.Item name="transferOutPrice" label="调出物资本项目进场时单价"><MoneyInput min={0} /></Form.Item>
+          <Form.Item name="transferOutPrice" label="调出物资本项目进场时单价"><MoneyInput min={0} style={{ width: '100%' }} /></Form.Item>
         </Col>
         <Col xs={24}>
-          <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
+          <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
         </Col>
       </Row>
     </Form>

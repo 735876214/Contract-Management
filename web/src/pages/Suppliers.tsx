@@ -188,7 +188,7 @@ function SupplierEditor({ seed }: { seed: unknown }) {
         {FIELDS.map(([key, label]) => (
           <Form.Item key={key} name={key} label={label}><Input /></Form.Item>
         ))}
-        <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
+        <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
       </Form>
     </EditorTabPage>
   );

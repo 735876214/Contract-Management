@@ -550,7 +550,7 @@ export default function ContractDraft() {
                       label="签订日期"
                       extra="支持日期选择器或按 YYYY-MM-DD 手动输入"
                     >
-                      <DateField format="YYYY-MM-DD" placeholder="yyyy-mm-dd" />
+                      <DateField format="YYYY-MM-DD" placeholder="yyyy-mm-dd" style={{ width: '100%' }} />
                     </Form.Item>
                   </Col>
                   <Col xs={24} md={8}>

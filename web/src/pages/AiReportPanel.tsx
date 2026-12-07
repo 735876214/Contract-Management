@@ -147,8 +147,7 @@ export default function AiReportPanel() {
             value={extra}
             maxLength={200}
             placeholder="例如：重点写付款风险；面向集团领导，控制在一页以内"
-            onChange={(e) => setExtra(e.target.value)}
-          />
+            onChange={(e) => setExtra(e.target.value)} style={{ width: '100%' }} />
         </Form.Item>
       </Form>
 

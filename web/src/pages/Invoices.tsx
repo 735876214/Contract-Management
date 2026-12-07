@@ -442,7 +442,7 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
           </Col>
           <Col xs={24} md={12}><Form.Item name="settlePeriod" label="结算账期"><Input /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="issuer" label="开票单位"><Input /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="invoiceDate" label="开票日期"><DateField format="YYYY-MM-DD" /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="invoiceDate" label="开票日期"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="invoiceCode" label="发票代码"><Input /></Form.Item></Col>
           <Col xs={24} md={12}>
             <Form.Item
@@ -456,10 +456,10 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
               <Input onChange={(e) => checkNo(e.target.value)} />
             </Form.Item>
           </Col>
-          <Col xs={24} md={8}><Form.Item name="amountBeforeTax" label="税前金额" rules={isCreate ? [{ required: true, message: '请填写税前金额' }] : []}><MoneyInput min={0} /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="taxRatePct" label="税率(%)"><MoneyInput min={0} max={100} step={0.01} /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="amountWithTax" label="含税金额"><MoneyInput min={0} /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="receiveDate" label="发票收取时间"><DateField format="YYYY-MM-DD" /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="amountBeforeTax" label="税前金额" rules={isCreate ? [{ required: true, message: '请填写税前金额' }] : []}><MoneyInput min={0} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="taxRatePct" label="税率(%)"><MoneyInput min={0} max={100} step={0.01} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="amountWithTax" label="含税金额"><MoneyInput min={0} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="receiveDate" label="发票收取时间"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="reviewStatus" label="发票信息审核"><DictSelect typeCode="invoice_review_status" /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="responsiblePerson" label="责任人"><Input /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="financeTransferStatus" label="财务移交情况"><DictSelect typeCode="finance_transfer_status" /></Form.Item></Col>
@@ -512,7 +512,7 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
             </Col>
           )}
           <Col xs={24}>
-            <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
+            <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
           </Col>
           <Col xs={24}>
             <Form.Item label="发票影像">

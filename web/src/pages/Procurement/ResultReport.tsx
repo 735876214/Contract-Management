@@ -483,8 +483,7 @@ export default function ResultReport() {
                 <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购开启时间</div>
                 {editable ? (
                   <DateField
-                    format="YYYY-MM-DD"
-                    style={{ width: '100%' }}
+                    format="YYYY-MM-DD" style={{ width: '100%' }}
                     value={form.openTime ? dayjs(form.openTime) : null}
                     onChange={(d) => patchForm({ openTime: d ? d.format('YYYY-MM-DD') : null })}
                   />

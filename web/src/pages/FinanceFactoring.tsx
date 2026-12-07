@@ -98,7 +98,7 @@ function FactoringList({ contractOptions }: { contractOptions: any[] }) {
       key: 'settlementMonth',
       label: '结算月份',
       control: 'input',
-      render: () => <DateField picker="month" format="YYYY-MM" placeholder="选择月份" />,
+      render: () => <DateField picker="month" format="YYYY-MM" placeholder="选择月份" style={{ width: '100%' }} />,
     },
     { key: 'keyword', label: '关键词', control: 'input', placeholder: '备注' },
   ];
@@ -306,7 +306,7 @@ function FactoringEditor({
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="financingDate" label="融资到账时间" rules={[{ required: true, message: '请选择融资到账时间' }]}>
-              <DateField format="YYYY-MM-DD" />
+              <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           {selectedContractId && (
@@ -317,27 +317,27 @@ function FactoringEditor({
           )}
           <Col xs={24} md={12}>
             <Form.Item name="settlementMonth" label="结算月份" tooltip="该笔费用归集到的结算月份（结算台账「保理贴息」列按此月份抓取）">
-              <DateField picker="month" format="YYYY-MM" placeholder="选择月份" />
+              <DateField picker="month" format="YYYY-MM" placeholder="选择月份" style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="financingAmount" label="融资金额">
-              <MoneyInput min={0} />
+              <MoneyInput min={0} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="actualReceipt" label="实际到账金额">
-              <MoneyInput min={0} />
+              <MoneyInput min={0} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="financingInterest" label="融资利息" rules={[{ required: true, message: '请输入融资利息' }]}>
-              <MoneyInput min={0} />
+              <MoneyInput min={0} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="handlingFee" label="手续费（如有）">
-              <MoneyInput min={0} />
+              <MoneyInput min={0} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
@@ -352,7 +352,7 @@ function FactoringEditor({
             </Form.Item>
           </Col>
           <Col xs={24}>
-            <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
+            <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
           </Col>
         </Row>
       </Form>

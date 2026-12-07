@@ -301,8 +301,7 @@ export default function ChatPanel() {
                 e.preventDefault();
                 void askStream();
               }
-            }}
-          />
+            }} style={{ width: '100%' }} />
           <Space>
             <Button
               type="primary"

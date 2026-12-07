@@ -262,7 +262,7 @@ function MaterialEditor({ seed }: { seed: unknown }) {
         </Form.Item>
         <Form.Item name="mdmCode" label="MDM编码（可空）"><Input /></Form.Item>
         <Form.Item name="dscCode" label="DSC编码（可空）"><Input /></Form.Item>
-        <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
+        <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
       </Form>
     </EditorTabPage>
   );

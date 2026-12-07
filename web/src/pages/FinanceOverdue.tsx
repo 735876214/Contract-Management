@@ -113,7 +113,7 @@ function OverdueList({ contractOptions }: { contractOptions: any[] }) {
       label: '结算月份',
       control: 'input',
       placeholder: '选择月份',
-      render: () => <DateField picker="month" format="YYYY-MM" placeholder="选择月份" />,
+      render: () => <DateField picker="month" format="YYYY-MM" placeholder="选择月份" style={{ width: '100%' }} />,
     },
   ];
 
@@ -451,7 +451,7 @@ function PaymentModal({
       />
       <Form form={form} layout="inline" style={{ marginBottom: 12, rowGap: 8 }}>
         <Form.Item name="paymentDate" rules={[{ required: true, message: '请选择付款日期' }]}>
-          <DateField placeholder="付款日期" format="YYYY-MM-DD" />
+          <DateField placeholder="付款日期" format="YYYY-MM-DD" style={{ width: '100%' }} />
         </Form.Item>
         <Form.Item name="paymentAmount" rules={[{ required: true, message: '请输入付款金额' }]}>
           <InputNumber placeholder="付款金额" min={0.01} precision={2} style={{ width: 150 }} />
@@ -809,7 +809,7 @@ function OverdueEditor({
               rules={[{ required: true, message: '请选择结算月份' }]}
               tooltip="逾期利息按这个月归集；应付款日期默认按付款模式从该月往后推"
             >
-              <DateField picker="month" format="YYYY-MM" placeholder="选择月份" />
+              <DateField picker="month" format="YYYY-MM" placeholder="选择月份" style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           {contractId && (
@@ -824,7 +824,7 @@ function OverdueEditor({
               label="本期材料款金额（不含资金费用）"
               rules={[{ required: true, message: '请输入材料款金额' }]}
             >
-              <MoneyInput min={0.01} />
+              <MoneyInput min={0.01} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           {!editing && (
@@ -845,7 +845,7 @@ function OverdueEditor({
             <>
               <Col xs={24} md={12}>
                 <Form.Item name="periodSeq" label="期次" tooltip="同一结算月内第几期">
-                  <QtyInput min={1} />
+                  <QtyInput min={1} style={{ width: '100%' }} />
                 </Form.Item>
               </Col>
               <Col xs={24} md={12}>
@@ -855,14 +855,14 @@ function OverdueEditor({
               </Col>
               <Col xs={24} md={12}>
                 <Form.Item name="payableDate" label="应付款日期" tooltip="留空则该期不参与逾期计息">
-                  <DateField format="YYYY-MM-DD" />
+                  <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
                 </Form.Item>
               </Col>
             </>
           )}
           <Col xs={24} md={12}>
             <Form.Item name="prevCumulative" label="上期开累逾期利息（期初，可留空自动结转）">
-              <MoneyInput min={0} />
+              <MoneyInput min={0} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
@@ -872,7 +872,7 @@ function OverdueEditor({
           </Col>
           <Col xs={24}>
             <Form.Item name="remark" label="备注">
-              <TextArea rows={2} placeholder="减免等特殊情况请注明" />
+              <TextArea rows={2} placeholder="减免等特殊情况请注明" style={{ width: '100%' }} />
             </Form.Item>
           </Col>
         </Row>
@@ -945,8 +945,7 @@ function OverdueEditor({
                 render: (_: any, _row: any, i: number) => (
                   <DateField
                     value={tranches[i]?.payableDate ? dayjs(tranches[i].payableDate) : null}
-                    format="YYYY-MM-DD"
-                    style={{ width: '100%' }}
+                    format="YYYY-MM-DD" style={{ width: '100%' }}
                     onChange={(d) => {
                       setTranches((prev) => prev.map((t, idx) => (idx === i ? { ...t, payableDate: d } : t)));
                       setDirty(true);

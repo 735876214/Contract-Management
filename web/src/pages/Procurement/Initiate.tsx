@@ -464,7 +464,7 @@ export default function Initiate() {
             {editing && (
               <>
                 <Form.Item name="purpose" label="采购用途">
-                  <TextArea rows={3} placeholder="选填" maxLength={500} />
+                  <TextArea rows={3} placeholder="选填" maxLength={500} style={{ width: '100%' }} />
                 </Form.Item>
                 <Alert
                   type="info"

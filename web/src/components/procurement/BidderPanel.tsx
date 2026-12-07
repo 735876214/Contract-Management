@@ -314,8 +314,7 @@ export default function BidderPanel({ taskId, editable }: Props) {
       render: (v: string | null, _r, i) =>
         editable ? (
           <DateField
-            format="YYYY-MM-DD"
-            style={{ width: 140 }}
+            format="YYYY-MM-DD" style={{ width: 140 }}
             value={v ? dayjs(v) : null}
             onChange={(d) => patchEval(i, { evaluatedAt: d ? d.format('YYYY-MM-DD') : null })}
           />

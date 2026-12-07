@@ -469,22 +469,22 @@ function SettlementEditor({ contractOptions, seed }: { contractOptions: any[]; s
             <Form.Item name="typeCode" label="结算类型" rules={[{ required: true }]}><DictSelect typeCode="settlement_type" /></Form.Item>
           </Col>
           <Col xs={24} md={8}>
-            <Form.Item name="amount" label="结算金额" tooltip="负数表示退货/材料调出冲减"><MoneyInput /></Form.Item>
+            <Form.Item name="amount" label="结算金额" tooltip="负数表示退货/材料调出冲减"><MoneyInput style={{ width: '100%' }} /></Form.Item>
           </Col>
           <Col xs={24} md={8}>
-            <Form.Item name="deductAmount" label="扣款金额"><MoneyInput min={0} /></Form.Item>
+            <Form.Item name="deductAmount" label="扣款金额"><MoneyInput min={0} style={{ width: '100%' }} /></Form.Item>
           </Col>
           <Col xs={24} md={8}>
-            <Form.Item name="actualAmount" label="实际结算金额" tooltip="负数表示退货/材料调出冲减"><MoneyInput /></Form.Item>
+            <Form.Item name="actualAmount" label="实际结算金额" tooltip="负数表示退货/材料调出冲减"><MoneyInput style={{ width: '100%' }} /></Form.Item>
           </Col>
           <Col xs={24} md={8}>
-            <Form.Item name="settleDate" label="结算日期（决定归属哪一期）" tooltip="归属账期按「结算日期」所在期计算：月度结算起始日不是 1 号时一期跨两个自然月，按后一个月归集，同一合同同一期只允许一张结算单"><DateField format="YYYY-MM-DD" /></Form.Item>
+            <Form.Item name="settleDate" label="结算日期（决定归属哪一期）" tooltip="归属账期按「结算日期」所在期计算：月度结算起始日不是 1 号时一期跨两个自然月，按后一个月归集，同一合同同一期只允许一张结算单"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
           </Col>
           <Col xs={24} md={8}>
             <Form.Item name="statusCode" label="结算状态"><DictSelect typeCode="settlement_status" /></Form.Item>
           </Col>
           <Col xs={24}>
-            <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
+            <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
           </Col>
         </Row>
       </Form>
@@ -803,17 +803,17 @@ function LedgerEditor({ contractOptions, seed }: { contractOptions: any[]; seed:
             <Input placeholder="如 2026-09" />
           </Form.Item>
           </Col>
-          <Col xs={24} md={8}><Form.Item name="monthSettleAmount" label="本月结算额（纯派生·本期结算单合计，不可编辑）"><MoneyInput min={0} disabled /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="monthInvoiceAmount" label="本月开票额（自动抓取收票登记）"><MoneyInput min={0} disabled /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="settleCount" label="结算次数（系统派生·按结算期时间顺序第 N 次结算）"><QtyInput min={0} disabled /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="yearSettleAmount" label="本年结算额（系统派生·同年各月合计）"><MoneyInput min={0} disabled /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="cumPurchaseAmount" label="截止当月开累采购额（系统派生）" tooltip="只读：结算期 ≤ 本行的「本月结算额」累计，由系统按结算单自动计算"><MoneyInput min={0} disabled /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="startSettleAmount" label="开工结算额（系统派生）" tooltip="只读：该合同全部结算期「本月结算额」合计，由系统按结算单自动计算"><MoneyInput min={0} disabled /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="monthActualPurchase" label="当月实际采购额（系统派生·本月结算额−保理贴息−逾期利息）"><MoneyInput min={0} disabled /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="factoringDiscount" label="保理贴息（只读·自动抓取资金费用台账）" tooltip="只读：要改请到「资金费用台账」修改，保存后这里会自动同步"><MoneyInput min={0} disabled /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="overdueInterest" label="逾期利息（只读·自动抓取逾期利息）" tooltip="只读：要改请到「逾期利息」处修改，保存后这里会自动同步"><MoneyInput min={0} disabled /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="yearSettleIncome" label="本年结算对应收入"><MoneyInput min={0} /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="cumSettleIncome" label="开累结算对应收入"><MoneyInput min={0} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="monthSettleAmount" label="本月结算额（纯派生·本期结算单合计，不可编辑）"><MoneyInput min={0} disabled style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="monthInvoiceAmount" label="本月开票额（自动抓取收票登记）"><MoneyInput min={0} disabled style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="settleCount" label="结算次数（系统派生·按结算期时间顺序第 N 次结算）"><QtyInput min={0} disabled style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="yearSettleAmount" label="本年结算额（系统派生·同年各月合计）"><MoneyInput min={0} disabled style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="cumPurchaseAmount" label="截止当月开累采购额（系统派生）" tooltip="只读：结算期 ≤ 本行的「本月结算额」累计，由系统按结算单自动计算"><MoneyInput min={0} disabled style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="startSettleAmount" label="开工结算额（系统派生）" tooltip="只读：该合同全部结算期「本月结算额」合计，由系统按结算单自动计算"><MoneyInput min={0} disabled style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="monthActualPurchase" label="当月实际采购额（系统派生·本月结算额−保理贴息−逾期利息）"><MoneyInput min={0} disabled style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="factoringDiscount" label="保理贴息（只读·自动抓取资金费用台账）" tooltip="只读：要改请到「资金费用台账」修改，保存后这里会自动同步"><MoneyInput min={0} disabled style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="overdueInterest" label="逾期利息（只读·自动抓取逾期利息）" tooltip="只读：要改请到「逾期利息」处修改，保存后这里会自动同步"><MoneyInput min={0} disabled style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="yearSettleIncome" label="本年结算对应收入"><MoneyInput min={0} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="cumSettleIncome" label="开累结算对应收入"><MoneyInput min={0} style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={24} md={8}><Form.Item name="isOnAccount" label="是否挂账"><DictSelect typeCode="yes_no" /></Form.Item></Col>
         </Row>
       </Form>

@@ -328,30 +328,30 @@ function EditorBody({
       </Form.Item>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
         <Form.Item label="签订日期" name="signDate" style={{ flex: 1, minWidth: 200 }}>
-          <DateField format="YYYY-MM-DD" />
+          <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
         </Form.Item>
         <Form.Item label="结算金额" name="settleAmount" style={{ flex: 1, minWidth: 200 }}>
-          <MoneyInput min={0} />
+          <MoneyInput min={0} style={{ width: '100%' }} />
         </Form.Item>
       </div>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
         <Form.Item label="协议约定欠款金额" name="agreedDebtAmount" style={{ flex: 1, minWidth: 200 }}>
-          <MoneyInput min={0} />
+          <MoneyInput min={0} style={{ width: '100%' }} />
         </Form.Item>
         <Form.Item label="截至签订已付款" name="paidBeforeSign" style={{ flex: 1, minWidth: 200 }}>
-          <MoneyInput min={0} />
+          <MoneyInput min={0} style={{ width: '100%' }} />
         </Form.Item>
       </div>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
         <Form.Item label="签订后付款" name="paidAfterSign" style={{ flex: 1, minWidth: 200 }}>
-          <MoneyInput min={0} />
+          <MoneyInput min={0} style={{ width: '100%' }} />
         </Form.Item>
         <Form.Item label="到期未付款" name="overdueUnpaid" style={{ flex: 1, minWidth: 200 }}>
-          <MoneyInput min={0} />
+          <MoneyInput min={0} style={{ width: '100%' }} />
         </Form.Item>
       </div>
       <Form.Item label="备注" name="remark">
-        <TextArea rows={2} />
+        <TextArea rows={2} style={{ width: '100%' }} />
       </Form.Item>
 
       <Form.List name="details">

@@ -282,7 +282,7 @@ function RolesTab() {
         <Form form={form} layout="vertical">
           <Form.Item name="code" label="角色编码" rules={[{ required: true }]}><Input disabled={!!editing} /></Form.Item>
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
+          <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
           <Form.Item label="权限">
             <Tree
               checkable

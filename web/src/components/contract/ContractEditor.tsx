@@ -265,7 +265,7 @@ export default function ContractEditor({ seed }: { seed: unknown }) {
                       </Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="signDate" label="签订日期"><DateField format="YYYY-MM-DD" /></Form.Item>
+                      <Form.Item name="signDate" label="签订日期"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
                     </Col>
                     {!editing && (
                       <Col xs={24} md={16}>
@@ -287,10 +287,10 @@ export default function ContractEditor({ seed }: { seed: unknown }) {
                       </Col>
                     )}
                     <Col xs={24} md={8}>
-                      <Form.Item name="amount" label="合同额"><MoneyInput min={0} /></Form.Item>
+                      <Form.Item name="amount" label="合同额"><MoneyInput min={0} style={{ width: '100%' }} /></Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="taxRatePct" label="税率(%)"><MoneyInput min={0} max={100} step={0.01} /></Form.Item>
+                      <Form.Item name="taxRatePct" label="税率(%)"><MoneyInput min={0} max={100} step={0.01} style={{ width: '100%' }} /></Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
                       <Form.Item name="paymentMethodCode" label="合同约定付款方式"><DictSelect typeCode="payment_method" /></Form.Item>
@@ -319,7 +319,7 @@ export default function ContractEditor({ seed }: { seed: unknown }) {
                       <Form.Item name="execStatus" label="合同执行情况"><DictSelect typeCode="contract_execution_status" /></Form.Item>
                     </Col>
                     <Col xs={24}>
-                      <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
+                      <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
                     </Col>
                     <Col xs={24}>
                       <Form.Item label="附件"><Uploader value={attachments} onChange={setAttachments} /></Form.Item>
@@ -456,16 +456,16 @@ export default function ContractEditor({ seed }: { seed: unknown }) {
                       </Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="bidStartDate" label="开始招标时间"><DateField format="YYYY-MM-DD" /></Form.Item>
+                      <Form.Item name="bidStartDate" label="开始招标时间"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="bidWinDate" label="定标时间"><DateField format="YYYY-MM-DD" /></Form.Item>
+                      <Form.Item name="bidWinDate" label="定标时间"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="disclosureDate" label="合同交底时间"><DateField format="YYYY-MM-DD" /></Form.Item>
+                      <Form.Item name="disclosureDate" label="合同交底时间"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
                     </Col>
                     <Col xs={24}>
-                      <Form.Item name="complaint" label="投诉情况"><TextArea rows={2} /></Form.Item>
+                      <Form.Item name="complaint" label="投诉情况"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
                     </Col>
                   </Row>
                 </Form>

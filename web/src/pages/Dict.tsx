@@ -390,7 +390,7 @@ export default function Dict() {
             <Select options={[{ value: 1, label: '启用' }, { value: 0, label: '停用' }]} />
           </Form.Item>
           <Form.Item name="remark" label="备注">
-            <TextArea rows={2} />
+            <TextArea rows={2} style={{ width: '100%' }} />
           </Form.Item>
         </Form>
       </Modal>
@@ -422,7 +422,7 @@ export default function Dict() {
             <Select options={[{ value: 1, label: '启用' }, { value: 0, label: '停用' }]} />
           </Form.Item>
           <Form.Item name="remark" label="备注">
-            <TextArea rows={2} />
+            <TextArea rows={2} style={{ width: '100%' }} />
           </Form.Item>
         </Form>
       </Modal>

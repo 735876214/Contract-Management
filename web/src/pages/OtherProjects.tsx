@@ -152,7 +152,7 @@ function OtherProjectEditor({ seed }: { seed: unknown }) {
       <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
         <Form.Item name="name" label="项目名称（本项目内唯一）" rules={[{ required: true }]}><Input /></Form.Item>
         <Form.Item name="code" label="项目编码"><Input placeholder="可选，用于与其他项目台账对号" /></Form.Item>
-        <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
+        <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
       </Form>
     </EditorTabPage>
   );

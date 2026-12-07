@@ -373,8 +373,7 @@ export default function FinalSettlements() {
               width: 200,
               render: (_v: any, r: EditItem) => (
                 <DateField
-                  picker="month"
-                  style={{ width: '100%' }}
+                  picker="month" style={{ width: '100%' }}
                   placeholder="选择月份"
                   value={r.settleMonth && /^\d{4}-\d{2}$/.test(r.settleMonth) ? dayjs(`${r.settleMonth}-01`) : null}
                   onChange={(d) => updateItem(r.key, { settleMonth: d ? d.format('YYYY-MM') : '' })}
@@ -438,7 +437,7 @@ export default function FinalSettlements() {
       <Modal title="备注" open={!!editing} onOk={saveRemark} onCancel={() => setEditing(null)} width={520} destroyOnHidden>
         <Form form={form} layout="vertical">
           <Form.Item name="remark" label="备注">
-            <TextArea rows={3} />
+            <TextArea rows={3} style={{ width: '100%' }} />
           </Form.Item>
         </Form>
       </Modal>

@@ -822,7 +822,7 @@ export default function ReceiptOrders() {
 
             <Col xs={24} md={12}>
               <Form.Item name="orderDate" label="日期" rules={[{ required: true, message: '请选择日期' }]}>
-                <DateField format="YYYY-MM-DD" placeholder="yyyy-mm-dd" />
+                <DateField format="YYYY-MM-DD" placeholder="yyyy-mm-dd" style={{ width: '100%' }} />
               </Form.Item>
             </Col>
 

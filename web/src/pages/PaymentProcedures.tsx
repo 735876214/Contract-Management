@@ -194,7 +194,7 @@ function ProcedureEditor({ contractOptions, seed }: { contractOptions: any[]; se
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="payDate" label="付款时间">
-              <DateField format="YYYY-MM-DD" />
+              <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           {editing && (
@@ -218,7 +218,7 @@ function ProcedureEditor({ contractOptions, seed }: { contractOptions: any[]; se
           )}
           <Col xs={24}>
             <Form.Item name="remark" label="备注">
-              <TextArea rows={2} />
+              <TextArea rows={2} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
         </Row>
