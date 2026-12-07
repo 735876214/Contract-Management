@@ -121,6 +121,7 @@ export default function AiReportPanel() {
           </Form.Item>
           <Form.Item label="统计区间" style={{ marginBottom: 8 }}>
             <DatePicker.RangePicker
+              format="YYYY-MM-DD"
               value={range}
               allowClear={false}
               onChange={(v) => v && v[0] && v[1] && setRange([v[0], v[1]])}

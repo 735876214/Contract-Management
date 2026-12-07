@@ -378,7 +378,7 @@ function FillPanel() {
           />
         )}
         {scopeMode !== 'current' && (
-          <DatePicker.RangePicker value={periodRange} onChange={(v) => setPeriodRange(v as [Dayjs, Dayjs] | null)} />
+          <DatePicker.RangePicker format="YYYY-MM-DD" value={periodRange} onChange={(v) => setPeriodRange(v as [Dayjs, Dayjs] | null)} />
         )}
         {scopeMode !== 'current' && (
           <Text type="secondary">跨项目填报：填入的是汇总值，需要「统计报表-查看」权限与期间</Text>

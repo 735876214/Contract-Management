@@ -323,6 +323,7 @@ export default function Notice() {
                 <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购时间</div>
                 {editable ? (
                   <DateField
+                    format="YYYY-MM-DD"
                     style={{ width: '100%' }}
                     value={form.procurementTime ? dayjs(form.procurementTime) : null}
                     onChange={(d) => patchForm({ procurementTime: d ? d.format('YYYY-MM-DD') : null })}

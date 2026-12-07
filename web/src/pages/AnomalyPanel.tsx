@@ -223,6 +223,7 @@ export default function AnomalyPanel() {
         <span>
           <Text type="secondary">统计区间 </Text>
           <DatePicker.RangePicker
+            format="YYYY-MM-DD"
             value={range}
             allowClear={false}
             presets={[

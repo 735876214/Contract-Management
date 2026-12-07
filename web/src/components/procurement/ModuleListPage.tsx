@@ -589,7 +589,7 @@ export default function ModuleListPage<TRow extends ModuleListRowLike = ModuleLi
   const renderControl = (f: ModuleListFilterField) => {
     if (f.render) return f.render();
     if (f.control === 'dateRange') {
-      return <DatePicker.RangePicker style={{ width: '100%' }} allowEmpty={[false, false]} />;
+      return <DatePicker.RangePicker format="YYYY-MM-DD" style={{ width: '100%' }} allowEmpty={[false, false]} />;
     }
     if (f.control === 'select') {
       return (

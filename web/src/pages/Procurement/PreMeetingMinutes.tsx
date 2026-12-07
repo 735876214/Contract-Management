@@ -523,6 +523,7 @@ export default function PreMeetingMinutes() {
                 <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>会议时间</div>
                 {editable ? (
                   <DateField
+                    format="YYYY-MM-DD"
                     style={{ width: '100%' }}
                     value={form.meetingTime ? dayjs(form.meetingTime) : null}
                     onChange={(d) => patchForm({ meetingTime: d ? d.format('YYYY-MM-DD') : null })}

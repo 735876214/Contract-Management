@@ -215,6 +215,7 @@ export default function GeneratePanel({
                   />
                   {preset === 'custom' && (
                     <DatePicker.RangePicker
+                      format="YYYY-MM-DD"
                       value={customRange}
                       onChange={(v) => {
                         setCustomRange(v as [Dayjs, Dayjs] | null);

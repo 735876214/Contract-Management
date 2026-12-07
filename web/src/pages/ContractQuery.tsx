@@ -765,7 +765,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
             <Input placeholder="节点名" style={{ width: 140 }} />
           </Form.Item>
           <Form.Item name="planDate">
-            <DateField placeholder="计划日期" style={{ width: 130 }} />
+            <DateField format="YYYY-MM-DD" placeholder="计划日期" style={{ width: 130 }} />
           </Form.Item>
           <Form.Item name="owner">
             <Input placeholder="责任人" style={{ width: 110 }} />
@@ -792,7 +792,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
                   <Input placeholder="节点名" style={{ width: 130 }} size="small" />
                 </Form.Item>
                 <Form.Item name="planDate">
-                  <DateField placeholder="计划日期" style={{ width: 130 }} size="small" />
+                  <DateField format="YYYY-MM-DD" placeholder="计划日期" style={{ width: 130 }} size="small" />
                 </Form.Item>
                 <Form.Item name="owner">
                   <Input placeholder="责任人" style={{ width: 100 }} size="small" />

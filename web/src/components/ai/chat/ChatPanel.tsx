@@ -281,6 +281,7 @@ export default function ChatPanel() {
               ]}
             />
             <DatePicker.RangePicker
+              format="YYYY-MM-DD"
               value={range as any}
               onChange={(v) => setRange(v as [Dayjs, Dayjs] | null)}
               allowClear
