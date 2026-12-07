@@ -20,7 +20,6 @@ import { withToken } from '@/utils/download';
  */
 const LIST_PATH = '/cost/profit-loss';
 
-const money = (v: any) => formatAmount(v);
 const qty = (v: any) => formatNumber(v, 3);
 
 export default function CostProfitLoss() {
@@ -65,7 +64,7 @@ function ProfitList() {
       width: 140,
       align: 'right' as const,
       className: 'col-secondary',
-      render: (v: any) => (v == null ? '-' : money(v)),
+      render: (v: any) => (v == null ? '-' : formatAmount(v)),
     },
     {
       title: '劳务计价累计扣款',
@@ -73,7 +72,7 @@ function ProfitList() {
       width: 140,
       align: 'right' as const,
       className: 'col-secondary',
-      render: (v: any) => (v == null ? '-' : money(v)),
+      render: (v: any) => (v == null ? '-' : formatAmount(v)),
     },
     { title: '备注', dataIndex: 'remark', width: 160, ellipsis: true, render: (v: any) => v || '-' },
   ];
@@ -248,7 +247,7 @@ function ProfitEditor({ id }: { id: string }) {
         title: '单价',
         dataIndex: 'unitPrice',
         width: 110,
-        render: (v: number | null) => money(v),
+        render: (v: number | null) => formatAmount(v),
       },
       {
         title: '进场量',
@@ -257,7 +256,7 @@ function ProfitEditor({ id }: { id: string }) {
         align: 'right' as const,
         render: qty,
       },
-      { title: '进场金额', dataIndex: 'entryAmount', width: 110, align: 'right' as const, className: 'col-secondary', render: (v: any, d: any) => money(d.entryQty != null && d.unitPrice != null ? d.entryQty * d.unitPrice : null) },
+      { title: '进场金额', dataIndex: 'entryAmount', width: 110, align: 'right' as const, className: 'col-secondary', render: (v: any, d: any) => formatAmount(d.entryQty != null && d.unitPrice != null ? d.entryQty * d.unitPrice : null) },
       {
         title: '设计量',
         dataIndex: 'designQty',
@@ -294,7 +293,7 @@ function ProfitEditor({ id }: { id: string }) {
         align: 'right' as const,
         render: (v: number | null) => (v == null ? '-' : v.toFixed(3)),
       },
-      { title: '盈亏金额', dataIndex: 'saveOverAmount', width: 110, align: 'right' as const, render: money },
+      { title: '盈亏金额', dataIndex: 'saveOverAmount', width: 110, align: 'right' as const, render: (v: any) => formatAmount(v) },
       {
         title: '节超率',
         dataIndex: 'saveRate',

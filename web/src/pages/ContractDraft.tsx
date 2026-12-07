@@ -28,7 +28,6 @@ import { DateField } from '@/components/controls';
 /** 草稿超时阈值（需求 2.1.3：新增后 2 小时内未完成即视为超时） */
 const OVERDUE_HOURS = 2;
 
-const money = (v: any) => formatMoney(v);
 
 /** 计算草稿超时剩余/超出分钟数：正数为剩余，负数为已超时 */
 function overdueMinutes(createTime: string): number {
@@ -324,7 +323,7 @@ export default function ContractDraft() {
     { title: '合同名称', dataIndex: 'name', width: 220, ellipsis: true },
     { title: '供应商名称', dataIndex: ['supplier', 'name'], width: 200, ellipsis: true, render: (v: any) => v || '-' },
     { title: '合同类型', dataIndex: 'typeCode', width: 140, render: (v: any) => (v ? <DictTag typeCode="contract_type" value={v} /> : '-') },
-    { title: '合同额', dataIndex: 'amount', width: 140, align: 'right' as const, render: money },
+    { title: '合同额', dataIndex: 'amount', width: 140, align: 'right' as const, render: (v: any) => formatMoney(v) },
     {
       title: '状态',
       dataIndex: 'status',

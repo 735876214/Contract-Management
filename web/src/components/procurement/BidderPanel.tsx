@@ -10,6 +10,7 @@ import { procurementTaskApi } from '@/api/modules';
 import { withToken } from '@/utils/download';
 import { fmtAmount } from '@/utils/procurementResultReport';
 import { DateField } from '@/components/controls';
+import { formatDayText } from '@/utils/date';
 
 /**
  * 招标域结构化面板（成交报告页内）——投标/响应单位 + 评标记录。
@@ -319,7 +320,7 @@ export default function BidderPanel({ taskId, editable }: Props) {
             onChange={(d) => patchEval(i, { evaluatedAt: d ? d.format('YYYY-MM-DD') : null })}
           />
         ) : v ? (
-          dayjs(v).format('YYYY-MM-DD')
+          formatDayText(v)
         ) : (
           '-'
         ),

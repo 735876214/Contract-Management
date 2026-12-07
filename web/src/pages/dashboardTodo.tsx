@@ -8,6 +8,7 @@ import { useAuthStore } from '@/store/auth';
 import { useTabActivate } from '@/hooks/useTabs';
 import { DASHBOARD_TODO_TABS } from '@/constants/dashboardTodoTabs';
 import EmptyState from '@/components/EmptyState';
+import { formatDayText } from '@/utils/date';
 
 /* ==================== 我的待办（业务口径 2026-10-16） ==================== */
 
@@ -47,7 +48,7 @@ function writeKeys(storeKey: (u: string) => string, userId: string, state: Notic
   }
 }
 
-const noticeToday = () => dayjs().format('YYYY-MM-DD');
+const noticeToday = () => formatDayText(dayjs());
 
 /** 级别 → Tag 色 */
 const LEVEL_TONE: Record<string, string> = { RED: 'error', AMBER: 'warning', INFO: 'default' };

@@ -13,7 +13,8 @@ export interface UpdateItemsBody {
 import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { localDayKey } from '@cms/calc/time';
-import { paginate, buildResult, assertVersion, versionedUpdate } from '../../common/utils/helpers';
+import { assertVersion, versionedUpdate } from '../../common/utils/helpers';
+import { listQuery } from '../../common/services/list-query.service';
 import { notDraft } from '../../constants/statuses';
 import { round2 } from '@cms/calc/money';
 import { pickFields } from '../../common/pick-fields';
@@ -54,26 +55,20 @@ export class FinalSettlementService {
   ) {}
 
   async findAll(query: any = {}, projectId: string) {
-    const { skip, take } = paginate(query);
     const where: any = { projectId };
     if (query.contractId) where.contractId = query.contractId;
     if (query.statusCode) where.statusCode = query.statusCode;
     const kw = keywordWhere(['code', 'contract.name'], query.keyword);
     if (kw) where.OR = kw.OR;
-    const [list, total] = await Promise.all([
-      this.prisma.finalSettlement.findMany({
-        where,
-        skip,
-        take,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        include: {
+    return listQuery(
+      this.prisma.finalSettlement,
+      { where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: {
           contract: { select: { id: true, code: true, name: true, execStatus: true } },
           items: { orderBy: { sortOrder: 'asc' } },
-        },
-      }),
-      this.prisma.finalSettlement.count({ where }),
-    ]);
-    return buildResult(list, total, query);
+        } },
+      query,
+      500,
+    );
   }
 
   /**

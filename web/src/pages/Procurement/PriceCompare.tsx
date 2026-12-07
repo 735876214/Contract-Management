@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Alert, Card, Col, Descriptions, Input, InputNumber, Row, Select, Table } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import dayjs from 'dayjs';
 import { procurementTaskApi } from '@/api/modules';
 import { taskStatusLabel, taskTypeLabel } from '@/constants/procurementWorkflow';
 import { getProcurementVariableGroups } from '@/constants/procurementVariables';
@@ -9,6 +8,7 @@ import RichTextEditor from '@/components/RichTextEditor';
 import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
 import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
+import { formatDateTimeMinute } from '@/utils/date';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/procurement/price-compare';
@@ -351,7 +351,7 @@ export default function PriceCompare() {
               <Descriptions.Item label="采购类型">{taskTypeLabel(currentTask.type)}</Descriptions.Item>
               <Descriptions.Item label="任务状态">{taskStatusLabel(currentTask.status)}</Descriptions.Item>
               <Descriptions.Item label="发布时间">
-                {sf.detail?.data?.publishedAt ? dayjs(sf.detail.data.publishedAt).format('YYYY-MM-DD HH:mm') : '-'}
+                {sf.detail?.data?.publishedAt ? formatDateTimeMinute(sf.detail.data.publishedAt) : '-'}
               </Descriptions.Item>
             </Descriptions>
           </Card>

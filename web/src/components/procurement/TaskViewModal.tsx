@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Descriptions, List, Modal, Space, Spin, Tag } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { DownloadOutlined, FileWordOutlined } from '@ant-design/icons';
-import dayjs from 'dayjs';
 import { procurementTaskApi } from '@/api/modules';
 import {
   TASK_STATUS_COLORS,
@@ -11,6 +10,7 @@ import {
   taskTypeLabel,
   type FlowStage,
 } from '@/constants/procurementWorkflow';
+import { formatDateTimeMinute } from '@/utils/date';
 import { TotalListEditorContent } from '@/components/procurement/TotalListEditor';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { TASK_MODULE_LABELS, exportTaskModuleWord, type TaskModuleType } from '@/utils/procurementTaskDocs';
@@ -126,7 +126,7 @@ export default function TaskViewModal({ task, open, onClose }: TaskViewModalProp
                   {detail.estimatedAmountWan != null ? `${detail.estimatedAmountWan} 万元` : '-'}
                 </Descriptions.Item>
                 <Descriptions.Item label="创建时间">
-                  {detail.createdAt ? dayjs(detail.createdAt).format('YYYY-MM-DD HH:mm') : '-'}
+                  {formatDateTimeMinute(detail.createdAt, '-')}
                 </Descriptions.Item>
                 <Descriptions.Item label="采前会会议纪要">
                   {detail.type === 'FRAMEWORK' ? (

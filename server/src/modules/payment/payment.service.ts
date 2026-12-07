@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { toDate, localDayKey } from '@cms/calc/time';
 import { assertInProject, assertVersion, assertYearMonth, buildResult, paginate, versionedUpdate } from '../../common/utils/helpers';
+import { trimOrNull } from '../../common/services/import-row-kit';
 import { pagedAll } from '../../common/utils/paged';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';
@@ -345,7 +346,7 @@ export class PaymentService {
             methodCode: codeOf(methods, methodName),
             payDate,
             statusCode,
-            remark: String(r['备注'] ?? '').trim() || null,
+            remark: trimOrNull(r['备注']),
           },
         };
       },

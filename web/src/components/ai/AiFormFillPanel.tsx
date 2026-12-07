@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useContractOptions } from '@/hooks/useContractOptions';
 import { Alert, Button, Card, DatePicker, Empty, Segmented, Select, Space, Spin, Table, Tag, Tooltip, Typography, Upload } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { DownloadOutlined, InboxOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import type { Dayjs } from 'dayjs';
 import { aiApi, type AiInspectCandidate, type AiInspectResult } from '@/api/modules';
-import { contractApi, projectApi, supplierApi } from '@/api/business';
+import { projectApi, supplierApi } from '@/api/business';
 import { MIME_XLSX, downloadBlob, fileNameFromDisposition } from '@/utils/reportExport';
 
 const { Dragger } = Upload;
@@ -56,7 +57,7 @@ function FillPanel() {
     /** 各用途实际生效的模型（后端按 页面登记 > AI_MODEL_<用途> > 全局 算好） */
     models?: Record<string, string>;
   } | null>(null);
-  const [contracts, setContracts] = useState<Option[]>([]);
+  const { contracts } = useContractOptions();
   const [suppliers, setSuppliers] = useState<Option[]>([]);
   const [contractId, setContractId] = useState<string>();
   const [supplierId, setSupplierId] = useState<string>();
@@ -82,7 +83,6 @@ function FillPanel() {
       .status()
       .then(setStatus)
       .catch(() => setStatus({ enabled: false, model: '' }));
-    contractApi.options().then((list: Option[]) => setContracts(list || [])).catch(() => undefined);
     supplierApi.options().then((list: Option[]) => setSuppliers(list || [])).catch(() => undefined);
     projectApi
       .list({ page: 1, pageSize: 200 })

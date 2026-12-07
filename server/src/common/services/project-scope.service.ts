@@ -19,69 +19,45 @@ import { PrismaClient } from '@prisma/client';
 export class ProjectScopeService {
   constructor(private prisma: PrismaClient) {}
 
-  /** 合同必须属于当前项目（`contractId` 为空时直接通过：无合同单据是合法的） */
-  async assertContractInProject(
-    contractId: string | null | undefined,
-    projectId: string,
-    label = '关联合同',
+  /**
+   * 引用型外键的**项目归属校验**内核（2026-12 共享层审计：原先 4 个方法近乎逐字复制）。
+   *
+   * @param model   prisma delegate（须有 findUnique）
+   * @param id      被引用的外键 id（空 → 直接通过，无关联单据合法）
+   * @param projectId 当前项目
+   * @param opts.allowGlobal true = projectId 为空的记录是**全局共享**（如分包商库/其他项目库），
+   *                         本/他项目都可引用；false = 必须同项目（如合同/劳务授权）
+   * @param opts.label 错误提示里的对象名
+   */
+  private async assertRef(
+    model: { findUnique: (args: any) => Promise<any> },
+    id: string | null | undefined,
+    projectId: string | undefined,
+    opts: { allowGlobal?: boolean; label: string },
   ): Promise<void> {
-    if (!contractId || !projectId) return;
-    const c = await this.prisma.contract.findUnique({
-      where: { id: contractId },
-      select: { projectId: true },
-    });
-    if (!c || c.projectId !== projectId) {
-      throw new BadRequestException(`${label}不存在或不属于当前项目`);
-    }
+    if (!id || !projectId) return;
+    const row = await model.findUnique({ where: { id }, select: { projectId: true } });
+    const ok = row && (opts.allowGlobal ? !row.projectId || row.projectId === projectId : row.projectId === projectId);
+    if (!ok) throw new BadRequestException(`${opts.label}不存在或不属于当前项目`);
+  }
+
+  /** 合同必须属于当前项目（`contractId` 为空时直接通过：无合同单据是合法的） */
+  async assertContractInProject(contractId: string | null | undefined, projectId: string, label = '关联合同'): Promise<void> {
+    return this.assertRef(this.prisma.contract, contractId, projectId, { label });
   }
 
   /** 分包商（劳务授权台账行）必须属于当前项目 */
-  async assertLaborAuthInProject(
-    subcontractorId: string | null | undefined,
-    projectId: string,
-    label = '分包商',
-  ): Promise<void> {
-    if (!subcontractorId || !projectId) return;
-    const r = await this.prisma.laborAuthLedger.findUnique({
-      where: { id: subcontractorId },
-      select: { projectId: true },
-    });
-    if (!r || r.projectId !== projectId) {
-      throw new BadRequestException(`${label}不存在或不属于当前项目`);
-    }
+  async assertLaborAuthInProject(subcontractorId: string | null | undefined, projectId: string, label = '分包商'): Promise<void> {
+    return this.assertRef(this.prisma.laborAuthLedger, subcontractorId, projectId, { label });
   }
 
-  /**
-   * 分包商库（主数据）必须属于当前项目 —— `projectId` 为空表示全局共享库，本/他项目都可引用。
-   */
-  async assertSubcontractorInProject(
-    subcontractorId: string | null | undefined,
-    projectId: string,
-    label = '分包商',
-  ): Promise<void> {
-    if (!subcontractorId || !projectId) return;
-    const r = await this.prisma.subcontractor.findUnique({
-      where: { id: subcontractorId },
-      select: { projectId: true },
-    });
-    if (!r || (r.projectId && r.projectId !== projectId)) {
-      throw new BadRequestException(`${label}不存在或不属于当前项目`);
-    }
+  /** 分包商库（主数据）必须属于当前项目 —— `projectId` 为空表示全局共享库，本/他项目都可引用 */
+  async assertSubcontractorInProject(subcontractorId: string | null | undefined, projectId: string, label = '分包商'): Promise<void> {
+    return this.assertRef(this.prisma.subcontractor, subcontractorId, projectId, { allowGlobal: true, label });
   }
 
   /** 其他项目库必须属于当前项目（`projectId` 为空 = 全局共享） */
-  async assertOtherProjectInProject(
-    otherProjectId: string | null | undefined,
-    projectId: string,
-    label = '其他项目',
-  ): Promise<void> {
-    if (!otherProjectId || !projectId) return;
-    const r = await this.prisma.otherProject.findUnique({
-      where: { id: otherProjectId },
-      select: { projectId: true },
-    });
-    if (!r || (r.projectId && r.projectId !== projectId)) {
-      throw new BadRequestException(`${label}不存在或不属于当前项目`);
-    }
+  async assertOtherProjectInProject(otherProjectId: string | null | undefined, projectId: string, label = '其他项目'): Promise<void> {
+    return this.assertRef(this.prisma.otherProject, otherProjectId, projectId, { allowGlobal: true, label });
   }
 }

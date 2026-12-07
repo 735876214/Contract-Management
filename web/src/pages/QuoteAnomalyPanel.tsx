@@ -3,10 +3,10 @@ import { formatAmount } from '@/utils/money';
 import { Alert, Button, Card, Col, Row, Select, Space, Statistic, Switch, Table, Tag, Typography } from 'antd';
 import { AuditOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import dayjs from 'dayjs';
 import { aiApi, procurementTaskApi, type AiQuoteFinding, type AiQuoteResult } from '@/api/modules';
 import { coverageState } from '../utils/aiCoverage';
 import EmptyState from '@/components/EmptyState';
+import { formatDateTimeMinute } from '@/utils/date';
 
 const { Text, Paragraph } = Typography;
 
@@ -44,7 +44,6 @@ const LEVEL_META = {
 } as const;
 
 /** 金额（后端可能以字符串下发 Decimal；非数字/空值统一 `-`） */
-const money = (v: any) => formatAmount(v);
 
 /**
  * 异常报价与价差预警面板（课题 3-9）。
@@ -144,7 +143,7 @@ export default function QuoteAnomalyPanel() {
       width: 130,
       align: 'right',
       render: (v: string | null) =>
-        v === null ? <Text type="secondary">-</Text> : <Text style={{ color: 'var(--cms-danger)' }}>{money(v)}</Text>,
+        v === null ? <Text type="secondary">-</Text> : <Text style={{ color: 'var(--cms-danger)' }}>{formatAmount(v)}</Text>,
     },
   ];
 
@@ -246,7 +245,7 @@ export default function QuoteAnomalyPanel() {
             <Col xs={24} lg={8}>
               <div style={{ paddingTop: 6 }}>
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  扫描时间 {dayjs(result.generatedAt).format('YYYY-MM-DD HH:mm')} · 范围 {result.scope}
+                  扫描时间 {formatDateTimeMinute(result.generatedAt)} · 范围 {result.scope}
                 </Text>
               </div>
             </Col>

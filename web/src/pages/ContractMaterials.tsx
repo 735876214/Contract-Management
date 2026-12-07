@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useContractOptions } from '@/hooks/useContractOptions';
 import { formatNumber } from '@/utils/money';
 import { withToken } from '../utils/download';
 import { Button, Form, Input, Space, Modal, InputNumber, Select, Descriptions, Alert, Table, Tag } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { PlusOutlined, ExportOutlined, SwapOutlined, ArrowUpOutlined, ArrowDownOutlined } from '@ant-design/icons';
 import { contractMaterialApi, materialApi } from '@/api/modules';
-import { contractApi, supplierApi } from '@/api/business';
+import { supplierApi } from '@/api/business';
 import ImportButton from '@/components/ImportButton';
 import Can from '@/components/Can';
 import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
@@ -40,7 +41,7 @@ export default function ContractMaterials() {
 function ContractMaterialsList() {
   const editorTab = useEditorTab(LIST_PATH);
   const canEdit = usePermission('material:edit');
-  const [contracts, setContracts] = useState<any[]>([]);
+  const { contracts } = useContractOptions();
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [contractId, setContractId] = useState<string>();
   const [header, setHeader] = useState<any>(null);
@@ -112,7 +113,6 @@ function ContractMaterialsList() {
   );
 
   useEffect(() => {
-    contractApi.options().then((res: any) => setContracts(res || []));
     supplierApi.options().then((res: any) => setSuppliers(res || []));
   }, []);
 

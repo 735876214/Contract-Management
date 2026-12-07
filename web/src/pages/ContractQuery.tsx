@@ -13,8 +13,8 @@ import { withToken } from '../utils/download';
 import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { DateField, TextArea } from '@/components/controls';
+import { formatDayText } from '@/utils/date';
 
-const money = (v: any) => formatMoney(v);
 
 /** 状态标签（需求修正6：待签章-蓝 / 已签章-绿；历史空状态与 COMPLETED 数据按待签章展示） */
 function StatusTag({ status }: { status?: string | null }) {
@@ -234,7 +234,7 @@ export default function ContractQuery() {
       // 需求 2.1：合同类型只读展示（发布后不可修改）
       render: (v: any) => (v ? <DictTag typeCode="contract_type" value={v} /> : '-'),
     },
-    { title: '合同金额', dataIndex: 'amount', width: 140, align: 'right' as const, render: money },
+    { title: '合同金额', dataIndex: 'amount', width: 140, align: 'right' as const, render: (v: any) => formatMoney(v) },
     {
       title: '签订日期',
       dataIndex: 'signDate',
@@ -558,24 +558,24 @@ function ContractQueryDetailBody({ detail }: { detail: any }) {
           <>
             <Descriptions column={size.isNarrow ? 1 : 2} size="small">
               <Descriptions.Item label="合同当前金额">
-                {money(fulfillment.currentAmount)}
+                {formatMoney(fulfillment.currentAmount)}
               </Descriptions.Item>
               <Descriptions.Item label="已收数量">
                 {qty(fulfillment.receivedQty)} / {qty(fulfillment.orderedQty)}
               </Descriptions.Item>
               <Descriptions.Item label="已结金额">
-                {money(fulfillment.settledAmount)}（{pct(fulfillment.settledRatio)}）
+                {formatMoney(fulfillment.settledAmount)}（{pct(fulfillment.settledRatio)}）
               </Descriptions.Item>
               <Descriptions.Item label="已付金额">
-                {money(fulfillment.paidAmount)}（占已结 {pct(fulfillment.paidVsSettledRatio)} / 占合同{' '}
+                {formatMoney(fulfillment.paidAmount)}（占已结 {pct(fulfillment.paidVsSettledRatio)} / 占合同{' '}
                 {pct(fulfillment.paidVsContractRatio)}）
               </Descriptions.Item>
               <Descriptions.Item label="已开票金额">
-                {money(fulfillment.invoicedAmount)}（{pct(fulfillment.invoiceRatio)}）
+                {formatMoney(fulfillment.invoicedAmount)}（{pct(fulfillment.invoiceRatio)}）
               </Descriptions.Item>
               <Descriptions.Item label="未收数量 / 待结 / 未付">
-                {qty(fulfillment.remainingToReceiveQty)} / {money(fulfillment.remainingToSettleAmount)} /{' '}
-                {money(fulfillment.unpaidAmount)}
+                {qty(fulfillment.remainingToReceiveQty)} / {formatMoney(fulfillment.remainingToSettleAmount)} /{' '}
+                {formatMoney(fulfillment.unpaidAmount)}
               </Descriptions.Item>
             </Descriptions>
             {fulfillment.receivedRatio != null && (
@@ -615,7 +615,7 @@ function ContractQueryDetailBody({ detail }: { detail: any }) {
             {formatDateTime(detail.signedAt)}
           </Descriptions.Item>
         )}
-        <Descriptions.Item label="合同金额">{money(detail.amount)}</Descriptions.Item>
+        <Descriptions.Item label="合同金额">{formatMoney(detail.amount)}</Descriptions.Item>
         <Descriptions.Item label="执行状态">
           {detail.execStatus ? <DictTag typeCode="contract_execution_status" value={detail.execStatus} /> : '-'}
         </Descriptions.Item>
@@ -677,7 +677,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
     try {
       await contractApi.updateMilestone(contractId, m.id, {
         statusCode: 'DONE',
-        actualDate: dayjs().format('YYYY-MM-DD'),
+        actualDate: formatDayText(dayjs()),
         version: m.version,
       });
       load();

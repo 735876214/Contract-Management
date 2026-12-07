@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useContractOptions } from '@/hooks/useContractOptions';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
 import { Button, Card, Form, InputNumber, Select, Space, Table, Row, Col, Statistic } from 'antd';
@@ -6,18 +7,18 @@ import { message, modal } from '@/utils/antdStatic';
 import { PlusOutlined, ExportOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { financeApi } from '@/api/modules';
-import { contractApi } from '@/api/business';
+
 import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import ContractFundParams from '@/components/finance/ContractFundParams';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import Can from '@/components/Can';
 import { DateField, MoneyInput, TextArea } from '@/components/controls';
+import { formatDayText, formatMonthOrNull } from '@/utils/date';
 
 /** 金额口径与「结算台账」一致：`¥` + 千分位，固定两位小数；空值显示 `-` */
-const money = (v: any) => formatMoney(v);
 
-const dateStr = (v: any) => (v ? dayjs(v).format('YYYY-MM-DD') : '-');
+const dateStr = (v: any) => (formatDayText(v));
 
 /**
  * 保理费用台账（业务口径 2026-10-16 由「资金费用台账」拆出的独立模块）。
@@ -32,11 +33,7 @@ const dateStr = (v: any) => (v ? dayjs(v).format('YYYY-MM-DD') : '-');
 const LIST_PATH = '/settlement/factoring';
 
 export default function FinanceFactoring() {
-  const [contracts, setContracts] = useState<any[]>([]);
-  useEffect(() => {
-    contractApi.options().then((res: any) => setContracts(res || []));
-  }, []);
-  const contractOptions = contracts.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }));
+  const { options: contractOptions } = useContractOptions();
 
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
@@ -74,7 +71,7 @@ function FactoringList({ contractOptions }: { contractOptions: any[] }) {
     const month = params.settlementMonth;
     return financeApi.factoring(params.contractId || undefined, {
       ...params,
-      settlementMonth: month ? dayjs(month).format('YYYY-MM') : undefined,
+      settlementMonth: formatMonthOrNull(month) ?? undefined,
     });
   }, []);
 
@@ -114,16 +111,16 @@ function FactoringList({ contractOptions }: { contractOptions: any[] }) {
       : []),
     { title: '序号', dataIndex: 'seqNo', width: 60, fixed: 'left' as const },
     { title: '融资到账时间', dataIndex: 'financingDate', width: 120, render: dateStr },
-    { title: '融资金额', dataIndex: 'financingAmount', width: 120, align: 'right' as const, render: money },
-    { title: '实际到账金额', dataIndex: 'actualReceipt', width: 130, align: 'right' as const, render: money },
-    { title: '融资利息', dataIndex: 'financingInterest', width: 110, align: 'right' as const, render: money },
-    { title: '手续费', dataIndex: 'handlingFee', width: 100, align: 'right' as const, render: money },
+    { title: '融资金额', dataIndex: 'financingAmount', width: 120, align: 'right' as const, render: (v: any) => formatMoney(v) },
+    { title: '实际到账金额', dataIndex: 'actualReceipt', width: 130, align: 'right' as const, render: (v: any) => formatMoney(v) },
+    { title: '融资利息', dataIndex: 'financingInterest', width: 110, align: 'right' as const, render: (v: any) => formatMoney(v) },
+    { title: '手续费', dataIndex: 'handlingFee', width: 100, align: 'right' as const, render: (v: any) => formatMoney(v) },
     {
       title: '费用合计（含税）',
       dataIndex: 'totalCost',
       width: 140,
       align: 'right' as const,
-      render: (v: any) => <b>{money(v)}</b>,
+      render: (v: any) => <b>{formatMoney(v)}</b>,
     },
     { title: '结算月份', dataIndex: 'settlementMonth', width: 110 },
     { title: '备注', dataIndex: 'remark', width: 200, ellipsis: true, render: (v: any) => v || '-' },
@@ -147,19 +144,19 @@ function FactoringList({ contractOptions }: { contractOptions: any[] }) {
           <Card size="small" className="stat-card"><Statistic title="记录数" value={rowCount} /></Card>
         </Col>
         <Col xs={12} md={8} lg={4}>
-          <Card size="small" className="stat-card"><Statistic title="融资金额合计" value={money(totals.financingAmount)} /></Card>
+          <Card size="small" className="stat-card"><Statistic title="融资金额合计" value={formatMoney(totals.financingAmount)} /></Card>
         </Col>
         <Col xs={12} md={8} lg={4}>
-          <Card size="small" className="stat-card"><Statistic title="实际到账合计" value={money(totals.actualReceipt)} /></Card>
+          <Card size="small" className="stat-card"><Statistic title="实际到账合计" value={formatMoney(totals.actualReceipt)} /></Card>
         </Col>
         <Col xs={12} md={8} lg={4}>
-          <Card size="small" className="stat-card"><Statistic title="融资利息合计" value={money(totals.financingInterest)} /></Card>
+          <Card size="small" className="stat-card"><Statistic title="融资利息合计" value={formatMoney(totals.financingInterest)} /></Card>
         </Col>
         <Col xs={12} md={8} lg={4}>
-          <Card size="small" className="stat-card"><Statistic title="手续费合计" value={money(totals.handlingFee)} /></Card>
+          <Card size="small" className="stat-card"><Statistic title="手续费合计" value={formatMoney(totals.handlingFee)} /></Card>
         </Col>
         <Col xs={12} md={8} lg={4}>
-          <Card size="small" className="stat-card"><Statistic title="费用合计（含税）" value={money(totals.totalCost)} /></Card>
+          <Card size="small" className="stat-card"><Statistic title="费用合计（含税）" value={formatMoney(totals.totalCost)} /></Card>
         </Col>
       </Row>
 
@@ -190,11 +187,11 @@ function FactoringList({ contractOptions }: { contractOptions: any[] }) {
               {/* 跨合同视图多了「供应商 / 合同」两列：合计格的 colSpan 必须跟着算，
                   否则合计行会整体错位一格 */}
               <Table.Summary.Cell index={0} colSpan={2 + off}>合计</Table.Summary.Cell>
-              <Table.Summary.Cell index={2 + off} align="right">{money(totals.financingAmount)}</Table.Summary.Cell>
-              <Table.Summary.Cell index={3 + off} align="right">{money(totals.actualReceipt)}</Table.Summary.Cell>
-              <Table.Summary.Cell index={4 + off} align="right">{money(totals.financingInterest)}</Table.Summary.Cell>
-              <Table.Summary.Cell index={5 + off} align="right">{money(totals.handlingFee)}</Table.Summary.Cell>
-              <Table.Summary.Cell index={6 + off} align="right">{money(totals.totalCost)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={2 + off} align="right">{formatMoney(totals.financingAmount)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={3 + off} align="right">{formatMoney(totals.actualReceipt)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={4 + off} align="right">{formatMoney(totals.financingInterest)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={5 + off} align="right">{formatMoney(totals.handlingFee)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={6 + off} align="right">{formatMoney(totals.totalCost)}</Table.Summary.Cell>
               {/* 余下「结算月份 / 备注」两列，colSpan 必须等于剩余列数，否则合计行会多出一格错位 */}
               <Table.Summary.Cell index={7 + off} colSpan={2} />
             </Table.Summary.Row>

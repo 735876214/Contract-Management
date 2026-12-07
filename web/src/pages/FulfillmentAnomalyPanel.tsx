@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Card, Col, Row, Select, Space, Statistic, Switch, Table, Tag, Typography } from 'antd';
 import { AuditOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import dayjs from 'dayjs';
 import { aiApi, type AiFulfillmentFinding, type AiFulfillmentResult } from '@/api/modules';
 import { contractApi } from '@/api/business';
 import { coverageState } from '../utils/aiCoverage';
 import EmptyState from '@/components/EmptyState';
+import { formatDateTimeMinute } from '@/utils/date';
 
 const { Text, Paragraph } = Typography;
 
@@ -223,7 +223,7 @@ export default function FulfillmentAnomalyPanel() {
             <Col xs={24} lg={8}>
               <div style={{ paddingTop: 6 }}>
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  扫描时间 {dayjs(result.generatedAt).format('YYYY-MM-DD HH:mm')} · 范围 {result.scope}
+                  扫描时间 {formatDateTimeMinute(result.generatedAt)} · 范围 {result.scope}
                 </Text>
               </div>
             </Col>

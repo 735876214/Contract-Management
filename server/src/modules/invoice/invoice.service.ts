@@ -2,7 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { toDate, localDayKey } from '@cms/calc/time';
-import { assertInProject, assertVersion, buildResult, paginate, versionedUpdate } from '../../common/utils/helpers';
+import { assertVersion, versionedUpdate, findOrFail } from '../../common/utils/helpers';
+import { listQuery } from '../../common/services/list-query.service';
 import { pagedAll } from '../../common/utils/paged';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';
@@ -53,7 +54,6 @@ export class InvoiceService {
   ) {}
 
   async findAll(query: any = {}, projectId: string, maxPageSize = 500) {
-    const { skip, take } = paginate(query, maxPageSize);
     const where: any = { projectId };
     if (query.contractId) where.contractId = query.contractId;
     if (query.typeCode) where.typeCode = query.typeCode;
@@ -65,35 +65,38 @@ export class InvoiceService {
     if (kw) where.OR = kw.OR;
     // 红冲原票候选：只要有效票（终态票不能再作为红冲对象）。用 AND 包住上面可能已有的 OR
     if (query.excludeTerminal) where.AND = [...(where.AND ?? []), countedInvoiceWhere()];
-    const [list, total] = await Promise.all([
-      this.prisma.invoice.findMany({
-        where, skip, take, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    return listQuery(
+      this.prisma.invoice,
+      {
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: {
           contract: { select: { id: true, code: true, name: true, supplierId: true, supplier: { select: { id: true, name: true } } } },
           settlement: { select: { id: true, code: true, settleDate: true } },
           redOf: { select: { id: true, invoiceNo: true } },
           redInvoices: { select: { id: true, invoiceNo: true } },
         },
-      }),
-      this.prisma.invoice.count({ where }),
-    ]);
-    return buildResult(list, total, query, maxPageSize);
+      },
+      query,
+      maxPageSize,
+    );
   }
 
   async findOne(id: string, projectId?: string) {
-    const inv = await this.prisma.invoice.findUnique({
-      where: { id },
+    // 防御纵深：路由层已按项目校验成员关系，这里再核一次归属，避免按 id 直读跨项目发票。
+    // 用发票自身的 projectId 判定：contractId 可空（无合同的发票审批/编辑同样要能打开），
+    // 走 contract.projectId 会把合法的无合同发票误判成「不存在」。
+    return findOrFail(this.prisma.invoice, {
+      id,
+      projectId,
       include: {
         contract: true,
         settlement: { select: { id: true, code: true, settleDate: true } },
         redOf: { select: { id: true, invoiceNo: true, statusCode: true } },
         redInvoices: { select: { id: true, invoiceNo: true, statusCode: true } },
       },
+      label: '发票',
     });
-    // 防御纵深：路由层已按项目校验成员关系，这里再核一次归属，避免按 id 直读跨项目发票。
-    // 用发票自身的 projectId 判定：contractId 可空（无合同的发票审批/编辑同样要能打开），
-    // 走 contract.projectId 会把合法的无合同发票误判成「不存在」。
-    return assertInProject(inv, projectId, '发票不存在');
   }
 
   /** 发票号码查重（同一项目内唯一） */

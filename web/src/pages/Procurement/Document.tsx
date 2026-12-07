@@ -16,6 +16,7 @@ import ProcurementStagePage from '@/components/procurement/ProcurementStagePage'
 import { buildProcurementDoc, exportProcurementWord } from '@/utils/procurementExport';
 import { highlightPlaceholders } from '@/utils/docExport';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
+import { formatDayText, formatDayOrNull, formatDateTimeMinute } from '@/utils/date';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/procurement/document';
@@ -127,7 +128,7 @@ function injectContractThreeFields(
 function documentInitForm(d: DocumentDetail): DocumentForm {
   const data = (d?.data ?? {}) as NonNullable<DocumentDetail['data']>;
   return {
-    procurementTime: data.procurementTime ? dayjs(data.procurementTime).format('YYYY-MM-DD') : null,
+    procurementTime:formatDayOrNull(data.procurementTime),
     responseDeposit: data.responseDeposit ?? null,
     quoteDescription: data.quoteDescription ?? '',
   };
@@ -252,7 +253,7 @@ export default function Document() {
       key: 'procurementTime',
       width: 120,
       render: (_v, row) =>
-        row.module?.procurementTime ? dayjs(row.module.procurementTime).format('YYYY-MM-DD') : '-',
+row.module?.procurementTime ? formatDayText(row.module.procurementTime) : '-',
     },
     {
       title: '响应保证金（元）',
@@ -370,7 +371,7 @@ export default function Document() {
                 {taskStatusLabel(currentTask.status)}
               </Descriptions.Item>
               <Descriptions.Item label="发布时间">
-                {detail?.data?.publishedAt ? dayjs(detail.data.publishedAt).format('YYYY-MM-DD HH:mm') : '-'}
+                {detail?.data?.publishedAt ? formatDateTimeMinute(detail.data.publishedAt) : '-'}
               </Descriptions.Item>
             </Descriptions>
           </Card>

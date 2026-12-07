@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useContractOptions } from '@/hooks/useContractOptions';
 import { Alert, Button, Card, Col, Descriptions, Form, Image, Input, Modal, Popconfirm, Row, Select, Space, Table, Tag, Upload } from 'antd';
 import { message } from '@/utils/antdStatic';
 import type { UploadFile } from 'antd';
 import { DownloadOutlined, EyeOutlined, FilePdfOutlined, PlusOutlined, ReloadOutlined, SaveOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { withToken } from '../utils/download';
-import { contractApi, laborApi } from '@/api/business';
+import { laborApi } from '@/api/business';
 import { fileApi } from '@/api/auth';
 import { useTable } from '@/hooks/useTable';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import Can from '@/components/Can';
+import { formatDateTimeMinute } from '@/utils/date';
 
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`） */
 const LIST_PATH = '/labor/auth';
@@ -24,7 +26,6 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
 /** 后端文件上传后的返回结构 → antd Upload fileList 项 */
 const toUploadList = (url?: string | null, name?: string): UploadFile[] =>
   url ? [{ uid: '-1', name: name || '已上传文件', status: 'done', url }] : [];
-
 
 const FORM_FIELDS = [
   ['subcontractorName', '分包商名称', true],
@@ -166,7 +167,7 @@ function LaborAuthList() {
                 return <Tag color={m.color}>{m.label}</Tag>;
               },
             },
-            { title: '创建时间', dataIndex: 'createdAt', width: 160, render: (v: any) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '-') },
+            { title: '创建时间', dataIndex: 'createdAt', width: 160, render: (v: any) => (formatDateTimeMinute(v, '-')) },
             {
               title: '操作', width: 200, fixed: 'right',
               render: (_: any, row: any) => (
@@ -214,17 +215,13 @@ function LaborAuthList() {
   const [uploading, setUploading] = useState<string | null>(null);
 
   // 分包合同下拉（互锁数据源）
-  const [contracts, setContracts] = useState<any[]>([]);
+  const { contracts } = useContractOptions();
 
   // -------- 预览 --------
   const [preview, setPreview] = useState<{ open: boolean; html: string; title: string }>({
     open: false, html: '', title: '',
   });
   const previewRef = useRef<{ values: any; id: string | null }>({ values: null, id: null });
-
-  useEffect(() => {
-    contractApi.options().then((res: any) => setContracts(res || [])).catch(() => undefined);
-  }, []);
 
   // 编辑视图挂载后再赋值（<Form> 连接后），避免赋值丢失
   useEffect(() => {

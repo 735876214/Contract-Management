@@ -16,7 +16,6 @@ import { DateField, TextArea } from '@/components/controls';
  * 列表页只管"打开哪一份"，取数与弹窗状态都在这里，避免列表再持有 detail/changes。
  */
 
-const money = (v: any) => formatMoney(v);
 
 export interface ContractDetailModalProps {
   /** 要查看的合同 id；为 null 时弹窗关闭（打开状态由它派生，避免两个状态各说各话） */
@@ -224,7 +223,7 @@ function ContractDetailInfo({ detail }: { detail: any }) {
         <Descriptions.Item label="授权人">{detail.supplier?.contractAuthPerson || '-'}</Descriptions.Item>
         <Descriptions.Item label="联系人">{detail.supplier?.contactName || '-'}</Descriptions.Item>
         <Descriptions.Item label="联系人电话">{detail.supplier?.contactPhone || '-'}</Descriptions.Item>
-        <Descriptions.Item label="合同额">{money(detail.amount)}</Descriptions.Item>
+        <Descriptions.Item label="合同额">{formatMoney(detail.amount)}</Descriptions.Item>
         <Descriptions.Item label="税率">{detail.taxRatePct != null ? `${Number(detail.taxRatePct).toFixed(2)}%` : '-'}</Descriptions.Item>
         <Descriptions.Item label="签订日期">{detail.signDate ? String(detail.signDate).slice(0, 10) : '-'}</Descriptions.Item>
         <Descriptions.Item label="执行情况"><DictTag typeCode="contract_execution_status" value={detail.execStatus} /></Descriptions.Item>

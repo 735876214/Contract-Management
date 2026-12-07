@@ -13,6 +13,7 @@ import RichTextEditor from '@/components/RichTextEditor';
 import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
 import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
+import { formatDayText, formatDayOrNull, formatDateTimeMinute } from '@/utils/date';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/procurement/pre-meeting';
@@ -189,7 +190,7 @@ export default function PreMeetingMinutes() {
     onLoaded: (d, setForm) => {
       const data = (d?.data ?? {}) as NonNullable<MinutesDetail['data']>;
       setForm({
-        meetingTime: data.meetingTime ? dayjs(data.meetingTime).format('YYYY-MM-DD') : null,
+        meetingTime:formatDayOrNull(data.meetingTime),
         // 采购内容默认带出采购任务内容
         content: data.content || String(d?.task?.content ?? ''),
         host: data.host ?? '',
@@ -433,7 +434,7 @@ export default function PreMeetingMinutes() {
       key: 'meetingTime',
       width: 120,
       render: (_v, row) =>
-        row.module?.meetingTime ? dayjs(row.module.meetingTime).format('YYYY-MM-DD') : '-',
+row.module?.meetingTime ? formatDayText(row.module.meetingTime) : '-',
     },
     { title: '主持人', key: 'host', width: 120, ellipsis: { showTitle: true }, render: (_v, row) => row.module?.host || '-' },
     { title: '编写人', key: 'writer', width: 120, ellipsis: { showTitle: true }, render: (_v, row) => row.module?.writer || '-' },
@@ -507,7 +508,7 @@ export default function PreMeetingMinutes() {
               </Descriptions.Item>
               <Descriptions.Item label="会议时间">{form.meetingTime || '-'}</Descriptions.Item>
               <Descriptions.Item label="发布时间">
-                {det?.data?.publishedAt ? dayjs(det.data.publishedAt).format('YYYY-MM-DD HH:mm') : '-'}
+                {det?.data?.publishedAt ? formatDateTimeMinute(det.data.publishedAt) : '-'}
               </Descriptions.Item>
             </Descriptions>
           </Card>

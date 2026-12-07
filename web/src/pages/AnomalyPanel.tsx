@@ -22,6 +22,7 @@ import { aiApi, type AiAnomalyFinding, type AiAnomalyResult, type AiAnomalyWindo
 import { contractApi } from '@/api/business';
 import { coverageState } from '../utils/aiCoverage';
 import EmptyState from '@/components/EmptyState';
+import { formatDateTimeMinute } from '@/utils/date';
 
 const { Text, Paragraph } = Typography;
 
@@ -56,7 +57,6 @@ const LEVEL_META = {
 } as const;
 
 /** 金额（后端可能以字符串下发 Decimal；非数字/空值统一 `-`） */
-const money = (v: any) => formatAmount(v);
 
 /**
  * 结算 / 付款异常预警面板（课题 6-9）。
@@ -197,7 +197,7 @@ export default function AnomalyPanel() {
         v === null ? (
           <Text type="secondary">-</Text>
         ) : (
-          <Text style={{ color: 'var(--cms-danger)' }}>{money(v)}</Text>
+          <Text style={{ color: 'var(--cms-danger)' }}>{formatAmount(v)}</Text>
         ),
     },
   ];
@@ -361,7 +361,7 @@ export default function AnomalyPanel() {
             <Col xs={24} lg={8}>
               <div style={{ paddingTop: 6 }}>
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  扫描时间 {dayjs(result.generatedAt).format('YYYY-MM-DD HH:mm')} · 区间{' '}
+                  扫描时间 {formatDateTimeMinute(result.generatedAt)} · 区间{' '}
                   {result.period.from || '不限'} ~ {result.period.to || '不限'}
                   {result.period.months != null && ` · 覆盖 ${result.period.months} 个自然月`}
                   {result.period.maxMonths != null && `（上限 ${result.period.maxMonths}）`}

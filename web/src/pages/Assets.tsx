@@ -3,7 +3,7 @@ import { formatNumber } from '@/utils/money';
 import { formatAmount } from '@/utils/money';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
-import { Card, Table, Button, Form, Input, Select, Space, Popconfirm, Row, Col, InputNumber, Alert, Statistic } from 'antd';
+import { Card, Table, Button, Form, Input, Select, Space, Popconfirm, Row, Col, Alert, Statistic } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { PlusOutlined, SearchOutlined, ExportOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -19,10 +19,10 @@ import ImportButton from '@/components/ImportButton';
 import Can from '@/components/Can';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import { DateField, MoneyInput, QtyInput, TextArea } from '@/components/controls';
+import { formatDayOrNull } from '@/utils/date';
 
-const money = (v: any) => formatAmount(v);
 const qty = (v: any) => formatNumber(v, 2);
-/** 金额（未知 → `-`，不把「未填」显示成 0）；原实现 `¥${money(v)}` 在未填时会拼出 `¥-` */
+/** 金额（未知 → `-`，不把「未填」显示成 0）；原实现 `¥${formatAmount(v)}` 在未填时会拼出 `¥-` */
 const yuan = (v: any) => formatMoney(v);
 
 /** 调入费/维保费行只填金额，不填数量 */
@@ -91,21 +91,21 @@ function AssetList({ suppliers, units }: { suppliers: any[]; units: any[] }) {
     { title: '规格型号', dataIndex: 'spec', width: 150 },
     { title: '单位', dataIndex: 'unit', width: 70, render: (v: any) => units.find((u) => u.value === v)?.label || v || '-' },
     { title: '进/出场数量', dataIndex: 'qty', width: 110, align: 'right' as const, render: qty },
-    { title: '进/出场单价', dataIndex: 'price', width: 110, align: 'right' as const, render: money },
-    { title: '进/出场总额（现值）', dataIndex: 'totalAmount', width: 160, align: 'right' as const, render: money },
+    { title: '进/出场单价', dataIndex: 'price', width: 110, align: 'right' as const, render: (v: any) => formatAmount(v) },
+    { title: '进/出场总额（现值）', dataIndex: 'totalAmount', width: 160, align: 'right' as const, render: (v: any) => formatAmount(v) },
     { title: '供应单位', dataIndex: 'supplierId', width: 160, render: (v: any) => suppliers.find((s) => s.id === v)?.name || '-' },
     { title: '领用单位/部门', dataIndex: 'receiveUnit', width: 140 },
     { title: '责任人', dataIndex: 'responsible', width: 90 },
     ...STATUS_QTY_KEYS.flatMap(([k, label]) => [
       { title: label, dataIndex: k, width: 80, align: 'right' as const, render: qty },
-      { title: `${label}金额`, dataIndex: `${k.slice(0, -3)}Amount`, width: 110, align: 'right' as const, render: money },
+      { title: `${label}金额`, dataIndex: `${k.slice(0, -3)}Amount`, width: 110, align: 'right' as const, render: (v: any) => formatAmount(v) },
     ]),
     { title: '备注', dataIndex: 'remark', width: 150 },
     { title: '周转次数', dataIndex: 'turnoverCount', width: 90, align: 'right' as const, render: qty },
-    { title: '原值单价', dataIndex: 'originalPrice', width: 100, align: 'right' as const, render: money },
-    { title: '原值总额', dataIndex: 'originalTotal', width: 110, align: 'right' as const, render: money },
-    { title: '调出进场单价', dataIndex: 'transferOutPrice', width: 130, align: 'right' as const, render: money },
-    { title: '调出进场金额', dataIndex: 'transferOutAmount', width: 130, align: 'right' as const, render: money },
+    { title: '原值单价', dataIndex: 'originalPrice', width: 100, align: 'right' as const, render: (v: any) => formatAmount(v) },
+    { title: '原值总额', dataIndex: 'originalTotal', width: 110, align: 'right' as const, render: (v: any) => formatAmount(v) },
+    { title: '调出进场单价', dataIndex: 'transferOutPrice', width: 130, align: 'right' as const, render: (v: any) => formatAmount(v) },
+    { title: '调出进场金额', dataIndex: 'transferOutAmount', width: 130, align: 'right' as const, render: (v: any) => formatAmount(v) },
     {
       title: '操作',
       key: 'op',
@@ -228,7 +228,7 @@ function AssetEditor({ suppliers, units, seed }: { suppliers: any[]; units: any[
 
   const submit = async () => {
     const v = await form.validateFields();
-    const payload = { ...v, date: v.date ? dayjs(v.date).format('YYYY-MM-DD') : null };
+    const payload = { ...v, date:formatDayOrNull(v.date) };
     setSaving(true);
     try {
       if (editing) await assetApi.update(editing.id, { ...payload, version: editing.version });
@@ -342,7 +342,7 @@ function AssetForm({
         {STATUS_QTY_KEYS.map(([k, label]) => (
           <Col xs={12} md={6} key={k}>
             <Form.Item name={k} label={`${label}数量`} rules={feeMode ? [] : [{ required: true, message: `请填写${label}数量` }]}>
-              <InputNumber
+              <MoneyInput
                 style={{ width: '100%' }}
                 precision={2}
                 disabled={feeMode}

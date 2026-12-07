@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { toDate } from '@cms/calc/time';
 import { paginate, buildResult, assertVersion, versionedUpdate } from '../../common/utils/helpers';
+import { trimOrNull } from '../../common/services/import-row-kit';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';
 import { pickFields } from '../../common/pick-fields';
@@ -267,22 +268,22 @@ export class ProjectService {
           data: {
           code,
           name,
-          nameAbbr: String(r['项目简称（文字）'] ?? '').trim() || null,
-          codeAbbr: String(r['项目简称（字母）'] ?? '').trim() || null,
-          branchCompany: String(r['分管分公司'] ?? '').trim() || null,
+          nameAbbr: trimOrNull(r['项目简称（文字）']),
+          codeAbbr: trimOrNull(r['项目简称（字母）']),
+          branchCompany: trimOrNull(r['分管分公司']),
           branchCompanyAbbr: branchCompanyAbbr || null,
-          undertaker: String(r['承接单位'] ?? '').trim() || null,
-          packageLeader: String(r['项目包保领导'] ?? '').trim() || null,
-          projectManager: String(r['项目经理'] ?? '').trim() || null,
+          undertaker: trimOrNull(r['承接单位']),
+          packageLeader: trimOrNull(r['项目包保领导']),
+          projectManager: trimOrNull(r['项目经理']),
           selfContractAmount: num(r['项目自施合同额（万元）']),
           industryType,
-          provinceCity: String(r['项目所在省市'] ?? '').trim() || null,
-          siteLocation: String(r['工程地点'] ?? '').trim() || null,
-          projectAddress: String(r['项目地址'] ?? '').trim() || null,
+          provinceCity: trimOrNull(r['项目所在省市']),
+          siteLocation: trimOrNull(r['工程地点']),
+          projectAddress: trimOrNull(r['项目地址']),
           status: statusCode,
           startDate: r['开工日期'] || null,
           endDate: r['竣工日期'] || null,
-          description: String(r['描述'] ?? '').trim() || null,
+          description: trimOrNull(r['描述']),
           },
         };
       },

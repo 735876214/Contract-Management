@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useContractOptions } from '@/hooks/useContractOptions';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
 import { Button, Form, Input, Select, Space, Row, Col, Alert } from 'antd';
@@ -8,14 +9,13 @@ import dayjs from 'dayjs';
 import { paymentProcedureApi, docTemplateApi } from '@/api/modules';
 import type { ColumnsType } from 'antd/es/table';
 import type { PaymentProcedureRow } from '@/api/types/payment';
-import { contractApi } from '@/api/business';
+
 import ModuleListPage, { type ModuleListFilterField } from '@/components/procurement/ModuleListPage';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import Can from '@/components/Can';
 import { DateField, TextArea } from '@/components/controls';
-
-const money = (v: unknown) => formatMoney(v);
+import { formatDayOrNull } from '@/utils/date';
 
 /**
  * 付款手续编制（业务口径 2026-10-16）：数据项为供应商名称 / 开累结算金额 / 开累付款金额 /
@@ -30,15 +30,7 @@ const money = (v: unknown) => formatMoney(v);
 const LIST_PATH = '/settlement/payment-procedure';
 
 export default function PaymentProcedures() {
-  const [contracts, setContracts] = useState<any[]>([]);
-  useEffect(() => {
-    // 用轻量 options 接口：列表接口的 pageSize 上限是 500，合同超过 500 份时后续合同在下拉里会静默消失
-    contractApi.options().then((res: any) => setContracts(res || [])).catch(() => undefined);
-  }, []);
-  const contractOptions = useMemo(
-    () => contracts.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` })),
-    [contracts],
-  );
+  const { options: contractOptions } = useContractOptions();
 
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
@@ -77,8 +69,8 @@ function ProcedureList({ contractOptions }: { contractOptions: any[] }) {
     { title: '供应商名称', key: 'supplier', width: 220, render: (_v: unknown, r: PaymentProcedureRow) => r.supplier?.name || '-' },
     { title: '合同编号', key: 'contractCode', width: 170, render: (_v: unknown, r: PaymentProcedureRow) => r.contract?.code || '-' },
     { title: '合同名称', key: 'contractName', width: 240, ellipsis: true, render: (_v: unknown, r: PaymentProcedureRow) => r.contract?.name || '-' },
-    { title: '开累结算金额', dataIndex: 'settleCumAmount', width: 150, align: 'right', render: money },
-    { title: '开累付款金额', dataIndex: 'paidCumAmount', width: 150, align: 'right', render: money },
+    { title: '开累结算金额', dataIndex: 'settleCumAmount', width: 150, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '开累付款金额', dataIndex: 'paidCumAmount', width: 150, align: 'right', render: (v: any) => formatMoney(v) },
     {
       title: '未付款金额',
       dataIndex: 'unpaidAmount',
@@ -87,7 +79,7 @@ function ProcedureList({ contractOptions }: { contractOptions: any[] }) {
       // 付超了（未付款为负）用错误色标出来 —— 这正是付款手续要暴露的异常
       render: (v: PaymentProcedureRow['unpaidAmount'] | undefined) =>
         v == null ? '-' : (
-          <span style={Number(v) < 0 ? { color: 'var(--cms-error)' } : undefined}>{money(v)}</span>
+          <span style={Number(v) < 0 ? { color: 'var(--cms-error)' } : undefined}>{formatMoney(v)}</span>
         ),
     },
     { title: '付款时间', dataIndex: 'payDate', width: 120, render: (v: PaymentProcedureRow['payDate']) => v?.slice(0, 10) || '-' },
@@ -150,7 +142,7 @@ function ProcedureEditor({ contractOptions, seed }: { contractOptions: any[]; se
     const v = await form.validateFields();
     const payload = {
       contractId: v.contractId,
-      payDate: v.payDate ? dayjs(v.payDate).format('YYYY-MM-DD') : null,
+      payDate:formatDayOrNull(v.payDate),
       code: v.code || undefined,
       remark: v.remark ?? null,
     };
@@ -201,17 +193,17 @@ function ProcedureEditor({ contractOptions, seed }: { contractOptions: any[]; se
             <>
               <Col xs={24} md={8}>
                 <Form.Item label="开累结算金额（快照）">
-                  <Input readOnly value={money(editing.settleCumAmount)} />
+                  <Input readOnly value={formatMoney(editing.settleCumAmount)} />
                 </Form.Item>
               </Col>
               <Col xs={24} md={8}>
                 <Form.Item label="开累付款金额（快照）">
-                  <Input readOnly value={money(editing.paidCumAmount)} />
+                  <Input readOnly value={formatMoney(editing.paidCumAmount)} />
                 </Form.Item>
               </Col>
               <Col xs={24} md={8}>
                 <Form.Item label="未付款金额（快照）">
-                  <Input readOnly value={money(editing.unpaidAmount)} />
+                  <Input readOnly value={formatMoney(editing.unpaidAmount)} />
                 </Form.Item>
               </Col>
             </>

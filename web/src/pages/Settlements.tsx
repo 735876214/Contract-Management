@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useContractOptions } from '@/hooks/useContractOptions';
+import { useDictOptions } from '@/hooks/useDictOptions';
 import { withToken } from '../utils/download';
 import { calcPriceWithTax, calcTotalWithTax, sumRounded } from '@cms/calc/amounts';
 import { Alert, Button, Card, Form, Input, Select, Space, Row, Col, InputNumber, Table, Tag } from 'antd';
@@ -8,8 +10,8 @@ import dayjs from 'dayjs';
 import { settlementApi, dailyApi, contractMaterialApi } from '@/api/modules';
 import type { ColumnsType } from 'antd/es/table';
 import type { SettlementLedgerRow, SettlementRow } from '@/api/types/settlement';
-import { dictApi, type DictOption } from '@/api/dict';
-import { contractApi } from '@/api/business';
+import { type DictOption } from '@/api/dict';
+
 import ModuleListPage, { type ModuleListFilterField } from '@/components/procurement/ModuleListPage';
 import ImportButton from '@/components/ImportButton';
 import DictSelect, { DictTag } from '@/components/DictSelect';
@@ -19,36 +21,10 @@ import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
 import { formatAmount, formatMoney, formatNumber } from '@/utils/money';
 import { DateField, MoneyInput, QtyInput, TextArea } from '@/components/controls';
-
-const money = (v: unknown) => formatMoney(v);
+import { formatDayOrNull } from '@/utils/date';
 
 /** 期边界显示：服务端返回的**已经是 `YYYY-MM-DD` 字符串**（不是 Date，避免时区差一天），截前 10 位即可 */
 const fmtDay = (v: any) => (v ? String(v).slice(0, 10) : '-');
-
-/** 加载合同下拉选项（结算单/结算台账共用） */
-function useContractOptions() {
-  const [contracts, setContracts] = useState<any[]>([]);
-  useEffect(() => {
-    // 用轻量 options 接口：列表接口的 pageSize 上限是 500，合同超过 500 份时后续合同在下拉里会静默消失
-    contractApi.options().then((res: any) => setContracts(res || [])).catch(() => undefined);
-  }, []);
-  const contractOptions = contracts.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }));
-  return { contracts, contractOptions };
-}
-
-/** 筛选用字典选项（结算单/结算台账共用） */
-function useFilterDicts(types: string[]) {
-  const [dicts, setDicts] = useState<Record<string, DictOption[]>>({});
-  useEffect(() => {
-    Promise.all(types.map((t) => dictApi.options(t).catch(() => []))).then((lists) => {
-      const map: Record<string, DictOption[]> = {};
-      types.forEach((t, i) => (map[t] = lists[i] || []));
-      setDicts(map);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return dicts;
-}
 
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`），见 `useEditorTab` 的注释 */
 const ORDER_LIST_PATH = '/settlement/order';
@@ -58,8 +34,8 @@ const LEDGER_LIST_PATH = '/settlement/ledger';
  * 结算单页面（问题四：统一标准列表页规约）
  */
 export function SettlementOrderPage() {
-  const { contractOptions } = useContractOptions();
-  const dicts = useFilterDicts(['settlement_type', 'settlement_status']);
+  const { options: contractOptions } = useContractOptions();
+  const dicts = useDictOptions(['settlement_type', 'settlement_status']);
   const editorTab = useEditorTab(ORDER_LIST_PATH);
   if (editorTab.isEditor) {
     return <SettlementEditor contractOptions={contractOptions} seed={editorTab.seed} />;
@@ -71,8 +47,8 @@ export function SettlementOrderPage() {
  * 结算台账页面（问题四：统一标准列表页规约）
  */
 export function SettlementLedgerPage() {
-  const { contractOptions } = useContractOptions();
-  const dicts = useFilterDicts(['yes_no']);
+  const { options: contractOptions } = useContractOptions();
+  const dicts = useDictOptions(['yes_no']);
   const editorTab = useEditorTab(LEDGER_LIST_PATH);
   if (editorTab.isEditor) {
     return <LedgerEditor contractOptions={contractOptions} seed={editorTab.seed} />;
@@ -190,9 +166,9 @@ function SettlementsTab({
     { title: '合同', key: 'contract', width: 260, render: (_v: unknown, r: SettlementRow) => `${r.contract?.code || ''} ${r.contract?.name || ''}`.trim() || '-' },
     { title: '供应商', key: 'supplier', width: 220, render: (_v: unknown, r: SettlementRow) => r.contract?.supplier?.name || '-' },
     { title: '结算类型', dataIndex: 'typeCode', width: 110, render: (v: SettlementRow['typeCode'] | undefined) => <DictTag typeCode="settlement_type" value={v ?? undefined} /> },
-    { title: '结算金额', dataIndex: 'amount', width: 140, align: 'right', render: money },
-    { title: '扣款金额', dataIndex: 'deductAmount', width: 140, align: 'right', render: money },
-    { title: '实际结算金额', dataIndex: 'actualAmount', width: 150, align: 'right', render: money },
+    { title: '结算金额', dataIndex: 'amount', width: 140, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '扣款金额', dataIndex: 'deductAmount', width: 140, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '实际结算金额', dataIndex: 'actualAmount', width: 150, align: 'right', render: (v: any) => formatMoney(v) },
     { title: '结算日期', dataIndex: 'settleDate', width: 120, render: (v: SettlementRow['settleDate']) => fmtDay(v) },
     { title: '结算状态', dataIndex: 'statusCode', width: 110, render: (v: SettlementRow['statusCode'] | undefined) => <DictTag typeCode="settlement_status" value={v ?? undefined} /> },
     { title: '备注', dataIndex: 'remark', width: 160, ellipsis: true },
@@ -419,7 +395,7 @@ function SettlementEditor({ contractOptions, seed }: { contractOptions: any[]; s
     if (invalid) return message.warning('明细行缺少物资，请补全或删除该行');
     const payload = {
       ...v,
-      settleDate: v.settleDate ? dayjs(v.settleDate).format('YYYY-MM-DD') : null,
+      settleDate:formatDayOrNull(v.settleDate),
       items: items.map((r, i) => ({
         materialBaseId: r.materialBaseId,
         qty: r.qty,
@@ -669,17 +645,17 @@ function LedgerTab({
     { title: '合同名称', key: 'contractName', width: 260, render: (_v: unknown, r: SettlementLedgerRow) => r.contract?.name || '-' },
     { title: '合同编号', key: 'contractCode', width: 160, render: (_v: unknown, r: SettlementLedgerRow) => r.contract?.code || '-' },
     { title: '结算月份（账期）', dataIndex: 'settleMonth', width: 110 },
-    { title: '本月结算额', dataIndex: 'monthSettleAmount', width: 130, align: 'right', render: money },
-    { title: '本月开票额', dataIndex: 'monthInvoiceAmount', width: 130, align: 'right', render: money },
+    { title: '本月结算额', dataIndex: 'monthSettleAmount', width: 130, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '本月开票额', dataIndex: 'monthInvoiceAmount', width: 130, align: 'right', render: (v: any) => formatMoney(v) },
     { title: '结算次数', dataIndex: 'settleCount', width: 100 },
-    { title: '本年结算额', dataIndex: 'yearSettleAmount', width: 130, align: 'right', render: money },
-    { title: '截止当月开累采购额', dataIndex: 'cumPurchaseAmount', width: 160, align: 'right', render: money },
-    { title: '开工结算额', dataIndex: 'startSettleAmount', width: 130, align: 'right', render: money },
-    { title: '当月实际采购额', dataIndex: 'monthActualPurchase', width: 140, align: 'right', render: money },
-    { title: '保理贴息', dataIndex: 'factoringDiscount', width: 120, align: 'right', render: money },
-    { title: '逾期利息', dataIndex: 'overdueInterest', width: 120, align: 'right', render: money },
-    { title: '本年结算对应收入', dataIndex: 'yearSettleIncome', width: 150, align: 'right', render: money },
-    { title: '开累结算对应收入', dataIndex: 'cumSettleIncome', width: 160, align: 'right', render: money },
+    { title: '本年结算额', dataIndex: 'yearSettleAmount', width: 130, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '截止当月开累采购额', dataIndex: 'cumPurchaseAmount', width: 160, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '开工结算额', dataIndex: 'startSettleAmount', width: 130, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '当月实际采购额', dataIndex: 'monthActualPurchase', width: 140, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '保理贴息', dataIndex: 'factoringDiscount', width: 120, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '逾期利息', dataIndex: 'overdueInterest', width: 120, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '本年结算对应收入', dataIndex: 'yearSettleIncome', width: 150, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '开累结算对应收入', dataIndex: 'cumSettleIncome', width: 160, align: 'right', render: (v: any) => formatMoney(v) },
     { title: '是否挂账', dataIndex: 'isOnAccount', width: 100, render: (v: SettlementLedgerRow['isOnAccount'] | undefined) => <DictTag typeCode="yes_no" value={v ?? undefined} /> },
   ];
 

@@ -6,7 +6,6 @@ import { dashboardApi } from '@/api/modules';
 import { useDictStore } from '@/store/dict';
 import { chartPalette } from '@/theme';
 
-const money = (v: any) => formatMoney(v);
 
 export default function Reports() {
   const ensure = useDictStore((s) => s.ensure);
@@ -109,9 +108,9 @@ export default function Reports() {
     <Card title="统计报表">
       <Row gutter={16} style={{ marginBottom: 16 }}>
         <Col xs={12} md={6}><Card size="small"><Statistic title="合同数量" value={overview?.contractCount ?? 0} /></Card></Col>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="合同总额（含补充协议增量）" value={money(overview?.contractAmount)} /></Card></Col>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="累计结算" value={money(overview?.settleAmount)} /></Card></Col>
-        <Col xs={12} md={6}><Card size="small"><Statistic title="累计发票金额" value={money(overview?.invoiceAmount)} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="合同总额（含补充协议增量）" value={formatMoney(overview?.contractAmount)} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="累计结算" value={formatMoney(overview?.settleAmount)} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="累计发票金额" value={formatMoney(overview?.invoiceAmount)} /></Card></Col>
       </Row>
 
       <Row gutter={16}>

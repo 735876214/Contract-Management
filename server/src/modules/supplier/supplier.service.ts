@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { paginate, buildResult, assertVersion, IMPORT_MAX_ROWS, versionedUpdate } from '../../common/utils/helpers';
+import { assertVersion, IMPORT_MAX_ROWS, versionedUpdate } from '../../common/utils/helpers';
+import { listQuery } from '../../common/services/list-query.service';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';
 import { pickFields } from '../../common/pick-fields';
@@ -39,21 +40,27 @@ export class SupplierService {
   }
 
   async findAll(query: any = {}, projectId?: string, maxPageSize = 500) {
-    const { skip, take } = paginate(query, maxPageSize);
     const base = await this.scopeWhere(projectId);
     const where: any = { ...base };
     const kw = keywordWhere(['name', 'legalPerson', 'contactName', 'contactPhone'], query.keyword);
     if (kw) where.OR = kw.OR;
     if (query.status !== undefined && query.status !== '') where.status = Number(query.status);
-    const [list, total] = await Promise.all([
-      this.prisma.supplier.findMany({ where, skip, take, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
-      this.prisma.supplier.count({ where }),
-    ]);
-    // 附带被引用合同数
-    const ids = list.map((s: any) => s.id);
-    const refs = await this.prisma.contract.groupBy({ by: ['supplierId'], where: { supplierId: { in: ids } }, _count: { _all: true } });
-    const refMap = refs.reduce((acc: any, r: any) => ({ ...acc, [r.supplierId]: r._count._all }), {});
-    return buildResult(list.map((s: any) => ({ ...s, contractCount: refMap[s.id] || 0 })), total, query, maxPageSize);
+    return listQuery(
+      this.prisma.supplier,
+      {
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        // 附带被引用合同数（查库后逐条附带，不改变 total）
+        transform: async (list: any[]) => {
+          const ids = list.map((s: any) => s.id);
+          const refs = await this.prisma.contract.groupBy({ by: ['supplierId'], where: { supplierId: { in: ids } }, _count: { _all: true } });
+          const refMap = refs.reduce((acc: any, r: any) => ({ ...acc, [r.supplierId]: r._count._all }), {});
+          return list.map((s: any) => ({ ...s, contractCount: refMap[s.id] || 0 }));
+        },
+      },
+      query,
+      maxPageSize,
+    );
   }
 
   async options(projectId?: string, keyword?: string) {

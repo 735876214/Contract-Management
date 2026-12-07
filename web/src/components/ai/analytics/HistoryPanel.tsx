@@ -1,14 +1,15 @@
+import type { Dayjs } from 'dayjs';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Checkbox, DatePicker, Descriptions, Drawer, Input, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { DeleteOutlined, DownloadOutlined, EyeOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import dayjs, { type Dayjs } from 'dayjs';
 import {
   aiApi,
   type AiAnalyticsRecordDetail,
   type AiAnalyticsRecordSummary,
 } from '@/api/modules';
+import { formatDateTimeMinute } from '@/utils/date';
 import ReportMarkdown from '@/components/ReportMarkdown';
 import { useAuthStore } from '@/store/auth';
 import { MIME_DOCX, MIME_PDF, MIME_XLSX, downloadBlob, fileNameFromDisposition } from '@/utils/reportExport';
@@ -151,7 +152,7 @@ export default function HistoryPanel({ projects, refreshKey }: HistoryPanelProps
       dataIndex: 'createdAt',
       key: 'createdAt',
       width: 160,
-      render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '—'),
+      render: (v: string) => (formatDateTimeMinute(v, '—')),
     },
     {
       title: '操作',
@@ -284,7 +285,7 @@ export default function HistoryPanel({ projects, refreshKey }: HistoryPanelProps
               <Descriptions.Item label="期间">{detail.periodLabel ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="对比">{COMPARE_LABEL[detail.compareMode || 'none'] ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="创建">
-                {detail.createdByName ?? '—'} · {detail.createdAt ? dayjs(detail.createdAt).format('YYYY-MM-DD HH:mm') : '—'}
+                {detail.createdByName ?? '—'} · {formatDateTimeMinute(detail.createdAt, '—')}
               </Descriptions.Item>
             </Descriptions>
             {Array.isArray(detail.warningsJson) && detail.warningsJson.length > 0 && (

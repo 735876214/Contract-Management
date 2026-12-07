@@ -8,6 +8,7 @@ import TotalListEditor, {
   TotalListEditorContent,
   type TotalListContentRef,
 } from '@/components/procurement/TotalListEditor';
+import { formatDateTimeMinute } from '@/utils/date';
 import ClauseSelectRow from '@/components/clause/ClauseSelectRow';
 import TaskViewModal from '@/components/procurement/TaskViewModal';
 import ModuleListPage, { type ModuleListRow } from '@/components/procurement/ModuleListPage';
@@ -25,7 +26,6 @@ import {
   type FlowStage,
 } from '@/constants/procurementWorkflow';
 import { exportTaskModuleWord, TASK_MODULE_LABELS, type TaskModuleType } from '@/utils/procurementTaskDocs';
-import dayjs from 'dayjs';
 import { TextArea } from '@/components/controls';
 
 /** 采购品类（补充三：采购发起第一步填写；决定合同模板映射） */
@@ -368,7 +368,7 @@ export default function Initiate() {
       title: '创建时间',
       dataIndex: 'createdAt',
       width: 150,
-      render: (v: string) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '-'),
+      render: (v: string) => (formatDateTimeMinute(v, '-')),
     },
   ];
 
@@ -584,7 +584,7 @@ export default function Initiate() {
                 )}
               </Descriptions.Item>
               <Descriptions.Item label="创建时间">
-                {detail.createdAt ? dayjs(detail.createdAt).format('YYYY-MM-DD HH:mm') : '-'}
+                {formatDateTimeMinute(detail.createdAt, '-')}
               </Descriptions.Item>
             </Descriptions>
 

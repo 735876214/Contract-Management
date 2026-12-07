@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
 import { Button, Form, Input, Select, Space, Modal, Row, Col, InputNumber, Upload, Alert, Table } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { PlusOutlined, ExportOutlined, ScanOutlined, InboxOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { dictApi, type DictOption } from '@/api/dict';
+import { type DictOption } from '@/api/dict';
 import { invoiceApi } from '@/api/modules';
-import { contractApi } from '@/api/business';
+
 import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import DictSelect, { DictTag } from '@/components/DictSelect';
 import SettlementLinkSelect from '@/components/SettlementLinkSelect';
@@ -16,13 +16,14 @@ import ImportButton from '@/components/ImportButton';
 import Can from '@/components/Can';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
+import { useContractOptions } from '@/hooks/useContractOptions';
+import { useDictOptions } from '@/hooks/useDictOptions';
 import { usePermission } from '@/hooks/usePermission';
 import { useTabsStore } from '@/store/tabs';
 import { INVOICE_STATUS, INVOICE_EXCLUDED_STATUSES, isInvoiceTerminalStatus } from '@/constants/invoiceStatus';
 import { LIST_PATHS } from '@/constants/listPaths';
 import { DateField, MoneyInput, TextArea } from '@/components/controls';
-
-const money = (v: any) => formatMoney(v);
+import { formatDayOrNull } from '@/utils/date';
 
 /**
  * 二维码识别后新行的默认税率（百分数，13 = 13%）。
@@ -36,23 +37,9 @@ const LIST_PATH = LIST_PATHS.invoice;
 
 /** 发票管理（问题四：统一标准列表页规约） */
 export default function Invoices() {
-  const [contracts, setContracts] = useState<any[]>([]);
+  const { options: contractOptions } = useContractOptions();
   /** 筛选用字典选项 */
-  const [dicts, setDicts] = useState<Record<string, DictOption[]>>({});
-  useEffect(() => {
-    // 用轻量 options 接口：列表接口的 pageSize 上限是 500，合同超过 500 份时后续合同在下拉里会静默消失
-    contractApi.options().then((res: any) => setContracts(res || [])).catch(() => undefined);
-    const types = ['goods_category', 'invoice_type', 'invoice_status', 'invoice_review_status'];
-    Promise.all(types.map((t) => dictApi.options(t).catch(() => []))).then((lists) => {
-      const map: Record<string, DictOption[]> = {};
-      types.forEach((t, i) => (map[t] = lists[i] || []));
-      setDicts(map);
-    });
-  }, []);
-  const contractOptions = useMemo(
-    () => contracts.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` })),
-    [contracts],
-  );
+  const dicts = useDictOptions(['goods_category', 'invoice_type', 'invoice_status', 'invoice_review_status']);
 
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
@@ -162,9 +149,9 @@ function InvoiceList({
       width: 160,
       render: (v: any[]) => (v?.length ? v.map((x) => x.invoiceNo || '(无号码)').join('、') : '-'),
     },
-    { title: '税前金额', dataIndex: 'amountBeforeTax', width: 140, align: 'right', render: money },
+    { title: '税前金额', dataIndex: 'amountBeforeTax', width: 140, align: 'right', render: (v: any) => formatMoney(v) },
     { title: '税率', dataIndex: 'taxRatePct', width: 90, align: 'right', render: (v: any) => (v == null ? '-' : `${Number(v).toFixed(2)}%`) },
-    { title: '含税金额', dataIndex: 'amountWithTax', width: 140, align: 'right', render: money },
+    { title: '含税金额', dataIndex: 'amountWithTax', width: 140, align: 'right', render: (v: any) => formatMoney(v) },
     { title: '发票收取时间', dataIndex: 'receiveDate', width: 130, render: (v: any) => (v ? String(v).slice(0, 10) : '-') },
     { title: '发票信息审核', dataIndex: 'reviewStatus', width: 130, render: (v: any) => <DictTag typeCode="invoice_review_status" value={v} /> },
     { title: '责任人', dataIndex: 'responsiblePerson', width: 120 },
@@ -375,8 +362,8 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
     for (const k of ['redOf', 'redInvoices', 'contract', 'settlement']) delete (v as any)[k];
     const payload = {
       ...v,
-      invoiceDate: v.invoiceDate ? dayjs(v.invoiceDate).format('YYYY-MM-DD') : null,
-      receiveDate: v.receiveDate ? dayjs(v.receiveDate).format('YYYY-MM-DD') : null,
+      invoiceDate:formatDayOrNull(v.invoiceDate),
+      receiveDate:formatDayOrNull(v.receiveDate),
       imageUrl: images?.[0]?.url,
       images,
     };

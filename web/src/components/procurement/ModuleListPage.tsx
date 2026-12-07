@@ -20,6 +20,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { columnKeyOf, filterVisibleColumns } from '@/utils/listColumns';
 import EmptyState from '@/components/EmptyState';
 import MobileCardList from '@/components/MobileCardList';
+import { formatDateTimeMinute } from '@/utils/date';
 
 /**
  * 采购六模块通用「标准列表页」（筛选区 + 工具栏 + 数据表格 + 分页）：
@@ -452,7 +453,7 @@ export default function ModuleListPage<TRow extends ModuleListRowLike = ModuleLi
             className: 'col-secondary',
             render: (_v, row) => {
               const r = row as unknown as ModuleListRow;
-              return r.module?.publishedAt ? dayjs(r.module.publishedAt).format('YYYY-MM-DD HH:mm') : '-';
+return r.module?.publishedAt ? formatDateTimeMinute(r.module.publishedAt) : '-';
             },
           },
         ] as ColumnsType<TRow>)

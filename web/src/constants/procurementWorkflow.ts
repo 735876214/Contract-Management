@@ -1,9 +1,9 @@
+import { PROCUREMENT_TASK_STATUS_LABELS, type ProcurementTaskType } from '@cms/calc/procurement-status';
+export type { ProcurementTaskType };
 /**
  * 采购任务工作流常量（批次二 · 任务 2.1）
  * 与后端 procurement-task.service.ts 的阶段链 / 状态定义保持一致。
  */
-
-export type ProcurementTaskType = 'FRAMEWORK' | 'SINGLE' | 'EMERGENCY';
 
 export const PROCUREMENT_TASK_TYPES: { value: ProcurementTaskType; label: string }[] = [
   { value: 'FRAMEWORK', label: '引用框架协议' },
@@ -32,19 +32,7 @@ export const TASK_TYPE_TONES: Record<string, string> = {
 export const taskTypeTone = (t: string): string => TASK_TYPE_TONES[t] ?? 'default';
 
 /** 工作流状态 → 展示名 */
-export const TASK_STATUS_LABELS: Record<string, string> = {
-  NOT_STARTED: '未发起',
-  LIST_EDITING: '总清单编制中',
-  PRE_MEETING_EDITING: '采前会纪要编制中',
-  NOTICE_EDITING: '采购公告编制中',
-  DOCUMENT_EDITING: '采购文件编制中',
-  RESULT_EDITING: '成交报告编制中',
-  PRICE_COMPARE_EDITING: '价格对比表编制中',
-  FRAMEWORK_EDITING: '事前报告编制中',
-  CONTRACT_EDITING: '合同编制中',
-  CONTRACT_APPROVING: '合同待签章',
-  COMPLETED: '已完成',
-};
+export const TASK_STATUS_LABELS: Record<string, string> = PROCUREMENT_TASK_STATUS_LABELS;
 
 export const taskStatusLabel = (s: string): string => TASK_STATUS_LABELS[s] ?? s;
 

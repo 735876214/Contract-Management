@@ -2,7 +2,8 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { toDate, localDayKey } from '@cms/calc/time';
-import { assertInProject, assertVersion, buildResult, paginate, versionedUpdate } from '../../common/utils/helpers';
+import { assertVersion, versionedUpdate, findOrFail } from '../../common/utils/helpers';
+import { listQuery } from '../../common/services/list-query.service';
 import { pagedAll } from '../../common/utils/paged';
 import { ExcelService } from '../../common/services/excel.service';
 import { SysParamService } from '../../common/services/sys-param.service';
@@ -19,7 +20,6 @@ export class RepaymentService {
   ) {}
 
   async findAll(query: any = {}, projectId: string, maxPageSize = 500) {
-    const { skip, take } = paginate(query, maxPageSize);
     const where: any = { projectId };
     if (query.code) where.code = { contains: query.code };
     if (query.supplierId) where.supplierId = query.supplierId;
@@ -28,27 +28,26 @@ export class RepaymentService {
     if (range) where.signDate = range;
     const kw = keywordWhere(['code', 'material'], query.keyword);
     if (kw) where.OR = kw.OR;
-    const [list, total] = await Promise.all([
-      this.prisma.repaymentAgreement.findMany({
-        where, skip, take, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        include: {
+    return listQuery(
+      this.prisma.repaymentAgreement,
+      { where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: {
           supplier: { select: { id: true, name: true, contactName: true, contactPhone: true } },
           contract: { select: { id: true, code: true, name: true } },
           details: { orderBy: { period: 'asc' } },
-        },
-      }),
-      this.prisma.repaymentAgreement.count({ where }),
-    ]);
-    return buildResult(list, total, query, maxPageSize);
+        } },
+      query,
+      maxPageSize,
+    );
   }
 
   async findOne(id: string, projectId?: string) {
-    const a = await this.prisma.repaymentAgreement.findUnique({
-      where: { id },
-      include: { supplier: true, contract: true, details: { orderBy: { period: 'asc' } } },
-    });
     // 归属校验：只验项目成员身份不验记录归属时，拿别项目协议的 id 即可读写删
-    return assertInProject(a, projectId, '还款协议不存在');
+    return findOrFail(this.prisma.repaymentAgreement, {
+      id,
+      projectId,
+      include: { supplier: true, contract: true, details: { orderBy: { period: 'asc' } } },
+      label: '还款协议',
+    });
   }
 
   /**

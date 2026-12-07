@@ -154,6 +154,32 @@ export function assertInProject<T extends { projectId?: string | null }>(
 }
 
 /**
+ * 单条详情取数 + 归属校验（2026-12 共享层审计）：18 个 `findOne` 都手写
+ * `findUnique → if(!x) throw NotFound → assertInProject` 三行。收敛为一个 fail-fast 取数：
+ *
+ *   const row = await findOrFail(this.prisma.invoice, { id, projectId, include: {...}, label: '发票' });
+ *
+ * - `id` 为空、查不到、或不属于当前项目 → 统一抛 NotFound（**不泄露对方是否存在**）；
+ * - `projectId` 传 undefined 时跳过归属校验（如全局模板 scene）；
+ * - `include/select` 透传给 findUnique。
+ *
+ * ⚠️ 仅用于「按主键查一条」。需要额外业务校验（如草稿态限制、附带子表四种条款）或 findFirst
+ * 的场景，仍保留自写——本函数不该被塞进业务分支。
+ */
+export async function findOrFail(
+  model: { findUnique: (args: any) => Promise<any> },
+  opts: { id: string; projectId?: string; include?: any; select?: any; label?: string },
+): Promise<any> {
+  const { id, projectId, include, select, label = '记录' } = opts;
+  if (!id) throw new NotFoundException(`${label}不存在`);
+  const args: any = { where: { id } };
+  if (include) args.include = include;
+  if (select) args.select = select;
+  const row = await model.findUnique(args);
+  return assertInProject(row, projectId, `${label}不存在`);
+}
+
+/**
  * 乐观锁版本号解析：**只接受正整数**。
  *
  * 为什么必须收紧：历史上 `Number(clientVersion) !== Number(db.version)` 对入参过度宽容——

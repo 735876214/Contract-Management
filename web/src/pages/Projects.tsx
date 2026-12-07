@@ -14,6 +14,7 @@ import ImportButton from '@/components/ImportButton';
 import Can from '@/components/Can';
 import DictSelect, { DictTag } from '@/components/DictSelect';
 import { DateField, MoneyInput, TextArea } from '@/components/controls';
+import { formatDayOrNull } from '@/utils/date';
 
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`） */
 const LIST_PATH = '/base/project';
@@ -217,9 +218,7 @@ function ProjectEditor({ seed }: { seed: unknown }) {
     const payload = {
       ...values,
       // 月度结算起始日期只取「日」（每期 = 起始日 → 下月同日的前一日）
-      settlementStartDate: values.settlementStartDate
-        ? dayjs(values.settlementStartDate).format('YYYY-MM-DD')
-        : null,
+      settlementStartDate: formatDayOrNull(values.settlementStartDate),
       // 乐观锁：编辑态必须回传 version，否则后端 assertVersion 抛 409
       version: editing ? (editing as any).version : undefined,
     };

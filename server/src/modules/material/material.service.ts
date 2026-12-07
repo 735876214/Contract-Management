@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { paginate, buildResult, assertVersion, versionedUpdate } from '../../common/utils/helpers';
+import { parseBool, trimOrNull } from '../../common/services/import-row-kit';
 import { pagedAll } from '../../common/utils/paged';
 import { calcPriceWithTax, calcTotalWithTax } from '@cms/calc/amounts';
 import { csvCell, toCsv } from '../../common/utils/csv';
@@ -354,14 +355,9 @@ export class MaterialService {
         } catch (e: any) {
           throw new RowError(e?.message || '计量单位不在字典范围内', '计量单位');
         }
-        const boolOf = (v: any, label: string): boolean => {
-          const s = String(v ?? '').trim();
-          if (['是', 'Y', 'y', '1', 'true', 'TRUE'].includes(s)) return true;
-          if (['否', 'N', 'n', '0', 'false', 'FALSE'].includes(s) || s === '') return false;
-          throw new RowError(`${label}仅支持填写「是」或「否」`, label);
-        };
-        const isAsset = boolOf(r['是否资产'], '是否资产');
-        const isSafetyMaterial = boolOf(r['是否安全物资'], '是否安全物资');
+        const kit = { error: (msg: string, label?: string) => new RowError(msg, label) };
+        const isAsset = parseBool(r['是否资产'], '是否资产', kit);
+        const isSafetyMaterial = parseBool(r['是否安全物资'], '是否安全物资', kit);
         let cat;
         try {
           cat = await this.resolveCategories(r['一级分类'], r['二级分类']);
@@ -372,9 +368,9 @@ export class MaterialService {
           name, spec, unit, isAsset, isSafetyMaterial,
           categoryLevel1: cat.categoryLevel1,
           categoryLevel2: cat.categoryLevel2,
-          mdmCode: String(r['MDM编码'] ?? '').trim() || null,
-          dscCode: String(r['DSC编码'] ?? '').trim() || null,
-          remark: String(r['备注'] ?? '').trim() || null,
+          mdmCode: trimOrNull(r['MDM编码']),
+          dscCode: trimOrNull(r['DSC编码']),
+          remark: trimOrNull(r['备注']),
         };
         const exist = await this.prisma.materialBase.findFirst({ where: { name, spec } });
         if (exist) {
@@ -663,7 +659,7 @@ export class MaterialService {
           qty,
           priceBeforeTax: price,
           taxRatePct: tax,
-          remark: String(r['备注'] ?? '').trim() || null,
+          remark: trimOrNull(r['备注']),
           sortOrder: maxSort + index + 1,
           priceWithTax: computed.priceWithTax,
           totalWithTax: computed.totalWithTax,

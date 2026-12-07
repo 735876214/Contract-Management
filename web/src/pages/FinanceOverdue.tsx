@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useContractOptions } from '@/hooks/useContractOptions';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
 import { Button, Card, Form, Input, InputNumber, Select, Space, Modal, Statistic, Switch, Alert, Table, Tag, Row, Col, Empty } from 'antd';
@@ -6,18 +7,18 @@ import { message, modal } from '@/utils/antdStatic';
 import { PlusOutlined, ExportOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { financeApi } from '@/api/modules';
-import { contractApi } from '@/api/business';
+
 import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import ContractFundParams from '@/components/finance/ContractFundParams';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import Can from '@/components/Can';
 import { DateField, MoneyInput, QtyInput, TextArea } from '@/components/controls';
+import { formatDayText, formatDayOrNull, formatMonthText, formatMonthOrNull } from '@/utils/date';
 
 /** 金额口径与「结算台账」一致：`¥` + 千分位，固定两位小数；空值显示 `-` */
-const money = (v: any) => formatMoney(v);
 
-const dateStr = (v: any) => (v ? dayjs(v).format('YYYY-MM-DD') : '-');
+const dateStr = (v: any) => (formatDayText(v));
 
 /** 比例 0-1 小数 → 百分数展示（80% / 66.67%，去掉多余的 .00） */
 const pct = (v: any) =>
@@ -40,11 +41,7 @@ const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
 const LIST_PATH = '/settlement/overdue';
 
 export default function FinanceOverdue() {
-  const [contracts, setContracts] = useState<any[]>([]);
-  useEffect(() => {
-    contractApi.options().then((res: any) => setContracts(res || []));
-  }, []);
-  const contractOptions = contractOptionsOf(contracts);
+  const { options: contractOptions } = useContractOptions();
 
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
@@ -59,9 +56,6 @@ export default function FinanceOverdue() {
   }
   return <OverdueList contractOptions={contractOptions} />;
 }
-
-const contractOptionsOf = (contracts: any[]) =>
-  contracts.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }));
 
 function OverdueList({ contractOptions }: { contractOptions: any[] }) {
   const editorTab = useEditorTab(LIST_PATH);
@@ -81,7 +75,7 @@ function OverdueList({ contractOptions }: { contractOptions: any[] }) {
     const month = params.settlementMonth;
     return financeApi.overdue(params.contractId || undefined, {
       ...params,
-      settlementMonth: month ? dayjs(month).format('YYYY-MM') : undefined,
+      settlementMonth: formatMonthOrNull(month) ?? undefined,
     });
   }, []);
 
@@ -131,9 +125,9 @@ function OverdueList({ contractOptions }: { contractOptions: any[] }) {
       : []),
     { title: '结算月份', dataIndex: 'settlementMonth', width: 100, fixed: 'left' as const },
     { title: '期次', dataIndex: 'periodSeq', width: 64, align: 'right' as const, render: (v: any) => v ?? 1 },
-    { title: '本期材料款', dataIndex: 'materialAmount', width: 120, align: 'right' as const, render: money },
+    { title: '本期材料款', dataIndex: 'materialAmount', width: 120, align: 'right' as const, render: (v: any) => formatMoney(v) },
     { title: '付款比例', dataIndex: 'paymentRatio', width: 90, align: 'right' as const, render: pct },
-    { title: '应付款金额', dataIndex: 'payableAmount', width: 120, align: 'right' as const, render: money },
+    { title: '应付款金额', dataIndex: 'payableAmount', width: 120, align: 'right' as const, render: (v: any) => formatMoney(v) },
     { title: '应付款日期', dataIndex: 'payableDate', width: 115, render: dateStr },
     { title: '逾期起始日期', dataIndex: 'overdueStartDate', width: 120, render: dateStr },
     {
@@ -141,16 +135,16 @@ function OverdueList({ contractOptions }: { contractOptions: any[] }) {
       dataIndex: 'paidAmount',
       width: 115,
       align: 'right' as const,
-      render: (v: any) => <span style={{ color: Number(v) > 0 ? undefined : 'var(--cms-muted)' }}>{money(v)}</span>,
+      render: (v: any) => <span style={{ color: Number(v) > 0 ? undefined : 'var(--cms-muted)' }}>{formatMoney(v)}</span>,
     },
     {
       title: '未付余额',
       dataIndex: 'remaining',
       width: 115,
       align: 'right' as const,
-      render: (v: any) => <span style={{ color: Number(v) > 0 ? 'var(--cms-warning)' : 'var(--cms-muted)' }}>{money(v)}</span>,
+      render: (v: any) => <span style={{ color: Number(v) > 0 ? 'var(--cms-warning)' : 'var(--cms-muted)' }}>{formatMoney(v)}</span>,
     },
-    { title: '计息金额', dataIndex: 'interestAmount', width: 115, align: 'right' as const, render: money },
+    { title: '计息金额', dataIndex: 'interestAmount', width: 115, align: 'right' as const, render: (v: any) => formatMoney(v) },
     {
       title: '逾期天数',
       dataIndex: 'overdueDays',
@@ -170,7 +164,7 @@ function OverdueList({ contractOptions }: { contractOptions: any[] }) {
       dataIndex: 'overdueInterest',
       width: 140,
       align: 'right' as const,
-      render: (v: any, row: any) => <b>{money(row.waived ? 0 : v)}</b>,
+      render: (v: any, row: any) => <b>{formatMoney(row.waived ? 0 : v)}</b>,
     },
     { title: '备注', dataIndex: 'remark', width: 180, ellipsis: true, render: (v: any) => v || '-' },
   ];
@@ -185,24 +179,24 @@ function OverdueList({ contractOptions }: { contractOptions: any[] }) {
       <Row gutter={16}>
         <Col xs={12} md={8} lg={6}>
           <Card size="small" className="stat-card">
-            <Statistic title="材料款金额合计" value={money(stats.totalMaterial)} />
+            <Statistic title="材料款金额合计" value={formatMoney(stats.totalMaterial)} />
           </Card>
         </Col>
         <Col xs={12} md={8} lg={6}>
           <Card size="small" className="stat-card">
-            <Statistic title="已付金额合计" value={money(stats.totalPayment)} />
+            <Statistic title="已付金额合计" value={formatMoney(stats.totalPayment)} />
           </Card>
         </Col>
         <Col xs={12} md={8} lg={6}>
           <Card size="small" className="stat-card">
-            <Statistic title="本期开累逾期利息" value={money(stats.currentCumulative)} />
+            <Statistic title="本期开累逾期利息" value={formatMoney(stats.currentCumulative)} />
           </Card>
         </Col>
         <Col xs={12} md={8} lg={6}>
           <Card size="small" className="stat-card">
             <Statistic
               title={showContractCols ? '上限金额合计（各合同加权）' : `上限金额（${((stats.capRatio || 0) * 100).toFixed(1)}%）`}
-              value={money(stats.capAmount)}
+              value={formatMoney(stats.capAmount)}
             />
           </Card>
         </Col>
@@ -213,12 +207,12 @@ function OverdueList({ contractOptions }: { contractOptions: any[] }) {
         </Col>
         <Col xs={12} md={8} lg={6}>
           <Card size="small" className="stat-card">
-            <Statistic title="上期开累逾期利息" value={money(stats.prevCumulative)} />
+            <Statistic title="上期开累逾期利息" value={formatMoney(stats.prevCumulative)} />
           </Card>
         </Col>
         <Col xs={12} md={8} lg={6}>
           <Card size="small" className="stat-card">
-            <Statistic title="本月结算逾期利息" value={money(stats.currentSettlement)} />
+            <Statistic title="本月结算逾期利息" value={formatMoney(stats.currentSettlement)} />
           </Card>
         </Col>
       </Row>
@@ -251,15 +245,15 @@ function OverdueList({ contractOptions }: { contractOptions: any[] }) {
               <Table.Summary.Cell index={0} colSpan={1 + off}>合计</Table.Summary.Cell>
               {/* 期次 */}
               <Table.Summary.Cell index={1 + off} />
-              <Table.Summary.Cell index={2 + off} align="right">{money(stats.totalMaterial)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={2 + off} align="right">{formatMoney(stats.totalMaterial)}</Table.Summary.Cell>
               {/* 付款比例 / 应付款金额 / 应付款日期 / 逾期起始日期 */}
               <Table.Summary.Cell index={3 + off} colSpan={4} />
-              <Table.Summary.Cell index={7 + off} align="right">{money(stats.totalPayment)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={7 + off} align="right">{formatMoney(stats.totalPayment)}</Table.Summary.Cell>
               {/* 未付余额 / 计息金额 */}
               <Table.Summary.Cell index={8 + off} colSpan={2} />
               {/* 逾期天数 / 延期月利率 */}
               <Table.Summary.Cell index={10 + off} colSpan={2} />
-              <Table.Summary.Cell index={12 + off} align="right">{money(stats.currentCumulative)}</Table.Summary.Cell>
+              <Table.Summary.Cell index={12 + off} align="right">{formatMoney(stats.currentCumulative)}</Table.Summary.Cell>
               <Table.Summary.Cell index={13 + off} />
             </Table.Summary.Row>
           </Table.Summary>
@@ -331,13 +325,13 @@ function PaymentChunks({ row }: { row: any }) {
         dataSource={chunks}
         columns={[
           { title: '付款日期', dataIndex: 'paymentDate', width: 120, render: dateStr },
-          { title: '抵本期金额', dataIndex: 'amount', width: 130, align: 'right' as const, render: money },
+          { title: '抵本期金额', dataIndex: 'amount', width: 130, align: 'right' as const, render: (v: any) => formatMoney(v) },
           { title: '本段逾期天数', dataIndex: 'overdueDays', width: 120, align: 'right' as const },
-          { title: '本段利息', dataIndex: 'interest', width: 120, align: 'right' as const, render: money },
+          { title: '本段利息', dataIndex: 'interest', width: 120, align: 'right' as const, render: (v: any) => formatMoney(v) },
         ]}
       />
       <span style={{ color: 'var(--cms-muted)' }}>
-        本期已付 {money(row.paidAmount)} · 未付余额 {money(row.remaining)}（未付部分按查询当日的逾期天数计息）
+        本期已付 {formatMoney(row.paidAmount)} · 未付余额 {formatMoney(row.remaining)}（未付部分按查询当日的逾期天数计息）
       </span>
     </Space>
   );
@@ -486,7 +480,7 @@ function PaymentModal({
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有登记付款" /> }}
         columns={[
           { title: '付款日期', dataIndex: 'paymentDate', width: 110, render: dateStr },
-          { title: '付款金额', dataIndex: 'paymentAmount', width: 130, align: 'right' as const, render: money },
+          { title: '付款金额', dataIndex: 'paymentAmount', width: 130, align: 'right' as const, render: (v: any) => formatMoney(v) },
           {
             title: '抵到哪几期',
             dataIndex: 'allocations',
@@ -495,7 +489,7 @@ function PaymentModal({
                 <Space direction="vertical" size={0}>
                   {v.map((a, i) => (
                     <span key={i} style={{ fontSize: 12 }}>
-                      {a.settlementMonth} 第 {a.periodSeq ?? 1} 期 · 抵 {money(a.amount)} · {a.overdueDays} 天 · 利息 {money(a.interest)}
+                      {a.settlementMonth} 第 {a.periodSeq ?? 1} 期 · 抵 {formatMoney(a.amount)} · {a.overdueDays} 天 · 利息 {formatMoney(a.interest)}
                     </span>
                   ))}
                 </Space>
@@ -566,7 +560,7 @@ function OverdueEditor({
   // 付款模式必须 useWatch：合同带出的默认值是 setFieldValue 设的，不会触发 Select 的 onChange
   const paymentMode = Form.useWatch('paymentMode', form);
 
-  const monthStr = settlementMonth ? dayjs(settlementMonth).format('YYYY-MM') : '';
+  const monthStr = formatMonthText(settlementMonth, '');
 
   // 付款模式定义（单一事实源在后端 PAYMENT_MODES）
   useEffect(() => {
@@ -690,7 +684,7 @@ function OverdueEditor({
           periodSeq: Number(periodSeq) || editing.periodSeq || 1,
           materialAmount: mat,
           paymentRatio: Number(paymentRatio) > 0 ? Number(paymentRatio) / 100 : 1,
-          payableDate: payableDate ? dayjs(payableDate).format('YYYY-MM-DD') : null,
+          payableDate:formatDayOrNull(payableDate),
           waived: waived === true,
         },
       ];
@@ -703,7 +697,7 @@ function OverdueEditor({
         periodSeq: i + 1,
         materialAmount: round2((mat * (Number(t.ratio) || 0)) / 100),
         paymentRatio: Number(t.ratio) / 100 || 1,
-        payableDate: t.payableDate ? dayjs(t.payableDate).format('YYYY-MM-DD') : null,
+        payableDate:formatDayOrNull(t.payableDate),
         waived: waived === true,
       }))
       .filter((d) => d.materialAmount > 0);
@@ -741,7 +735,7 @@ function OverdueEditor({
     try {
       if (editing) {
         await financeApi.updateOverdue(editing.id, {
-          settlementMonth: dayjs(values.settlementMonth).format('YYYY-MM'),
+          settlementMonth: formatMonthText(values.settlementMonth),
           periodSeq: values.periodSeq,
           materialAmount: values.materialAmount,
           paymentRatio: values.paymentRatio === null || values.paymentRatio === undefined ? null : round2(Number(values.paymentRatio) / 100),
@@ -756,11 +750,11 @@ function OverdueEditor({
         if (!tranches.length) throw new Error('请至少保留一期');
         await financeApi.createOverdue({
           contractId: values.contractId,
-          settlementMonth: dayjs(values.settlementMonth).format('YYYY-MM'),
+          settlementMonth: formatMonthText(values.settlementMonth),
           materialAmount: values.materialAmount,
           tranches: tranches.map((t) => ({
             ratio: round2((Number(t.ratio) || 0) / 100),
-            payableDate: t.payableDate ? dayjs(t.payableDate).format('YYYY-MM-DD') : null,
+            payableDate:formatDayOrNull(t.payableDate),
           })),
           prevCumulative: values.prevCumulative ?? null,
           waived: values.waived === true,
@@ -938,7 +932,7 @@ function OverdueEditor({
                 title: '本期材料款（自动）',
                 width: 150,
                 align: 'right' as const,
-                render: (_: any, row: any) => money(round2((Number(materialAmount) || 0) * (Number(row.ratio) || 0) / 100)),
+                render: (_: any, row: any) => formatMoney(round2((Number(materialAmount) || 0) * (Number(row.ratio) || 0) / 100)),
               },
               {
                 title: '应付款日期',
@@ -983,7 +977,7 @@ function OverdueEditor({
           <Space size={16}>
             {previewing && <span style={{ color: 'var(--cms-muted)' }}>计算中…</span>}
             <span style={{ color: 'var(--cms-muted)' }}>
-              预计合计逾期利息 <b>{money(previewStats.currentCumulative)}</b>
+              预计合计逾期利息 <b>{formatMoney(previewStats.currentCumulative)}</b>
             </span>
           </Space>
         }
@@ -997,19 +991,19 @@ function OverdueEditor({
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="填好合同、结算月份与材料款金额后自动预览" /> }}
           columns={[
             { title: '期次', dataIndex: 'periodSeq', width: 70, render: (v: any) => v ?? '-' },
-            { title: '本期材料款', dataIndex: 'materialAmount', width: 130, align: 'right' as const, render: money },
-            { title: '应付款金额', dataIndex: 'payableAmount', width: 130, align: 'right' as const, render: money },
+            { title: '本期材料款', dataIndex: 'materialAmount', width: 130, align: 'right' as const, render: (v: any) => formatMoney(v) },
+            { title: '应付款金额', dataIndex: 'payableAmount', width: 130, align: 'right' as const, render: (v: any) => formatMoney(v) },
             { title: '应付款日期', dataIndex: 'payableDate', width: 115, render: dateStr },
             { title: '逾期起始日期', dataIndex: 'overdueStartDate', width: 120, render: dateStr },
-            { title: '已付金额', dataIndex: 'paidAmount', width: 115, align: 'right' as const, render: money },
-            { title: '未付余额', dataIndex: 'remaining', width: 115, align: 'right' as const, render: money },
+            { title: '已付金额', dataIndex: 'paidAmount', width: 115, align: 'right' as const, render: (v: any) => formatMoney(v) },
+            { title: '未付余额', dataIndex: 'remaining', width: 115, align: 'right' as const, render: (v: any) => formatMoney(v) },
             { title: '逾期天数', dataIndex: 'overdueDays', width: 95, align: 'right' as const, render: (v: any) => v ?? '-' },
             {
               title: '预计逾期利息',
               dataIndex: 'overdueInterest',
               width: 140,
               align: 'right' as const,
-              render: (v: any) => <b>{money(v)}</b>,
+              render: (v: any) => <b>{formatMoney(v)}</b>,
             },
           ]}
         />

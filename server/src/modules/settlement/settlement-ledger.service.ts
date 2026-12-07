@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { assertInProject, assertVersion, assertYearMonth, buildResult, paginate, versionedUpdate } from '../../common/utils/helpers';
+import { trimOrNull } from '../../common/services/import-row-kit';
 import { pagedAll } from '../../common/utils/paged';
 import { round2 } from '@cms/calc/money';
 import { canonicalMonthKey, compareMonthKey, settlementAmountOf, sumAmounts } from '@cms/calc';
@@ -929,7 +930,7 @@ export class SettlementLedgerService {
             yearSettleIncome: num(pickAny(r, '本年结算收入', '本年结算对应收入（含税）')),
             cumSettleIncome: num(pickAny(r, '开累结算收入', '开累结算对应收入（含税）')),
             isOnAccount: isOnAccount || null,
-            remark: String(r['备注'] ?? '').trim() || null,
+            remark: trimOrNull(r['备注']),
           },
         };
       },
