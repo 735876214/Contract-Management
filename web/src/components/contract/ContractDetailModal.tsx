@@ -195,7 +195,7 @@ export default function ContractDetailModal({ contractId, onClose, onChanged }: 
           <Form.Item name="supplementTypeCode" label="补充协议类型" rules={[{ required: true, message: '请选择补充协议类型' }]}>
             <DictSelect typeCode="supplement_agreement_type" />
           </Form.Item>
-          <Form.Item name="signDate" label="签订日期"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="signDate" label="签订日期"><DateField format="YYYY-MM-DD" /></Form.Item>
           <Form.Item name="remark" label="备注"><TextArea rows={2} /></Form.Item>
         </Form>
       </Modal>

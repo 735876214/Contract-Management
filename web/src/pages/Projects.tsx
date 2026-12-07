@@ -309,7 +309,7 @@ function ProjectEditor({ seed }: { seed: unknown }) {
               label="月度结算起始日期"
               extra="每期 = 起始日 → 下月同日的前一日；只取日期里的「日」，其余部分不参与计算。留空则按自然月（每月 1 日）"
             >
-              <DateField format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="如 2026-01-01（即每月 1 日）" />
+              <DateField format="YYYY-MM-DD" placeholder="如 2026-01-01（即每月 1 日）" />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>

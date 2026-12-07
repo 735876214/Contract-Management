@@ -265,7 +265,7 @@ export default function ContractEditor({ seed }: { seed: unknown }) {
                       </Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="signDate" label="签订日期"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+                      <Form.Item name="signDate" label="签订日期"><DateField format="YYYY-MM-DD" /></Form.Item>
                     </Col>
                     {!editing && (
                       <Col xs={24} md={16}>
@@ -456,13 +456,13 @@ export default function ContractEditor({ seed }: { seed: unknown }) {
                       </Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="bidStartDate" label="开始招标时间"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+                      <Form.Item name="bidStartDate" label="开始招标时间"><DateField format="YYYY-MM-DD" /></Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="bidWinDate" label="定标时间"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+                      <Form.Item name="bidWinDate" label="定标时间"><DateField format="YYYY-MM-DD" /></Form.Item>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Form.Item name="disclosureDate" label="合同交底时间"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+                      <Form.Item name="disclosureDate" label="合同交底时间"><DateField format="YYYY-MM-DD" /></Form.Item>
                     </Col>
                     <Col xs={24}>
                       <Form.Item name="complaint" label="投诉情况"><TextArea rows={2} /></Form.Item>

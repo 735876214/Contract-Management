@@ -98,7 +98,7 @@ function FactoringList({ contractOptions }: { contractOptions: any[] }) {
       key: 'settlementMonth',
       label: '结算月份',
       control: 'input',
-      render: () => <DateField picker="month" format="YYYY-MM" style={{ width: '100%' }} placeholder="选择月份" />,
+      render: () => <DateField picker="month" format="YYYY-MM" placeholder="选择月份" />,
     },
     { key: 'keyword', label: '关键词', control: 'input', placeholder: '备注' },
   ];
@@ -306,7 +306,7 @@ function FactoringEditor({
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="financingDate" label="融资到账时间" rules={[{ required: true, message: '请选择融资到账时间' }]}>
-              <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
+              <DateField format="YYYY-MM-DD" />
             </Form.Item>
           </Col>
           {selectedContractId && (
@@ -317,7 +317,7 @@ function FactoringEditor({
           )}
           <Col xs={24} md={12}>
             <Form.Item name="settlementMonth" label="结算月份" tooltip="该笔费用归集到的结算月份（结算台账「保理贴息」列按此月份抓取）">
-              <DateField picker="month" format="YYYY-MM" style={{ width: '100%' }} placeholder="选择月份" />
+              <DateField picker="month" format="YYYY-MM" placeholder="选择月份" />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>

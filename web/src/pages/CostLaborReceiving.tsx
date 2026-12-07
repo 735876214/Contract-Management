@@ -150,7 +150,7 @@ function CreateDocButton({ onCreated }: { onCreated: (id: string, seed: any) => 
             rules={[{ required: true, message: '请选择结算期' }]}
             extra="一单 = 分包单位 × 结算期；已有单据的组合不可重复"
           >
-            <DateField picker="month" style={{ width: '100%' }} placeholder="选择月份" />
+            <DateField picker="month" placeholder="选择月份" />
           </Form.Item>
           <Form.Item name="contractName" label="劳务合同名称" extra="图2 表头字段，可留空后补">
             <Input placeholder="如 CBD市政项目-雨水、消防、中水工程" />

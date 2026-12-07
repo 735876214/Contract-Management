@@ -478,7 +478,7 @@ function SettlementEditor({ contractOptions, seed }: { contractOptions: any[]; s
             <Form.Item name="actualAmount" label="实际结算金额" tooltip="负数表示退货/材料调出冲减"><MoneyInput /></Form.Item>
           </Col>
           <Col xs={24} md={8}>
-            <Form.Item name="settleDate" label="结算日期（决定归属哪一期）" tooltip="归属账期按「结算日期」所在期计算：月度结算起始日不是 1 号时一期跨两个自然月，按后一个月归集，同一合同同一期只允许一张结算单"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+            <Form.Item name="settleDate" label="结算日期（决定归属哪一期）" tooltip="归属账期按「结算日期」所在期计算：月度结算起始日不是 1 号时一期跨两个自然月，按后一个月归集，同一合同同一期只允许一张结算单"><DateField format="YYYY-MM-DD" /></Form.Item>
           </Col>
           <Col xs={24} md={8}>
             <Form.Item name="statusCode" label="结算状态"><DictSelect typeCode="settlement_status" /></Form.Item>

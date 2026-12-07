@@ -113,7 +113,7 @@ function OverdueList({ contractOptions }: { contractOptions: any[] }) {
       label: '结算月份',
       control: 'input',
       placeholder: '选择月份',
-      render: () => <DateField picker="month" format="YYYY-MM" style={{ width: '100%' }} placeholder="选择月份" />,
+      render: () => <DateField picker="month" format="YYYY-MM" placeholder="选择月份" />,
     },
   ];
 
@@ -809,7 +809,7 @@ function OverdueEditor({
               rules={[{ required: true, message: '请选择结算月份' }]}
               tooltip="逾期利息按这个月归集；应付款日期默认按付款模式从该月往后推"
             >
-              <DateField picker="month" format="YYYY-MM" style={{ width: '100%' }} placeholder="选择月份" />
+              <DateField picker="month" format="YYYY-MM" placeholder="选择月份" />
             </Form.Item>
           </Col>
           {contractId && (
@@ -855,7 +855,7 @@ function OverdueEditor({
               </Col>
               <Col xs={24} md={12}>
                 <Form.Item name="payableDate" label="应付款日期" tooltip="留空则该期不参与逾期计息">
-                  <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
+                  <DateField format="YYYY-MM-DD" />
                 </Form.Item>
               </Col>
             </>

@@ -328,7 +328,7 @@ function EditorBody({
       </Form.Item>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
         <Form.Item label="签订日期" name="signDate" style={{ flex: 1, minWidth: 200 }}>
-          <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
+          <DateField format="YYYY-MM-DD" />
         </Form.Item>
         <Form.Item label="结算金额" name="settleAmount" style={{ flex: 1, minWidth: 200 }}>
           <MoneyInput min={0} />

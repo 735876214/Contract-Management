@@ -383,7 +383,7 @@ export default function ContractQuery() {
             rules={[{ required: true, message: '请选择签订日期' }]}
             extra="保存后将以本次选择的日期覆盖该合同的签订日期"
           >
-            <DateField format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="YYYY-MM-DD" />
+            <DateField format="YYYY-MM-DD" placeholder="YYYY-MM-DD" />
           </Form.Item>
           <Form.Item
             label="签章合同文件"

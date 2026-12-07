@@ -213,7 +213,7 @@ function PaymentEditor({ contractOptions, seed }: { contractOptions: any[]; seed
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="payDate" label="付款日期">
-              <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
+              <DateField format="YYYY-MM-DD" />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>

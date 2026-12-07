@@ -286,7 +286,7 @@ function AssetForm({
     <Form form={form} layout="vertical" onValuesChange={onDirty}>
       <Row gutter={16}>
         <Col xs={24} md={6}>
-          <Form.Item name="date" label="日期" rules={[{ required: true }]}><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="date" label="日期" rules={[{ required: true }]}><DateField format="YYYY-MM-DD" /></Form.Item>
         </Col>
         <Col xs={24} md={6}>
           <Form.Item name="sourceCode" label="来源" rules={[{ required: true }]}><DictSelect typeCode="asset_ledger_source" /></Form.Item>
