@@ -236,7 +236,8 @@ const COMMON_UTILS_ALLOWLIST = new Set([
   // - html-sanitize.ts：导出 HTML 的净化/转义（纯函数，可被 .mts spec 直接加载）。
   //   （原 docx-patch.ts 页眉/页脚 XML 补丁已删除，改由 docx 库原生 Header/Footer/PageNumber 承载。）
   'docx-template-render.ts',
-  'error-envelope.ts',
+  // 响应信封单一构造（success/fail 信封唯一来源，替换原 error-envelope.ts）。
+  'api-envelope.ts',
   'excel-sheet.ts',
   'group-sum.ts',
   'helpers.ts',

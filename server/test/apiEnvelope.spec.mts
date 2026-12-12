@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildErrorEnvelope } from '../src/common/utils/error-envelope.ts';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { buildEnvelope, buildErrorEnvelope } from '../src/common/utils/api-envelope.ts';
 
 /**
  * **统一响应信封的形状锁**（质量评估 2026-11-21 P0-2）。
@@ -36,5 +38,61 @@ describe('统一响应信封：错误分支与成功分支同形', () => {
     for (const code of [1001, 1401, 1403, 1404, 1500]) {
       assert.equal(buildErrorEnvelope({ code, message: 'm' }).code, code);
     }
+  });
+});
+
+/**
+ * **成功分支也必须走同一个构造**（2026-12-02，合并自 `dsh-96c9ea6e-45e0` 的信封锁）。
+ *
+ * 上一组只锁了错误分支的形状，成功分支仍由 `ResponseInterceptor` 就地写
+ * `timestamp: Date.now()`——「两分支同形」还只是约定。这里补上成功分支，
+ * 并用跨文件断言把「不许再各写一份」从注释变成机制。
+ */
+describe('成功分支与失败分支共用同一个构造', () => {
+  it('成功信封同样是四个字段（无 requestId 时不多一个键）', () => {
+    const env = buildEnvelope({ code: 0, data: { a: 1 }, message: 'ok' });
+    assert.deepEqual(Object.keys(env).sort(), ['code', 'data', 'message', 'timestamp']);
+    assert.deepEqual(env.data, { a: 1 });
+    assert.equal(env.code, 0);
+  });
+
+  it('成功与失败字段集合完全一致（只有 code / data 不同）', () => {
+    const ok = buildEnvelope({ code: 0, data: { a: 1 }, message: 'ok' });
+    const bad = buildErrorEnvelope({ code: 1001, message: '参数错误' });
+    assert.deepEqual(Object.keys(ok).sort(), Object.keys(bad).sort());
+    assert.equal(bad.data, null);
+  });
+
+  it('成功信封的 timestamp 同样是毫秒数（number，13 位）', () => {
+    const env = buildEnvelope({ code: 0, data: null, message: 'ok' });
+    assert.equal(typeof env.timestamp, 'number');
+    assert.equal(String(Math.trunc(env.timestamp)).length, 13);
+  });
+
+  it('requestId 只在有值时出现（成功分支同一口径）', () => {
+    assert.equal('requestId' in buildEnvelope({ code: 0, data: null, message: 'ok' }), false);
+    assert.equal(buildEnvelope({ code: 0, data: null, message: 'ok', requestId: 'r1' }).requestId, 'r1');
+  });
+});
+
+describe('两条路径都只允许用信封构造（防再次各写一份）', () => {
+  const src = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+  const interceptorSrc = src('../src/common/interceptors/response.interceptor.ts');
+  const filterSrc = src('../src/common/filters/all-exceptions.filter.ts');
+  const mcpClientSrc = src('../../mcp/src/cms-client.ts');
+
+  it('ResponseInterceptor 用 buildEnvelope()，且不再就地拼 timestamp', () => {
+    assert.match(interceptorSrc, /buildEnvelope[<(]/, '拦截器必须用 buildEnvelope() 构造响应');
+    assert.ok(!/timestamp:\s*Date\.now\(\)/.test(interceptorSrc), '拦截器里不许再就地 Date.now()');
+  });
+
+  it('AllExceptionsFilter 用 buildErrorEnvelope()，不手写信封字面量', () => {
+    assert.match(filterSrc, /buildErrorEnvelope\(/);
+    assert.ok(!/json\(\s*\{\s*code,/.test(filterSrc), '过滤器里不许再手写信封字面量（会漏 timestamp）');
+  });
+
+  it('MCP 客户端把 timestamp 声明为 number（与服务端同类型）', () => {
+    assert.match(mcpClientSrc, /timestamp\?:\s*number/, 'mcp/src/cms-client.ts 里 timestamp 应为 number');
+    assert.ok(!/timestamp\?:\s*string/.test(mcpClientSrc), 'timestamp 不能声明成 string');
   });
 });

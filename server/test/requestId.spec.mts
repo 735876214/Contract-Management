@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { requestContext } from '../src/common/services/request-context.ts';
-import { buildErrorEnvelope } from '../src/common/utils/error-envelope.ts';
+import { buildErrorEnvelope } from '../src/common/utils/api-envelope.ts';
 
 /**
  * 请求链路 id（2026-11-24，借 ApeAdmin 的 X-Request-ID 中间件）。
