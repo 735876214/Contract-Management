@@ -70,18 +70,40 @@ export interface DictLikeOption {
  * 字典解析器工厂：给一个 `options(typeCode)` 取数函数，返回「名称/code → 规范值」的解析器
  * （带模块内缓存，避免逐行重复查询同一字典）。
  *
+ * 并发安全（2026-12 审计 P2）：缓存里存的是 `Promise` 而非解析后的数组。同一 `typeCode`
+ * 的多个并发 `resolve` 命中同一 Promise，只发起一次 `fetchOptions`，杜绝「check-then-await」
+ * 造成的缓存击穿（导入 5000 行时曾会放大成成百上千次冗余字典查询）。失败时移除该 Promise，
+ * 让下次重试而非永久缓存一个 rejected 结果。
+ *
+ * 生命周期（2026-12 审计 P2）：可选 `ttlMs`。传入后每次取用前检查入缓存时间，过期则重新拉取；
+ * **强烈建议在模块级/服务单例上复用 resolver 时传入 ttlMs**（否则字典改动后该实例会一直返回旧映射）。
+ * 按「每次导入运行」创建（默认 `ttlMs` 不设）时天然跟随运行生命周期，无需 TTL。
+ *
  * @param fetchOptions `(typeCode) => Promise<option[]>`（一般传 `(t) => dictService.options(t)`）
  * @param kit          错误构造（导入场景传 RowError）
+ * @param opts.ttlMs   可选缓存有效期（毫秒）；不传则永久缓存直到 `clear()`
  * @returns resolve(typeCode, raw, label, mode) —— mode='name' 返回 itemName，'code' 返回 itemCode
  */
 export function dictResolver(
   fetchOptions: (typeCode: string) => Promise<DictLikeOption[]>,
   kit: RowKitError = {},
+  opts: { ttlMs?: number } = {},
 ) {
-  const cache = new Map<string, DictLikeOption[]>();
-  const load = async (typeCode: string): Promise<DictLikeOption[]> => {
-    if (!cache.has(typeCode)) cache.set(typeCode, (await fetchOptions(typeCode)) || []);
-    return cache.get(typeCode)!;
+  const ttl = typeof opts.ttlMs === 'number' && opts.ttlMs > 0 ? opts.ttlMs : 0;
+  // 缓存 Promise（去重并发）；同时记录入缓存时间用于 TTL 判定
+  const cache = new Map<string, { at: number; p: Promise<DictLikeOption[]> }>();
+  const load = (typeCode: string): Promise<DictLikeOption[]> => {
+    const hit = cache.get(typeCode);
+    if (hit && (!ttl || Date.now() - hit.at < ttl)) return hit.p;
+    const p = Promise.resolve()
+      .then(() => fetchOptions(typeCode))
+      .then((list) => list || []);
+    // 失败不缓存 rejected Promise：移除后下次重试
+    p.catch(() => {
+      if (cache.get(typeCode)?.p === p) cache.delete(typeCode);
+    });
+    cache.set(typeCode, { at: Date.now(), p });
+    return p;
   };
   return {
     /** 清缓存（同一请求内字典可能被改动时用） */
