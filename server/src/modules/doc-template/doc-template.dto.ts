@@ -1,4 +1,4 @@
-import { Allow, IsOptional, IsString } from 'class-validator';
+import { Allow, IsInt, IsOptional, IsString } from 'class-validator';
 
 /**
  * 单据模板 写接口 DTO（2026-12-12 DTO 治理 · 第七批）。
@@ -14,4 +14,9 @@ export class CreateDocTemplateDto {
   @Allow() createdBy?: any;
 }
 
-export class UpdateDocTemplateDto extends CreateDocTemplateDto {}
+export class UpdateDocTemplateDto extends CreateDocTemplateDto {
+  /** service.update 调 assertVersion（version 仅用于乐观锁，pickFields 白名单不含 version，不会写进 payload） */
+  @IsInt()
+  @IsOptional()
+  version?: number;
+}

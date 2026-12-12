@@ -117,8 +117,17 @@ async function main() {
   // ---------- 用户 ----------
   // 安全审计 P0-S1：不再使用硬编码弱口令建超管。优先环境变量 DEFAULT_ADMIN_PASSWORD；
   // 未配置时随机生成强口令（仅在结尾日志打印一次）。可用 DEFAULT_ADMIN_USERNAME 覆盖账号名。
+  // 2026-12-12 复审补修（P2-2）：与 src/seed.ts 口径对齐——**生产环境未配置口令时拒绝播种**，
+  // 不随机生成、不把明文打日志（生产一次性口令落日志本身也是凭据泄露面）。非生产才随机生成。
   const adminUsername = (process.env.DEFAULT_ADMIN_USERNAME || 'admin').trim();
   const envAdminPassword = (process.env.DEFAULT_ADMIN_PASSWORD || '').trim();
+  const isProd = (process.env.NODE_ENV || '').toLowerCase() === 'production';
+  if (isProd && !envAdminPassword) {
+    throw new Error(
+      '拒绝初始化：生产环境（NODE_ENV=production）未设置 DEFAULT_ADMIN_PASSWORD。' +
+        '请先设置强口令环境变量（或用初始化脚本手工建号）后重试。',
+    );
+  }
   const generatedAdminPassword = !envAdminPassword;
   const adminPlainPassword = envAdminPassword || randomBytes(18).toString('base64url');
   const password = await bcrypt.hash(adminPlainPassword, { cost: 10 });

@@ -1,4 +1,4 @@
-import { Allow, IsArray, IsOptional, IsString } from 'class-validator';
+import { Allow, IsArray, IsInt, IsOptional, IsString } from 'class-validator';
 
 /**
  * 物资模块写接口 DTO（2026-12-12 DTO 治理 · 第六批）。
@@ -52,8 +52,12 @@ export class CreateMaterialBaseDto {
   remark?: string;
 }
 
-/** 更新物资基础信息：字段同 BASE_FIELDS（updateBase 不走乐观锁，无 version） */
-export class UpdateMaterialBaseDto extends CreateMaterialBaseDto {}
+/** 更新物资基础信息：字段同 BASE_FIELDS + 乐观锁 version（updateBase 调 assertVersion，必须回传 version，否则 409） */
+export class UpdateMaterialBaseDto extends CreateMaterialBaseDto {
+  @IsInt()
+  @IsOptional()
+  version?: number;
+}
 
 /** 从物资基础库派生合同清单（derive：{contractId, materialIds[]}） */
 export class DeriveContractMaterialsDto {
@@ -100,7 +104,12 @@ export class CreateContractMaterialRowDto {
   sortOrder?: any;
 }
 
-export class UpdateContractMaterialRowDto extends CreateContractMaterialRowDto {}
+export class UpdateContractMaterialRowDto extends CreateContractMaterialRowDto {
+  /** updateRow 调 assertVersion，必须回传 version，否则 409 */
+  @IsInt()
+  @IsOptional()
+  version?: number;
+}
 
 /** 清单排序（sortRows：{ items: [{id, sortOrder}] }；逐行 map 校验归属，数组放行） */
 export class SortContractMaterialsDto {

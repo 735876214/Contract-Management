@@ -54,33 +54,17 @@ export class CreateFactoringDto {
   @IsOptional()
   financingDate?: string;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '融资金额必须是有效数字' })
-  @Min(0, { message: '融资金额不能为负数' })
-  @Max(AMOUNT_MAX, { message: '融资金额超出允许范围' })
-  @IsOptional()
-  financingAmount?: number;
+  @Allow()
+  financingAmount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '实际到账金额必须是有效数字' })
-  @Min(0, { message: '实际到账金额不能为负数' })
-  @Max(AMOUNT_MAX, { message: '实际到账金额超出允许范围' })
-  @IsOptional()
-  actualReceipt?: number;
+  @Allow()
+  actualReceipt?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '融资利息必须是有效数字' })
-  @Min(0, { message: '融资利息不能为负数' })
-  @Max(AMOUNT_MAX, { message: '融资利息超出允许范围' })
-  @IsOptional()
-  financingInterest?: number;
+  @Allow()
+  financingInterest?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '手续费必须是有效数字' })
-  @Min(0, { message: '手续费不能为负数' })
-  @Max(AMOUNT_MAX, { message: '手续费超出允许范围' })
-  @IsOptional()
-  handlingFee?: number;
+  @Allow()
+  handlingFee?: any;
 
   /** 结算月份 YYYY-MM；service 用 assertYearMonth 校验格式 */
   @IsString()
@@ -102,33 +86,17 @@ export class UpdateFactoringDto {
   @IsOptional()
   financingDate?: string;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '融资金额必须是有效数字' })
-  @Min(0, { message: '融资金额不能为负数' })
-  @Max(AMOUNT_MAX, { message: '融资金额超出允许范围' })
-  @IsOptional()
-  financingAmount?: number;
+  @Allow()
+  financingAmount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '实际到账金额必须是有效数字' })
-  @Min(0, { message: '实际到账金额不能为负数' })
-  @Max(AMOUNT_MAX, { message: '实际到账金额超出允许范围' })
-  @IsOptional()
-  actualReceipt?: number;
+  @Allow()
+  actualReceipt?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '融资利息必须是有效数字' })
-  @Min(0, { message: '融资利息不能为负数' })
-  @Max(AMOUNT_MAX, { message: '融资利息超出允许范围' })
-  @IsOptional()
-  financingInterest?: number;
+  @Allow()
+  financingInterest?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '手续费必须是有效数字' })
-  @Min(0, { message: '手续费不能为负数' })
-  @Max(AMOUNT_MAX, { message: '手续费超出允许范围' })
-  @IsOptional()
-  handlingFee?: number;
+  @Allow()
+  handlingFee?: any;
 
   @IsString()
   @IsOptional()
@@ -148,12 +116,8 @@ export class UpdateFactoringDto {
 
 /** 分期：normalizeTranches 读取 tranches[].ratio / .payableDate */
 export class OverdueTrancheDto {
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '分期比例必须是有效数字' })
-  @Min(0, { message: '分期比例不能为负数' })
-  @Max(1, { message: '分期比例不能超过 1（即 100%）' })
-  @IsOptional()
-  ratio?: number;
+  @Allow()
+  ratio?: any;
 
   @IsString()
   @IsOptional()
@@ -175,23 +139,15 @@ export class CreateOverdueDto {
   @Max(AMOUNT_MAX, { message: '材料款金额超出允许范围' })
   materialAmount!: number;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '付款比例必须是有效数字' })
-  @Min(0, { message: '付款比例不能为负数' })
-  @Max(1, { message: '付款比例不能超过 1（即 100%）' })
-  @IsOptional()
-  paymentRatio?: number;
+  @Allow()
+  paymentRatio?: any;
 
   @IsBoolean()
   @IsOptional()
   waived?: boolean;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '期初开累必须是有效数字' })
-  @Min(0, { message: '期初开累不能为负数' })
-  @Max(AMOUNT_MAX, { message: '期初开累超出允许范围' })
-  @IsOptional()
-  prevCumulative?: number;
+  @Allow()
+  prevCumulative?: any;
 
   @IsString()
   @IsOptional()
@@ -210,19 +166,11 @@ export class UpdateOverdueDto {
   @IsOptional()
   settlementMonth?: string;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '材料款金额必须是有效数字' })
-  @Min(0, { message: '材料款金额不能为负数' })
-  @Max(AMOUNT_MAX, { message: '材料款金额超出允许范围' })
-  @IsOptional()
-  materialAmount?: number;
+  @Allow()
+  materialAmount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '付款比例必须是有效数字' })
-  @Min(0, { message: '付款比例不能为负数' })
-  @Max(1, { message: '付款比例不能超过 1（即 100%）' })
-  @IsOptional()
-  paymentRatio?: number;
+  @Allow()
+  paymentRatio?: any;
 
   @IsString()
   @IsOptional()
@@ -232,12 +180,8 @@ export class UpdateOverdueDto {
   @IsOptional()
   waived?: boolean;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '期初开累必须是有效数字' })
-  @Min(0, { message: '期初开累不能为负数' })
-  @Max(AMOUNT_MAX, { message: '期初开累超出允许范围' })
-  @IsOptional()
-  prevCumulative?: number;
+  @Allow()
+  prevCumulative?: any;
 
   @IsString()
   @IsOptional()
@@ -283,12 +227,8 @@ export class UpdateOverduePaymentDto {
   @IsOptional()
   paymentDate?: string;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '付款金额必须是有效数字' })
-  @Min(0, { message: '付款金额不能为负数' })
-  @Max(AMOUNT_MAX, { message: '付款金额超出允许范围' })
-  @IsOptional()
-  paymentAmount?: number;
+  @Allow()
+  paymentAmount?: any;
 
   @IsString()
   @IsOptional()

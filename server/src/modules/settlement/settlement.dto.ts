@@ -1,16 +1,5 @@
-import {
-  Allow,
-  IsArray,
-  IsInt,
-  IsNumber,
-  IsOptional,
-  IsString,
-  Max,
-  Min,
-  ValidateNested,
-} from 'class-validator';
+import { Allow, IsArray, IsInt, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
-import { AMOUNT_MAX, EmptyToUndefined } from '../../common/dto';
 
 /**
  * 结算单 + 结算台账写接口 DTO（2026-12-12 DTO 治理 · 第二批）。
@@ -160,9 +149,10 @@ export class UpdateSettlementDto {
 /* ---------------------------- 结算台账 ---------------------------- */
 
 /**
- * 台账金额字段较多，统一用「可选金额」口径：EmptyToUndefined + IsNumber + [0, AMOUNT_MAX]。
- * 与 service `num()` 的差别：非数字串（如 'abc'）这里会 400，service 会静默 null——是对入口更严的
- * 合理收紧；空串/缺省仍视作未提供（`num('')===null` 同义）。settleCount 是整数、isOnAccount 是 yes_no code。
+ * 台账金额字段：service 用 `num()` 归一，且前端金额控件（antd InputNumber）清空时提交 **null**——
+ * 旧 service 语义是 `num(null)===null` 即「清空该金额」。若用 EmptyToUndefined（null→undefined）会把
+ * 「清空」变成「不改」，破坏既有语义（2026-12-12 复审 P2-3）。故金额统一 @Allow 放行原始值，交 service 按原语义
+ * （null/'' → null 清空；非法串 → null）处理。settleCount 是整数、isOnAccount 是 yes_no code。
  */
 export class CreateLedgerDto {
   @IsString()
@@ -174,80 +164,40 @@ export class CreateLedgerDto {
   @IsOptional()
   settleMonth?: string;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '本月结算额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  monthSettleAmount?: number;
+  @Allow()
+  monthSettleAmount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '本月开票额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  monthInvoiceAmount?: number;
+  @Allow()
+  monthInvoiceAmount?: any;
 
   @IsInt()
   @IsOptional()
   settleCount?: number;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '本年结算额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  yearSettleAmount?: number;
+  @Allow()
+  yearSettleAmount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '开累采购额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  cumPurchaseAmount?: number;
+  @Allow()
+  cumPurchaseAmount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '开工结算额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  startSettleAmount?: number;
+  @Allow()
+  startSettleAmount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '当月实际采购额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  monthActualPurchase?: number;
+  @Allow()
+  monthActualPurchase?: any;
 
   /** 只读派生列：允许存在（交 service assertLedgerWritable 拦），不可从 DTO 清理 */
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '保理贴息必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  factoringDiscount?: number;
+  @Allow()
+  factoringDiscount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '逾期利息必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  overdueInterest?: number;
+  @Allow()
+  overdueInterest?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '本年结算收入必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  yearSettleIncome?: number;
+  @Allow()
+  yearSettleIncome?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '开累结算收入必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  cumSettleIncome?: number;
+  @Allow()
+  cumSettleIncome?: any;
 
   /** 是否挂账：yes_no 字典 code（service dict.validate 校验）；空/缺省放行 */
   @IsString()
@@ -268,79 +218,39 @@ export class UpdateLedgerDto {
   @IsOptional()
   settleMonth?: string;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '本月结算额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  monthSettleAmount?: number;
+  @Allow()
+  monthSettleAmount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '本月开票额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  monthInvoiceAmount?: number;
+  @Allow()
+  monthInvoiceAmount?: any;
 
   @IsInt()
   @IsOptional()
   settleCount?: number;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '本年结算额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  yearSettleAmount?: number;
+  @Allow()
+  yearSettleAmount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '开累采购额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  cumPurchaseAmount?: number;
+  @Allow()
+  cumPurchaseAmount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '开工结算额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  startSettleAmount?: number;
+  @Allow()
+  startSettleAmount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '当月实际采购额必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  monthActualPurchase?: number;
+  @Allow()
+  monthActualPurchase?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '保理贴息必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  factoringDiscount?: number;
+  @Allow()
+  factoringDiscount?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '逾期利息必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  overdueInterest?: number;
+  @Allow()
+  overdueInterest?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '本年结算收入必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  yearSettleIncome?: number;
+  @Allow()
+  yearSettleIncome?: any;
 
-  @EmptyToUndefined()
-  @IsNumber({}, { message: '开累结算收入必须是有效数字' })
-  @Min(0)
-  @Max(AMOUNT_MAX)
-  @IsOptional()
-  cumSettleIncome?: number;
+  @Allow()
+  cumSettleIncome?: any;
 
   @IsString()
   @IsOptional()

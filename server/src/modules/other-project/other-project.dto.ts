@@ -1,4 +1,4 @@
-import { Allow, IsOptional, IsString } from 'class-validator';
+import { Allow, IsInt, IsOptional, IsString } from 'class-validator';
 
 /**
  * 其他项目 写接口 DTO（2026-12-12 DTO 治理 · 第七批）。
@@ -11,4 +11,9 @@ export class CreateOtherProjectDto {
   @Allow() status?: any;
 }
 
-export class UpdateOtherProjectDto extends CreateOtherProjectDto {}
+export class UpdateOtherProjectDto extends CreateOtherProjectDto {
+  /** service.update 调 assertVersion，必须回传 version，否则 409 */
+  @IsInt()
+  @IsOptional()
+  version?: number;
+}

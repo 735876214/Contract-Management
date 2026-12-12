@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
+  Headers,
   Param,
   Post,
   Put,
@@ -55,13 +57,19 @@ export class ContractController {
 
   @RequirePermissions('contract:view')
   @Get('next-code')
-  // 2026-12-12 安全审计 P3-2：原实现直接读 query.projectId 去查项目字母简称，任意登录用户可
-  // 传入他项目 id 推导对方项目简称。改走 @ProjectId()（fail-closed：无项目上下文直接 400，
-  // 且项目 id 由当前请求上下文确定），并强制覆盖 query.projectId，客户端传值不再生效。
+  // 2026-12-12 安全审计 P3-2 / 复审补修：原实现读 query.projectId 查项目字母简称，任意登录用户
+  // 传入他项目 id 即可推导对方项目简称（IDOR）。⚠️ 不能直接用 @ProjectId()——它会回落到
+  // query.projectId，客户端仍能控制。这里**只认 x-project-id 请求头**（正常前端 XHR 必带），
+  // 缺失即 fail-closed 400；query.projectId 一律忽略，不再参与 projectId 取值。
   nextCode(
     @Query() query: { typeCode?: string; subTypeCode?: string; codeAbbr?: string },
-    @ProjectId() projectId: string,
+    @Headers('x-project-id') headerProjectId?: string,
   ) {
+    const projectId = String(headerProjectId ?? '').trim();
+    if (!projectId) {
+      // 与 @ProjectId() 同口径的 fail-closed：无项目上下文直接 400，避免下游按 undefined 查库
+      throw new BadRequestException('缺少项目上下文（x-project-id）');
+    }
     return this.contractService.nextCode({ ...query, projectId });
   }
 
