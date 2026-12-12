@@ -113,10 +113,3 @@ export function routePermissionCodes(path: string): string[] {
   return ROUTE_PERMISSIONS[path] ?? [];
 }
 
-/** 依据 `hasPermission` 判定是否可进入该路径（未登记或无可用权限码时放行） */
-export function isRouteAllowed(path: string, hasPermission: (code: string) => boolean): boolean {
-  const codes = routePermissionCodes(path);
-  if (codes.length === 0) return true;
-  return codes.some((code) => hasPermission(code));
-}
-

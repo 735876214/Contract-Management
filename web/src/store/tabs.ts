@@ -206,7 +206,3 @@ export const useTabsStore = create<TabsStoreState>((set, get) => {
   };
 });
 
-/** 关标签时若它是脏的，先确认（TagsView 与编辑器页共用） */
-export function isTabDirty(key: string): boolean {
-  return useTabsStore.getState().dirtyKeys.includes(key);
-}

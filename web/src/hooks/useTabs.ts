@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTabsStore } from '@/store/tabs';
 import { useTabScope } from '@/layouts/tabScope';
-import { editorTabKey, listPathOf } from '@/utils/tabs';
+import { editorTabKey } from '@/utils/tabs';
 
 /**
  * 多页签导航的页面侧 Hook 集（状态在 `@/store/tabs`，纯逻辑在 `@/utils/tabs`）。
@@ -154,7 +154,3 @@ export function useEditorTab(listPath: string): EditorTabApi {
   };
 }
 
-/** 列表路径（编辑器标签 → 它的列表；菜单标签 → 自身）；列表页取自己的刷新令牌时用 */
-export function useListPathOf(tabKey: string): string {
-  return listPathOf(tabKey);
-}

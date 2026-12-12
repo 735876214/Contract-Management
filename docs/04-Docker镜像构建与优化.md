@@ -32,26 +32,26 @@ docker-compose.yml
 
 | 阶段 | 做什么 | 关键点 |
 |---|---|---|
-| `backend-deps` | COPY `server/package.json` → `npm install --legacy-peer-deps` | 只带 package.json，依赖层可缓存 |
+| `backend-deps` | COPY `server/package.json` → `npm ci --legacy-peer-deps` | 只带 package.json，依赖层可缓存 |
 | `backend-build` | COPY `server/` → `prisma generate` + `nest build` | 产出 `dist/` |
-| `backend-proddeps` | 生产依赖 + Prisma CLI | 见 §3.1、§3.2 |
+| `backend-proddeps` | 装 openssl → 生产依赖 + Prisma CLI + generate + **同层瘦身** | 见 §3.1、§3.2、§9 |
 | `frontend-build` | COPY `packages/calc/package.json` → `npm ci` → COPY `packages/calc` + `web/` → `vite build` | 产出 `web/dist`；共享计算引擎 `@cms/calc` 是 web 的 `file:` 依赖，见 §2.2 |
-| `runtime` | 装 openssl/nginx/tzdata，合并上述产物 | 见 §2.1 |
+| `runtime` | 装 openssl/nginx/tzdata/中文字体 → 清 node 工具链 → 合并上述产物 | 见 §2.1、§9 |
 
 ### 2.1 runtime 合并了哪些产物
 
 ```
-从 backend-proddeps → /app/server/node_modules   （只拷生产依赖，不拷 build 阶段的完整 node_modules）
+从 backend-proddeps → /app/server/node_modules   （只拷生产依赖 + 已瘦身，不拷 build 阶段的完整 node_modules）
 从 backend-build    → /app/server/dist、package.json、prisma/
 从 frontend-build   → /usr/share/nginx/html
 deploy/single/nginx.conf → /etc/nginx/conf.d/default.conf
 deploy/single/start.sh   → /usr/local/bin/start.sh
 ```
 
-- `apt-get install openssl ca-certificates nginx tzdata`（带 `-o Acquire::Retries=5`）。
-  `openssl` 供 Prisma 查询引擎；`nginx` 托管前端与反代；`tzdata` 让 `TZ=Asia/Shanghai` 生效
-  （合同到期日等按本地时区计算）。
-- runtime 层清理 `apt` 缓存、`/usr/share/doc`、`/usr/share/man`
+- `apt-get install openssl ca-certificates nginx tzdata fonts-wqy-zenhei fonts-wqy-microhei`（带 `-o Acquire::Retries=5`）。
+  `openssl` 供 Prisma 查询引擎；`nginx` 托管前端与反代；`tzdata` 让 `TZ=Asia/Shanghai` 生效；
+  字体供 PDF 内嵌中文。
+- runtime 层清理 `apt` 缓存、`/usr/share/doc`、`/usr/share/man`、`locale`、`/var/cache/apt`
   —— ⚠️ **镜像体积 = 各层之和**，`RUN rm -rf` 必须与产生文件的操作**放在同一层**（这里 apt 安装与清理同一 `RUN`），
   否则只是在运行层"看不见"，体积不变。
 - `EXPOSE 8080`；`HEALTHCHECK` 用 `node -e "require('net').connect(8080,...)"` 探测对外端口
@@ -81,6 +81,7 @@ dev compose 也要把 `./server:/server:ro` 挂进 web 容器、vite 还要 `fs.
 
 为什么包要**扁平产物**（`money.js`/`money.d.ts` 在包根，而不是 `dist/` 下）：server 的 tsc 是 node10 解析，
 不读 `exports` 字段，只有把 `<name>.d.ts` 放在包根，`@cms/calc/money` 才能同时被 tsc、ts-node、Node ESM、vite 解析到。
+
 ## 3. 关键踩坑
 
 ### 3.1 prisma CLI 运行时可用（现行：已归入 dependencies）
@@ -100,10 +101,23 @@ CLI 随生产依赖装好、无需任何 hack。
 此前靠 Docker 层缓存"侥幸"通过，一旦 `package.json` 变化导致缓存失效，就报
 `Could not find Prisma Schema`。
 
-### 3.3 基础镜像与 Prisma 的 OpenSSL
+### 3.3 Prisma 引擎的 OpenSSL 目标必须与运行镜像一致（2026-12 修复）
 
-Prisma 的查询引擎依赖 openssl/schema-engine，故运行镜像显式安装 `openssl`；
-早期缺它会导致后端启动崩溃。
+**症状**：镜像能启动，但所有数据库查询在运行期报
+`Prisma Client could not locate the Query Engine for runtime "debian-openssl-3.0.x"`。
+
+**根因**：`node:20-slim` **不带 libssl/openssl**。`prisma generate`（在 `backend-proddeps` 阶段执行）探不到
+OpenSSL 版本时，Prisma **回退到默认的 `debian-openssl-1.1.x`** 去生成引擎；而 `runtime` 阶段 `apt` 装了
+**openssl 3.0**（Debian bookworm，`libssl.so.3`）→ 引擎与运行时目标不匹配。
+
+**修复**：
+1. `server/prisma/schema.prisma` 的 `generator client` 显式声明 `binaryTargets = ["native", "debian-openssl-3.0.x"]`
+   （否则只有 `native`，构建机上 native 会被误判为 1.1.x）。
+2. `backend-proddeps` 阶段在 `npm ci` 前先 `apt-get install openssl`，让 native 也解析为 3.0.x。
+
+> CI（ubuntu-24.04，自带 openssl 3.0）跑测试时不会暴露此问题——只有 Docker 构建（slim 无 openssl）才踩到，
+> 因此 CI 绿 ≠ 镜像能用。**本轮 docker 实测**（真 Postgres + `GET /api/health` 的 `SELECT 1` 返回 `db:up`、
+> 真实登录 201 拿到 token）确认修复后镜像数据库链路正常。
 
 ### 3.4 start.sh 必须用 bash
 
@@ -128,18 +142,19 @@ Prisma 的查询引擎依赖 openssl/schema-engine，故运行镜像显式安装
 | `location ^~ /assets/` | `expires 1y` + `immutable` | 带 hash 的构建产物长期强缓存 |
 | `location = /index.html` | `no-cache, must-revalidate` | 防发版后浏览器仍用旧 index 引用已删除的旧 chunk |
 | `location /api/` | `proxy_pass http://127.0.0.1:3000/api/` | 反代到**同容器**后端；带 Host / X-Real-IP / X-Forwarded-For / X-Forwarded-Proto |
-| API 超时 | connect 10s / send 300s / read 300s | 合同、报表导出（exceljs、html-to-docx）耗时较长，防 504 |
+| API 超时 | connect 10s / send 300s / read 300s | 合同、报表导出（exceljs、docxtemplater）耗时较长，防 504 |
 | `location /` | `try_files $uri $uri/ /index.html` | SPA 路由回退，刷新子路由不 404 |
 
 ## 5. start.sh 启动流程
 
 ```
-prisma generate → prisma migrate deploy        # 空库则应用折叠基线一次建全表
+[若 .prisma/client/index.js 缺失才 prisma generate]   # 安全网，正常镜像不触发（见 §9）
+prisma migrate deploy                                 # 空库则应用折叠基线一次建全表
 mkdir -p "${UPLOAD_DIR:-/data/uploads}"
-node dist/src/main &          → NODE_PID       # 后端
-nginx -g 'daemon off;' &      → NGINX_PID      # 前端（作为容器存活锚点）
-trap 'stop_all; exit 143' INT TERM             # 143 = 128+SIGTERM，不被 restart 视为异常崩溃
-wait -n ...  →  任一进程退出即整体退出          # 交由 restart 策略自愈
+node dist/src/main &          → NODE_PID              # 后端
+nginx -g 'daemon off;' &      → NGINX_PID             # 前端（作为容器存活锚点）
+trap 'stop_all; exit 143' INT TERM                    # 143 = 128+SIGTERM，不被 restart 视为异常崩溃
+wait -n ...  →  任一进程退出即整体退出                # 交由 restart 策略自愈
 ```
 
 ## 6. CI 构建与发布
@@ -151,7 +166,7 @@ wait -n ...  →  任一进程退出即整体退出          # 交由 restart �
 - **平台**：**仅 `linux/amd64`**（NAS 主流 x86_64；arm64 需 QEMU，会慢数倍）。
 - **加速**：buildx + GHA 层缓存（`cache-from/to: type=gha, scope=cms-single, mode=max`）；
   `provenance: false`、`sbom: false`（避免 SLSA 证明附加 unknown 平台导致旧版 Docker 报 no matching manifest）。
-- **推送目标**：`ghcr.io/<owner 小写>/cms-single`（无需 token 即可拉取的公开包）。
+- **推送目标**：`ghcr.io/<owner 小写>/cms-single`。
 
 ## 7. 本地构建
 
@@ -175,5 +190,58 @@ docker compose up -d --build
 - **未采用 distroless**：需要 nginx、prisma CLI、shell（`start.sh`）与运行期迁移，
   distroless 无 shell 无法承载该启动流程。
 
-> 若后续要压体积，优先方向：合并 apt 安装层（已做）、评估将 `web/dist` 与
-> `server/node_modules` 的拷贝进一步瘦身；不建议改用 alpine（Prisma/openssl 风险）。
+## 9. 体积优化（2026-12，docker 实测）
+
+目标：在**不改变运行时行为**的前提下压小镜像。核心原则：**运行时镜像只看 `runtime` 阶段的层**，
+多阶段构建的前几个 stage 不进最终镜像；且「删除必须与产生文件的操作同层」（镜像体积 = 各层之和）。
+
+### 9.1 实测结果（同时构建「原始 Dockerfile」与「优化 Dockerfile」对比）
+
+| 镜像 | 大小 | 说明 |
+|---|---|---|
+| `cms-single:baseline`（原始 Dockerfile + 原始 schema） | **741MB** | 且**运行期 DB 查询会崩**（见 §3.3，引擎目标 1.1.x ≠ 运行 3.0.x） |
+| `cms-single:opt4`（优化后，含 §3.3 修复） | **717MB** | 数据库链路实测正常 |
+
+**净减少 ≈ 24MB**，且顺带修好了一个会导致「镜像启动正常、查询全 500」的**既有缺陷**（§3.3）。
+
+体积差异集中在 `COPY node_modules` 这一层：**285MB → 268MB（−17MB）**（`du` 实测 272M → 256M）。
+其余层（base、apt 51.5MB、dist、web）两版一致。
+
+### 9.2 真正有效、且**实测**减小的项
+
+| 优化 | 做法 | 实测收益 | 依据 |
+|---|---|---|---|
+| **删 `@prisma/engines` 内重复的 query/libquery 引擎** | `backend-proddeps` 同层 `find @prisma/engines -name 'query_engine-*' -o -name 'libquery_engine-*' -delete`（只留 `schema-engine-*`） | **~16–17MB**（`@prisma` 44M→28M） | 运行期查库读的是 `.prisma/client/libquery_engine-*.so.node`；CLI `migrate deploy` 只用 schema-engine。删后实测 `GET /api/health` 仍 `db:up` |
+| apt 层清理 | 同层加 `rm -rf .../locale/* /var/cache/apt/*` | 数 MB | 与 apt 安装同层，真实减小 |
+
+### 9.3 我原先以为能省、但**实测不减小**的项（重要纠正）
+
+> ⚠️ **删除 base 镜像自带的文件不减小镜像体积**：`node:20-slim` 自带的 `npm`/`yarn`/`corepack`、
+> `/opt/yarn-v*`、`/usr/local/include/node` 都在 **base 层**；在后面的 `runtime` 层 `rm` 只是加一个
+> whiteout 标记把文件「藏起来」，**底层字节仍在，镜像总大小不变**。实测 `opt3` 与 `opt4`（多删了 `/opt/yarn`）
+> 都是 **717MB**，证明该删除未减小体积。
+
+因此下列改动**保留**（它们让运行层更干净、攻击面更小，但**不承诺减小镜像体积**）：
+- `runtime` 层删除 npm/yarn/corepack/npx/include。实测镜像大小无变化；`node` 本体保留（`start.sh` 走 node 跑 prisma）。
+- 删 `.prisma/client/{edge,wasm}.js`、`index-browser.js`、`deno/`：属 MB 级以下，收益小。
+
+### 9.4 package.json 的 `typescript` 调整（保留，但实测对本镜像无影响）
+
+`server/package.json` 把 `typescript` 从 `dependencies` 移到只留 `devDependencies`（`package-lock.json` 同步）。
+**实测**：baseline 的 `--omit=dev` 生产依赖里本就没有 `typescript`（npm 未把它作为顶层生产依赖装入），
+所以该项在本单容器镜像里**省不了体积**；保留它是为了语义正确（`dist` 已是编译后 JS，运行期不需要 tsc）。
+
+### 9.5 未做的取舍（有意保留）
+
+- **不删 `prisma` CLI**：`start.sh` 需 `prisma migrate deploy`；换瘦启动器会显著增加启动脆弱性。
+  （已删其 `@prisma/engines` 里运行期无用的 query 引擎，见 9.2。）
+- **不换 alpine / distroless**：Prisma 依赖 glibc/openssl；distroless 无 shell 承载 `start.sh`（见 §8）。
+- **启动时不再无条件 `prisma generate`**：改「仅当 client 缺失才生成」的安全网，避免每次启动重写可写层、依赖网络。
+
+> 复核方式（本轮已做）：
+> ```bash
+> docker build -f deploy/single/Dockerfile.single -t cms-single:local .
+> docker images cms-single           # 对比 baseline
+> # 起真 Postgres + cms 容器，验证 prune 后引擎仍可查库：
+> #   prisma migrate deploy 成功 + GET /api/health 返回 {"db":"up"} + /api/auth/login 201
+> ```

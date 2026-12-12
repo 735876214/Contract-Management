@@ -6,9 +6,10 @@
  * 这里把「空值统一占位 + 格式固定」收敛成单一实现。
  *
  * 口径分工（与 `utils/money.ts` 对齐）：
- * - **业务日期**（签订日/结算月等，要印在单据上）一律 `YYYY-MM-DD` / `YYYY-MM`——
+ * - **业务日期**（签订日等，要印在单据上）用 `formatDayText`/`formatDayOrNull`（`YYYY-MM-DD`）——
  *   核心转换复用 `@cms/calc/time` 的 `formatDay`（正确处理纯日期串不被 UTC 回退）。
- * - **时间戳**（操作时间/创建时间，带时分）用 `formatDateTimeMinute`（`YYYY-MM-DD HH:mm`）；
+ * - **月份**（结算月等）用 `formatMonthText`/`formatMonthOrNull`（`YYYY-MM`，内部用 dayjs）。
+ * - **时间戳**（操作时间/创建时间，带时分）用 `formatDateTimeMinute`（`YYYY-MM-DD HH:mm`，内部用 dayjs）；
  *   需要秒级用 `utils/money.ts` 的 `formatDateTime`。
  */
 import dayjs from 'dayjs';

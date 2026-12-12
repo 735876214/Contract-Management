@@ -35,11 +35,6 @@ export const TODO_CATEGORIES: TodoCategory[] = [
   { key: 'OVERDUE_MILESTONE', label: '履约节点逾期', permission: 'contract:view', limit: 8 },
 ];
 
-/** key → 分类（聚合查询按它分发） */
-export const TODO_CATEGORY_BY_KEY: Record<string, TodoCategory> = Object.fromEntries(
-  TODO_CATEGORIES.map((c) => [c.key, c]),
-);
-
 /** 单条待办的目标：能给编辑器页签就给（需求 3），否则落到模块列表 */
 export interface TodoTarget {
   /** 目标路由（模块列表路径） */

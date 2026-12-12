@@ -1,5 +1,5 @@
 import jsQR from 'jsqr';
-// pngjs 无类型声明：require 引入（理由同 contract.service.ts 的 html-to-docx）
+// pngjs 无类型声明：require 引入（no-require-imports 已在 eslint 关闭，见 server/eslint.config.mjs）
  
 const { PNG }: any = require('pngjs');
 import * as jpeg from 'jpeg-js';

@@ -18,6 +18,11 @@ import { startWithCluster } from './cluster';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
+  // 去掉 Express 默认的 `X-Powered-By: Express` 响应头（2026-12-12 安全审计：低危信息泄露，
+  // 暴露后端框架便于攻击者针对性找漏洞）。nginx 侧另有 `proxy_hide_header X-Powered-By` 兜底，
+  // 但直连后端（如内部调试、绕过 nginx 的场景）也要在这里堵死，双保险。
+  app.disable('x-powered-by');
+
   // 请求上下文（项目 id）→ AsyncLocalStorage：service 里按 id 取行的查询靠它补
   // `projectId` 过滤，堵住「守卫只管"能不能进这个项目"、不管这条数据属不属于它」的跨项目 IDOR。
   // 必须在路由之前注册；只认 header 与 query（multipart 的 body 在守卫阶段还读不到）。

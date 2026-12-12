@@ -6,6 +6,11 @@
 
 generator client {
   provider = "prisma-client-js"
+  // 显式声明二进制目标，避免在 node:20-slim 构建阶段因「无 libssl」被 Prisma 误判为
+  // debian-openssl-1.1.x；而运行镜像（runtime 阶段 apt 装 openssl 3.0）需要 3.0.x，
+  // 目标不一致会导致所有数据库查询在运行期报 "could not locate the Query Engine"。
+  // native：构建/本地（与宿主一致，CI 上即 3.0.x）；3.0.x：运行镜像（Debian bookworm）。
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
 }
 
 datasource db {

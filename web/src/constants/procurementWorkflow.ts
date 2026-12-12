@@ -57,10 +57,6 @@ export const CONTRACT_STAGE_STATUSES = ['CONTRACT_EDITING', 'CONTRACT_APPROVING'
 /** 可编辑基本信息的状态（未发起 / 总清单编制中） */
 export const BASIC_EDITABLE_STATUSES = ['NOT_STARTED', 'LIST_EDITING'];
 
-/** 可执行「发布」的状态 = 处于某阶段编制中（未进入合同阶段） */
-export const canPublish = (status: string): boolean =>
-  !!TASK_STATUS_LABELS[status] && !CONTRACT_STAGE_STATUSES.includes(status) && status !== 'NOT_STARTED';
-
 /** 当前阶段是否允许编辑/发布子任务（前置约束：前一任务未发布时后续禁用，由后端 flow stages 给出权威状态） */
 export interface FlowStage {
   key: string;

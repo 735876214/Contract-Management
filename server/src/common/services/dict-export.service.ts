@@ -51,9 +51,15 @@ export class DictExportService {
     let translated = rows;
     const keys = Object.keys(dictColumns);
     if (keys.length) {
-      // 逐一取字典映射（同一请求内 nameMap 已由 DictService 自身缓存）
+      // 按「字典类型」去重后再取，避免两列共用同一字典时重复请求（2026-12 审计 P3）；
+      // nameMap 本身由 DictService 缓存兜底，这里只省一次多余往返。
       const maps: Record<string, Record<string, { name: string }>> = {};
-      await Promise.all(keys.map(async (k) => { maps[k] = await loadNameMap(dictColumns[k]); }));
+      const byType: Record<string, string[]> = {};
+      for (const k of keys) (byType[dictColumns[k]] ??= []).push(k);
+      await Promise.all(Object.keys(byType).map(async (t) => {
+        const m = await loadNameMap(t);
+        for (const k of byType[t]) maps[k] = m;
+      }));
       translated = rows.map((r) => {
         const out = { ...r };
         for (const k of keys) {

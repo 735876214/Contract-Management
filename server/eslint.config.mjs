@@ -8,7 +8,7 @@ import tseslint from 'typescript-eslint';
  * - `no-explicit-any` 关掉：存量 `any` 约 1400 处（见 TODO 的「存量 any 收口」），
  *   开着只会逼人写 `eslint-disable`，反而把真问题淹掉。
  * - `no-unused-vars` 记 warning 并用 `--max-warnings` 冻结存量：只减不增。
- * - `no-require-imports` 关掉：`html-to-docx` / `pngjs` 没有类型声明，必须 require。
+ * - `no-require-imports` 关掉：`pngjs` 没有类型声明，必须 require（合同 Word 导出已迁 docxtemplater，不再 require `html-to-docx`）。
  * - 格式化规则一条都不开：格式由 `nest build` / 代码风格约定把关，不在这里纠。
  *
  * 真正**当 error** 的是这几类「几乎一定是 bug」的：console 残留、未定义变量、

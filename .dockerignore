@@ -32,6 +32,12 @@
 # 本地调试数据目录（docker-compose.dev.yml）
 data
 data-dev
+# 本地备份 / 导出产物（不属于源码）
+backups
+*.bak
+
+# 独立 MCP 包：单容器镜像只用 server/ + web/ + packages/calc，mcp/ 是独立进程无需进镜像
+mcp
 
 # 与运行镜像无关的仓库内容
 docs
