@@ -228,7 +228,10 @@ jobs:
     env:
       DATABASE_URL: postgresql://cms:cms123456@localhost:5432/cms?schema=public
       JWT_SECRET: cms-mcp-e2e-secret
-      # 非 production：seed 用默认口令建 admin（e2e 用它登录）
+      # 非 production：seed 用此显式口令建 admin，e2e 用同一口令登录。
+      # （prisma/seed.ts 在未配 DEFAULT_ADMIN_PASSWORD 时会随机生成口令，CI 无法得知，
+      #   故这里显式提供一个 CI 专用的固定强口令，seed 与 e2e 共用，避免「随机口令→登录 401」。）
+      DEFAULT_ADMIN_PASSWORD: CmsCiSeedPwd_7f3a9d2e
       NODE_ENV: test
     steps:
       - name: Checkout
@@ -283,7 +286,7 @@ jobs:
         env:
           CMS_BASE_URL: http://localhost:3000/api
           CMS_USERNAME: admin
-          CMS_PASSWORD: admin123
+          CMS_PASSWORD: CmsCiSeedPwd_7f3a9d2e
         run: |
           npm run build
           node test/e2e.mjs
