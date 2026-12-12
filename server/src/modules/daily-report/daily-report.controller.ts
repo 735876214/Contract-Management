@@ -15,6 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { DailyReportService } from './daily-report.service';
+import { CreateDailyReportDto, UpdateDailyReportDto } from './daily-report.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -66,17 +67,17 @@ export class DailyReportController {
     return this.service.findOne(id, projectId);
   }
 
-  // @body: normalize=normalize
+  // @body: typed=inline
   @RequirePermissions('daily:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string) {
+  create(@Body() body: CreateDailyReportDto, @ProjectId() projectId: string) {
     return this.service.create(body, projectId);
   }
 
-  // @body: normalize=normalize
+  // @body: typed=inline
   @RequirePermissions('daily:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  update(@Param('id') id: string, @Body() body: UpdateDailyReportDto, @ProjectId() projectId: string) {
     return this.service.update(id, body, projectId);
   }
 

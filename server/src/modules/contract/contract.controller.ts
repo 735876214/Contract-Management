@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
+  Headers,
   Param,
   Post,
   Put,
@@ -24,6 +26,7 @@ import { CurrentUser, JwtUser, ProjectId } from '../../common/decorators/user.de
 import { IMPORT_UPLOAD_OPTIONS } from '../../common/utils/upload-rules';
 import { sendFile } from '../../common/http/download';
 import { noFileImportResult, noFileImportResultLegacyNoUpdate } from '../../common/utils/import-result';
+import { SetContractStatusDto, CreateContractDto, UpdateContractDto, CreateMilestoneDto, UpdateMilestoneDto, SaveContractExtDto } from './contract.dto';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('contracts')
@@ -54,8 +57,20 @@ export class ContractController {
 
   @RequirePermissions('contract:view')
   @Get('next-code')
-  nextCode(@Query() query: { typeCode?: string; subTypeCode?: string; projectId?: string; codeAbbr?: string }) {
-    return this.contractService.nextCode(query);
+  // 2026-12-12 安全审计 P3-2 / 复审补修：原实现读 query.projectId 查项目字母简称，任意登录用户
+  // 传入他项目 id 即可推导对方项目简称（IDOR）。⚠️ 不能直接用 @ProjectId()——它会回落到
+  // query.projectId，客户端仍能控制。这里**只认 x-project-id 请求头**（正常前端 XHR 必带），
+  // 缺失即 fail-closed 400；query.projectId 一律忽略，不再参与 projectId 取值。
+  nextCode(
+    @Query() query: { typeCode?: string; subTypeCode?: string; codeAbbr?: string },
+    @Headers('x-project-id') headerProjectId?: string,
+  ) {
+    const projectId = String(headerProjectId ?? '').trim();
+    if (!projectId) {
+      // 与 @ProjectId() 同口径的 fail-closed：无项目上下文直接 400，避免下游按 undefined 查库
+      throw new BadRequestException('缺少项目上下文（x-project-id）');
+    }
+    return this.contractService.nextCode({ ...query, projectId });
   }
 
   /** 合同名称规则预览（需求 3.4） */
@@ -91,7 +106,9 @@ export class ContractController {
   // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Post(':id/sign')
-  @UseInterceptors(FileInterceptor('file'))
+  // 2026-12-12 安全审计 P2-3：签章上传原为裸 FileInterceptor 无 limits，大文件会先读满内存才到
+  // service 的 20MB 校验。这里在 multer 层就限制 20MB + 单文件，与 service 层口径一致。
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024, files: 1 } }))
   sign(
     @Param('id') id: string,
     @UploadedFile() file: any,
@@ -169,7 +186,7 @@ export class ContractController {
   // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Put(':id/status')
-  setStatus(@Param('id') id: string, @Body() body: { status: string }, @ProjectId() projectId: string) {
+  setStatus(@Param('id') id: string, @Body() body: SetContractStatusDto, @ProjectId() projectId: string) {
     return this.contractService.setStatus(id, body?.status, projectId);
   }
 
@@ -181,7 +198,9 @@ export class ContractController {
   }
 
   /** 删除草稿（仅本人创建且未提交，服务端二次校验） */
-  @RequirePermissions('contract:view')
+  // 2026-12-12 安全审计 P2-1：删除是写操作，权限应为 contract:edit（原挂 view，只读也能删草稿）；
+  // service 内仍有「本人创建」二次校验兜底，但入口权限不应低于其它删除/写接口。
+  @RequirePermissions('contract:edit')
   @Delete('drafts/:id')
   removeDraft(@Param('id') id: string, @CurrentUser() user: JwtUser) {
     return this.contractService.removeDraft(id, user.userId);
@@ -229,25 +248,25 @@ export class ContractController {
     return this.milestoneService.list(id, projectId);
   }
 
-  // @body: pickFields=CONTRACT_FIELDS
+  // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Post(':id/milestones')
   createMilestone(
     @Param('id') id: string,
-    @Body() body: any,
+    @Body() body: CreateMilestoneDto,
     @ProjectId() projectId: string,
     @CurrentUser() user: JwtUser,
   ) {
     return this.milestoneService.create(id, body, projectId, user);
   }
 
-  // @body: pickFields=CONTRACT_UPDATE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Put(':id/milestones/:milestoneId')
   updateMilestone(
     @Param('id') id: string,
     @Param('milestoneId') milestoneId: string,
-    @Body() body: any,
+    @Body() body: UpdateMilestoneDto,
     @ProjectId() projectId: string,
   ) {
     return this.milestoneService.update(id, milestoneId, body, projectId);
@@ -275,19 +294,19 @@ export class ContractController {
     return this.contractService.changes(id);
   }
 
-  // @body: pickFields=CONTRACT_FIELDS
+  // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string, @CurrentUser() user: JwtUser) {
+  create(@Body() body: CreateContractDto, @ProjectId() projectId: string, @CurrentUser() user: JwtUser) {
     return this.contractService.create(body, projectId, user);
   }
 
-  // @body: pickFields=CONTRACT_UPDATE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Put(':id')
   update(
     @Param('id') id: string,
-    @Body() body: any,
+    @Body() body: UpdateContractDto,
     @CurrentUser() user: JwtUser,
     @ProjectId() projectId: string,
   ) {
@@ -300,10 +319,10 @@ export class ContractController {
     return this.contractService.remove(id, projectId);
   }
 
-  // @body: mapped=saveExt
+  // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Put(':id/ext')
-  saveExt(@Param('id') id: string, @Body() body: any) {
+  saveExt(@Param('id') id: string, @Body() body: SaveContractExtDto) {
     return this.contractService.saveExt(id, body);
   }
 

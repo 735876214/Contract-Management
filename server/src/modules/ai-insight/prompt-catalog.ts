@@ -47,7 +47,7 @@ function withPreamble(scope: string, dataSources: string[], body: string): strin
     '它与系统内 AI 助手用的是同一份原文，所以按它产出的结论与系统内产出可比。',
     '',
     '## 取数方式',
-    '- 数据只能用本 MCP 的工具取：`cms_query` / `cms_get` / `cms_export` / `cms_export_contract_word`。',
+    '- 数据只能用本 MCP 的工具取：`cms_list_resources` / `cms_query` / `cms_get` / `cms_export` / `cms_download_template` / `cms_export_contract_word` / `cms_import`。',
     '- 取不到的数据就是没有，**不要用常识或经验补齐**。',
     ...dataSources.map((s) => `- ${s}`),
     '',

@@ -44,6 +44,9 @@ const ALLOWED_DANGLING: Record<string, string[]> = {
   // projectId：全仓一致的口径——业务行必带 projectId 做隔离，但它不指向 Project 表（
   // 与 OperationLog/AiAnalyticsReport 等同处理），所以在白名单里；reportId 见上。
   AiChatRun: ['projectId', 'reportId'],
+  // AiEmbedding（阶段 0 / pgvector 向量底座）：projectId 同 AiChatRun——业务行必带做隔离，但不指向 Project 表；
+  // refId 是**按 source 多态**的源记录主键（contract/supplier/material… 指向不同表），无法建单值外键。
+  AiEmbedding: ['projectId', 'refId'],
   // 总采购清单 ID：批次二占位，尚无可引用的实体表
   ProcurementTask: ['totalListId'],
   // 项目负责人弱关联

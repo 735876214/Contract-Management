@@ -1,7 +1,9 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import * as bcrypt from '@node-rs/bcrypt';
 import { PrismaClient } from '@prisma/client';
 
+import { JwtUser } from '../../common/decorators/user.decorator';
+import { LogService } from '../../common/services/log.service';
 import { paginate, buildResult } from '../../common/utils/helpers';
 import { pickFields } from '../../common/pick-fields';
 import { SysParamService } from '../../common/services/sys-param.service';
@@ -33,7 +35,63 @@ function stripPassword<T extends Record<string, any> | null | undefined>(row: T)
 
 @Injectable()
 export class SystemService {
-  constructor(private prisma: PrismaClient, private sysParam: SysParamService) {}
+  constructor(private prisma: PrismaClient, private sysParam: SysParamService, private log: LogService) {}
+
+  /**
+   * 目标账号保护（2026-12-11 安全审计 P0-H1）：
+   * 超级管理员在 `assertPermission()` / `PermissionsGuard` / `ProjectAccessService` 里**直接短路放行**，
+   * 等于「全部权限 + 全部项目」。因此**非超管不得对超管账号做重置口令 / 改角色 / 删除**——
+   * 否则任何拿到 `system:user` 的人都能重置超管口令（接管）或删掉超管（拒绝服务），
+   * 这是一条清晰的提权/接管路径。这里读取目标 user，目标为超管且操作者不是超管就直接 403。
+   */
+  private async assertCanOperateOn(operator: JwtUser | undefined, targetId: string, action: string) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: targetId },
+      select: { id: true, username: true, isSuperAdmin: true },
+    });
+    if (!target) throw new NotFoundException('用户不存在');
+    if (target.isSuperAdmin && !operator?.isSuperAdmin) {
+      // 敏感越权尝试必须留痕：谁试图对超管做了什么
+      void this.log.operation({
+        userId: operator?.userId,
+        username: operator?.username,
+        module: '系统管理',
+        action,
+        bizType: 'user',
+        bizId: targetId,
+        result: 'FAIL',
+        message: '非超管试图操作超级管理员账号，已拒绝（403）',
+      });
+      throw new ForbiddenException('无权操作超级管理员账号');
+    }
+    return target;
+  }
+
+  /**
+   * 禁止经接口把 SUPER_ADMIN 角色授予任何人（含自己）（安全审计 P0-H1）。
+   * 超管身份只允许种子 / 运维**直接写库**指定；一旦放开接口，任何有 `system:user` 编辑权的人
+   * 都能给自己或别人挂上超管角色完成提权。这里按角色 code 判断，命中即 403。
+   */
+  private async assertNoSuperAdminRoleGrant(roleIds: unknown, operator: JwtUser | undefined, targetId: string) {
+    if (!Array.isArray(roleIds) || roleIds.length === 0) return;
+    const superRole = await this.prisma.role.findFirst({
+      where: { id: { in: roleIds as string[] }, code: 'SUPER_ADMIN' },
+      select: { id: true },
+    });
+    if (superRole) {
+      void this.log.operation({
+        userId: operator?.userId,
+        username: operator?.username,
+        module: '系统管理',
+        action: '改用户',
+        bizType: 'user',
+        bizId: targetId,
+        result: 'FAIL',
+        message: '试图经接口授予 SUPER_ADMIN 角色，已拒绝（403）',
+      });
+      throw new ForbiddenException('不允许通过接口授予超级管理员角色');
+    }
+  }
 
   // ---------------- 用户 ----------------
   async users(query: any = {}) {
@@ -52,7 +110,9 @@ export class SystemService {
     return buildResult(list.map(({ _password, ...u }: any) => u), total, query);
   }
 
-  async createUser(data: any) {
+  async createUser(data: any, operator?: JwtUser) {
+    // P0-H1：新增用户同样不得挂 SUPER_ADMIN 角色（否则「建个超管小号」等于给自己开全权限后门）
+    await this.assertNoSuperAdminRoleGrant(data?.roleIds, operator, '');
     // 用户名是登录凭据的唯一键：空值会让 findUnique 抛 Prisma 校验错误变成 500，
     // 统一 trim 后必填校验，别把「表单没填」当服务器故障回给前端。
     const username = String(data?.username ?? '').trim();
@@ -83,8 +143,11 @@ export class SystemService {
    * 用户名撞车（P2002）时 update 失败，而角色关联已经删掉 → 该用户下次登录无任何权限，
    * 且接口只回 500，管理员看不出「权限被清了」。
    */
-  async updateUser(id: string, data: any) {
+  async updateUser(id: string, data: any, operator?: JwtUser) {
     const { roleIds, password, ...rest } = data;
+    // P0-H1：改角色属于敏感操作——先确认操作者有权动这个目标账号，再禁止经接口授予超管角色
+    await this.assertCanOperateOn(operator, id, '改用户');
+    await this.assertNoSuperAdminRoleGrant(roleIds, operator, id);
     const payload = pickFields(rest, USER_WRITABLE_FIELDS, { label: '用户' });
     if (payload.username !== undefined) {
       payload.username = String(payload.username ?? '').trim();
@@ -120,21 +183,52 @@ export class SystemService {
         },
       });
     });
+    // P0-H1：改角色/停用账号是敏感变更，补一条明确定位的审计日志（含是否动过角色）
+    void this.log.operation({
+      userId: operator?.userId,
+      username: operator?.username,
+      module: '系统管理',
+      action: '改用户',
+      bizType: 'user',
+      bizId: id,
+      params: { changedRoles: Boolean(roleIds), resetPassword: Boolean(hashed), status: payload.status },
+    });
     return stripPassword(updated);
   }
 
-  async removeUser(id: string) {
+  async removeUser(id: string, operator?: JwtUser) {
+    // P0-H1：删除前先确认目标是普通账号（非超管操作超管直接 403，且留痕）
+    const target = await this.assertCanOperateOn(operator, id, '删除用户');
     await this.prisma.user.delete({ where: { id } });
+    void this.log.operation({
+      userId: operator?.userId,
+      username: operator?.username,
+      module: '系统管理',
+      action: '删除用户',
+      bizType: 'user',
+      bizId: id,
+      params: { deletedUsername: target.username },
+    });
     return true;
   }
 
-  async resetPassword(id: string, password: string) {
+  async resetPassword(id: string, password: string, operator?: JwtUser) {
+    // P0-H1：重置口令等同于接管账号，绝不能对超管账号由非超管发起
+    await this.assertCanOperateOn(operator, id, '重置密码');
     const weak = checkPasswordStrength(password);
     if (weak) throw new BadRequestException(weak);
     // 重置密码 = 管理员认为原口令已不可信：一并失效该用户的所有活跃会话
     const updated = await this.prisma.user.update({
       where: { id },
       data: { password: await bcrypt.hash(password, { cost: 10 }), tokenVersion: { increment: 1 } },
+    });
+    void this.log.operation({
+      userId: operator?.userId,
+      username: operator?.username,
+      module: '系统管理',
+      action: '重置密码',
+      bizType: 'user',
+      bizId: id,
     });
     return stripPassword(updated);
   }

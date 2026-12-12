@@ -56,7 +56,7 @@ npm run dev                             # http://localhost:5173（/api 反代到
 
 > 注意：`node_modules/`、`*.db`、`uploads/`、`.env` 等均已在 `.gitignore` 中忽略，请勿提交。
 
-默认账号：`admin / admin123`（超级管理员，拥有全部项目权限）；另有 `manager`、`staff` 演示账号（密码相同）。
+默认账号：`admin`（超级管理员，拥有全部项目权限）；另有 `manager`、`staff` 演示账号。首次启动自动创建，登录后请立即修改密码。
 
 ## 目录结构说明
 
@@ -145,7 +145,7 @@ compose 里指定的两个 NAS 绝对路径（bind mount，NAS 文件管理器�
 容器重建不丢数据。
 容器设置 `restart: unless-stopped`、`healthcheck`、`init: true`，被平台回收后会自动重启并正确回收僵尸进程。
 
-首次启动（空库）会自动创建默认管理员（compose 里 `DEFAULT_ADMIN_USERNAME/PASSWORD`，默认 `admin`/`admin123`）、默认项目
+首次启动（空库）会自动创建一个默认管理员账号 `admin`（口令由 `.env` 的 `DEFAULT_ADMIN_PASSWORD` 注入；未配置时由启动日志随机生成并打印一次），以及默认项目
 以及字典 / 系统参数，装好后请立即修改密码；已有数据则跳过，重复启动安全。
 
 ### 手动更新

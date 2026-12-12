@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatAmount, formatNumber } from '@/utils/money';
-import { Button, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Table, Tag } from 'antd';
+import { Button, Form, Input, InputNumber, Modal, Select, Space, Table, Tag } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { DownloadOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { costApi } from '@/api/modules';
@@ -10,6 +10,7 @@ import EditorTabPage from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
 import { withToken } from '@/utils/download';
+import { DateField } from '@/components/controls';
 
 /**
  * 成本管理 · 分包单位领用汇总（**单据化**：一单 = 分包单位 × 结算期）。
@@ -149,7 +150,7 @@ function CreateDocButton({ onCreated }: { onCreated: (id: string, seed: any) => 
             rules={[{ required: true, message: '请选择结算期' }]}
             extra="一单 = 分包单位 × 结算期；已有单据的组合不可重复"
           >
-            <DatePicker picker="month" style={{ width: '100%' }} placeholder="选择月份" />
+            <DateField picker="month" placeholder="选择月份" style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item name="contractName" label="劳务合同名称" extra="图2 表头字段，可留空后补">
             <Input placeholder="如 CBD市政项目-雨水、消防、中水工程" />

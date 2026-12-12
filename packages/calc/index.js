@@ -26,6 +26,7 @@ __exportStar(require("./numeric"), exports);
 __exportStar(require("./rate"), exports);
 __exportStar(require("./amounts"), exports);
 __exportStar(require("./procurement"), exports);
+__exportStar(require("./procurement-status"), exports);
 __exportStar(require("./aggregate"), exports);
 __exportStar(require("./time"), exports);
 __exportStar(require("./format"), exports);

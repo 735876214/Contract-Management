@@ -5,6 +5,7 @@ import { AiCoreModule } from '../ai-core/ai-core.module.ts';
 import { RegisterService } from './register.service.ts';
 import { QuoteService } from './quote/quote.service.ts';
 import { FulfillmentService } from './fulfillment/fulfillment.service.ts';
+import { AgentService } from './agent/agent.service.ts';
 
 /**
  * **AI 写作/取价模块**：单据登记（register）、报价与价差、履约偏差。
@@ -16,7 +17,7 @@ import { FulfillmentService } from './fulfillment/fulfillment.service.ts';
  */
 @Module({
   imports: [AiCoreModule, ContractModule, SupplierModule],
-  providers: [RegisterService, QuoteService, FulfillmentService],
-  exports: [RegisterService, QuoteService, FulfillmentService],
+  providers: [RegisterService, QuoteService, FulfillmentService, AgentService],
+  exports: [RegisterService, QuoteService, FulfillmentService, AgentService],
 })
 export class AiFillModule {}

@@ -1,5 +1,5 @@
 import { formatNumber } from '@/utils/money';
-import { Alert, Button, Card, Col, DatePicker, Descriptions, Input, Row, Space, Table } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, Input, Row, Space, Table } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -9,6 +9,7 @@ import RichTextEditor from '@/components/RichTextEditor';
 import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
 import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
+import { formatDayText, formatDayOrNull, formatDateTimeMinute } from '@/utils/date';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/procurement/notice';
@@ -19,6 +20,7 @@ import {
   type NoticeData,
   type NoticePurchaseItem,
 } from '@/utils/procurementNotice';
+import { DateField } from '@/components/controls';
 
 /** 模块类型（与采购模板 moduleType、变量占位符前缀一致） */
 const MODULE_TYPE = 'NOTICE';
@@ -124,7 +126,7 @@ function noticeInitForm(d: NoticeDetail): NoticeForm {
   const data = (d?.data ?? {}) as NonNullable<NoticeDetail['data']>;
   return {
     procurementNo: data.procurementNo || String(d?.task?.taskNo ?? ''),
-    procurementTime: data.procurementTime ? dayjs(data.procurementTime).format('YYYY-MM-DD') : null,
+    procurementTime:formatDayOrNull(data.procurementTime),
     // 采购内容默认带出采购任务内容
     content: data.content || String(d?.task?.content ?? ''),
     contacts: normalizeContacts(withKeys(contactEntries(data.contacts ?? [], data.contactPhones ?? []))),
@@ -218,7 +220,7 @@ export default function Notice() {
       key: 'procurementTime',
       width: 120,
       render: (_v, row) =>
-        row.module?.procurementTime ? dayjs(row.module.procurementTime).format('YYYY-MM-DD') : '-',
+row.module?.procurementTime ? formatDayText(row.module.procurementTime) : '-',
     },
     {
       title: '联系人',
@@ -302,7 +304,7 @@ export default function Notice() {
               <Descriptions.Item label="采购类型">{taskTypeLabel(currentTask.type)}</Descriptions.Item>
               <Descriptions.Item label="任务状态">{taskStatusLabel(currentTask.status)}</Descriptions.Item>
               <Descriptions.Item label="发布时间">
-                {detail?.data?.publishedAt ? dayjs(detail.data.publishedAt).format('YYYY-MM-DD HH:mm') : '-'}
+                {detail?.data?.publishedAt ? formatDateTimeMinute(detail.data.publishedAt) : '-'}
               </Descriptions.Item>
             </Descriptions>
           </Card>
@@ -321,8 +323,8 @@ export default function Notice() {
               <Col xs={24} md={8}>
                 <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购时间</div>
                 {editable ? (
-                  <DatePicker
-                    style={{ width: '100%' }}
+                  <DateField
+                    format="YYYY-MM-DD" style={{ width: '100%' }}
                     value={form.procurementTime ? dayjs(form.procurementTime) : null}
                     onChange={(d) => patchForm({ procurementTime: d ? d.format('YYYY-MM-DD') : null })}
                   />

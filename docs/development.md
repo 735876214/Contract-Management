@@ -82,7 +82,7 @@ curl -s localhost:3000/api/health                   # 看 redis / redisBackend �
 | `JWT_EXPIRES_IN` | `7d` | Token 有效期 |
 | `PORT` | `3000` | 后端端口 |
 | `UPLOAD_DIR` | `./uploads` | 上传目录（静态映射 `/api/files`） |
-| `DEFAULT_ADMIN_USERNAME/PASSWORD` | `admin`/`admin123` | 空库启动自动建管理员 |
+| `DEFAULT_ADMIN_USERNAME/PASSWORD` | `admin`/（未设则随机生成并打印一次；生产未设则拒绝播种） | 空库启动自动建管理员 |
 | `REDIS_URL` | 未设 | **可选**连接串（dev compose 已给 `redis://redis:6379/0`）；未设 → 进程内后端 |
 | `REDIS_KEY_PREFIX` | `cms:` | 与其它系统共用同一 Redis 实例时用来隔离键空间 |
 | `PARAM_SECRET_KEY` | 未设 | 系统参数里**密钥类值**的静态加密密钥（`openssl rand -base64 32`）。不设则明文落库并在启动时 WARN |
@@ -122,8 +122,8 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（130 个 spec，无 DB，**CI 门禁**） |
-| server | `npm run test:int` | **DB 集成测试**（47 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（141 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test:int` | **DB 集成测试**（49 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
 | server | `npm run test:anomaly` | 6-9 预警的 5 个用例文件快速回归（规则/阈值/措辞/取数形状/评分，无 DB） |
@@ -173,6 +173,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
   | `test/apiEnvelope.spec.mts` | **统一响应信封形状锁**（错误分支与成功分支同形：`code`/`data`/`message`/`timestamp`，`data` 恒 `null`，`timestamp` 为毫秒数而非 ISO 字符串） |
   | `test/bodyWhitelist.spec.mts` | **请求体白名单门禁自守**（当前仓库通过门禁 · 负向 fixture 必须判失败 · 豁免条数不超过脚本 `MAX_ALLOW`，防止门禁退化） |
   | `test/queryLimit.spec.mts` | **列表查询上限门禁自守**（只抓「项目级无上限」findMany：顶层无 `take`、`where` 里也没有父实体键等值/in 列表；先剥注释再判定；12 个 fixture 里 8 个负向必须判失败；豁免条数只减不增） |
+  | `test/importRowKit.spec.mts` | **共享导入工具 kit 的并发/生命周期锁**（2026-12 审计）：`dictResolver` 缓存改存 `Promise`，同一字典的并发 `resolve` **只请求一次**（治缓存击穿，5000 行导入不再放大成上千次冗余查询）· 不同类型各自请求一次 · **失败不永久缓存**（rejected 后下次重试）· 可传 `ttlMs`，**过期重新拉取**（单例复用不返回陈旧字典）· `clear()` 后重新拉取 |
 | `test/metricsRegistry.spec.mts` | **报表口径单一实现锁**（2026-11-23 架构评审 P1：治「同一指标各处各算一遍」）：每个登记指标在 `server/src` 内**恰好一个** `// @metric: <id>` 标记（两处=口径分叉、零处=实现被删）· 标记文件必须等于 `constants/metrics.ts` 登记的 `impl` 且符号存在 · 无孤儿标记 · `docs/report-metrics.md` 逐行登记（三处漂移即红） |
   | `test/schemaDanglingRefs.spec.mts` | **schema 悬空引用漂移锁**（解析 `schema.prisma`，白名单豁免有意弱关联） |
   | `test/antdStaticApi.spec.mts` | **antd 静态 API 主题桥锁**（`web/src` 不得再从 antd 直接引入静态 `message`；`App.tsx` 必须把 `App.useApp().message` 绑到 `utils/antdStatic.ts`；静态 `Modal.xxx` 必须为 0） |
@@ -243,6 +244,16 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
   | `test/aiRegister.spec.mts` | **AI 文件登记的纯函数层**：金额去千分位/货币符号 · 日期接受 `2026-08-01`/`2026/8/1`/`2026年8月1日`/`2026年8月`（日缺省 1 号）· 税率吃 13 / 13% / 0.13 · `isRealDay` 拒绝「格式对但不存在」的日期（2026-02-30 / 2025-02-29 / 2026-04-31，避免被 `new Date` 静默归一成下个月）· **每个值回原文核对**（`textHasMoney`/`textHasDate` 真命中用例 + 不命中用例）· 合同类型「执行合同」优先于「采购合同」· 付款安排从条款推断、判不出返回 null · `normalizeExtraction` 规整字段并给 `cross-check`/`missing-required`/`invalid`/`unverified` 告警 · 金额三角与明细合计对账 · 非法枚举不落库 · docx XML → 带表格结构的文本（单元格 ` \| ` 分隔、实体解码、空文档不抛错）· `looksLikeContract` 不误判短文 |
   | `test/aiPrompt.spec.mts` | **AI prompt 安全底线 + 模型输出规整**：**prompt 里绝不出现字段值**（`currentValue` 被显式忽略，用例直接断言值串不在消息里）· 字段/候选清单文本与截断 · `normalizeMapping` 丢弃越界序号/非整数/未知键 · 同一候选留最高置信度、同一字段只留一个（防两格填同一值）· confidence 夹 0~1 且 3 位小数 · 垃圾输入不抛错 · 字段目录键唯一、未关联合同时不下发 contract/supplier 域字段 |
   | `test/aiSetting.spec.mts` | **AI 配置取值优先级（页面登记 > 环境变量 > 默认值）**：页面填了逐项覆盖 env（不是整体替换）· 页面只填一部分 → 其余回落 env（老部署只配 env 的行为不变）· 空串/空白视为未登记 · 页面开关关掉即不启用且仍回显地址 · 页面开关打开压过 `AI_ENABLED=false` · **开关开着但缺 API Key 仍不启用**（避免「界面说已启用、调用必 401」）· 存储键名锁定 `ai.*` 命名空间（改名会让存量配置静默失效） |
+   | `test/aiVectorBase.spec.mts` | **向量底座纯函数**（阶段 0 / pgvector）：余弦相似度与距离（同向/正交/反向/零向量/维度不一致容错）· RRF 多路排名融合（k 默认 60、两路都出现优于单路第一、同路去重、limit、空输入） |
+   | `test/aiEmbedding.spec.mts` | **embedding 底座**（阶段 0）：`embeddingsUrl`（/v1 带不带）· `readAiConfig` 的 embeddingModel/Dim 解析与 `aiEmbeddingEnabled` 判定 · `embedText` 上游调用（单条/批量/维度不符/HTTP 错/未配置/条数不符，假 fetch 不打真网） |
+   | `test/aiContentSafety.spec.mts` | **内容安全底座—敏感信息识别与脱敏**（阶段 0 / 矩阵列 3）：身份证/手机号/银行账号/统一社会信用代码/邮箱逐类识别（含「普通 11 位数字不误报手机号」）· 重叠去重（18 位身份证不被银行账号规则二次命中）· 掩码规则（首 3 尾 4、短串整体掩码、邮箱保留首字符+域名）· 分类计数与整段脱敏（替换全部命中且保留其它文本） |
+   | `test/aiForecast.spec.mts` | **预测底座—确定性统计预测**（阶段 0 / 矩阵列 8）：移动平均（最近 N 期均值、null 跳过不当 0、全空返 null、样本不足用全部）· 线性趋势（等差外推、下降趋势如实为负、单点 confidence 0、缺月用原始下标不压缩）· 季节分解（完美周期可预测、样本不足退回移动平均、全空返 null）· 统一入口（默认移动平均、未知方法退回不抛错） |
+   | `test/aiProfile.spec.mts` | **画像底座—维度聚合**（阶段 0 / 矩阵列 7）：按 key 聚合笔数/金额合计/平均/最大/最近日期 · 金额占比合计为 1 且单项正确 · amount 为 null 计入笔数但不并入金额 · 全部无金额时 note 提示且 grandTotal 0 · 默认按金额降序（无金额排末尾）· limit 截断 · 空 key 跳过 · 同 key 不同 label 取先到的有效 label |
+   | `test/aiAgentFramework.spec.mts` | **Agent 执行框架—规划校验与两阶段确认**（阶段 0 / 矩阵列 11 底座）：白名单校验（未知工具拒绝）· 写工具需人确认、只读不需 · 必填参数缺失 → 失败并带步号 · **DANGER 高危工具一律拒绝自动执行** · 计划指纹对参数键顺序不敏感、参数变则指纹变 · 确认令牌与指纹绑定（确认后被篡改 → 拒绝执行，防"确认 A 执行 B"）· 空令牌拒绝 |
+   | `test/aiSupplierAlerts.spec.mts` | **供应商主数据异常预警**（阶段 1 / 矩阵列 9·课题 1-9/2-9；纯函数 `ai-insight/alerts/rules-supplier.ts`）：名称规范化（去公司后缀/括号内容/全角分隔符，不同名不误并）· 停用供应商仍有未完成合同 → HIGH · 启用中缺关键字段（银行账号/法人/联系方式）→ MEDIUM · 规范化名称相同 → 疑似重复各成员各报一条 · 干净数据 0 命中 · HIGH 优先 · 两次调用逐字相同 |
+   | `test/aiOpsAlerts.spec.mts` | **项目运营异常预警**（阶段 1 / 矩阵列 9·课题 7-9；纯函数 `ai-insight/alerts/rules-operations.ts`）：签约超 N 天无结算命中 · 阈值内不报 · 已结算 0 开票超期命中 · 成本>结算倒挂 HIGH 且金额正确 · 无成本数据进 notEvaluated 不误判 · 单供应商占比≥阈值命中 · 干净项目 0 命中 · HIGH 优先 · 基准日 asOf 注入不读系统时钟 |
+   | `test/aiReview.spec.mts` | **单据字段完整性预审**（阶段 1 / 矩阵列 2·4·课题 1-2/2-2/5-2/6-2；纯函数 `ai-insight/review/review-service.ts`）：必填校验 · USCC/手机/邮箱格式（空值跳过、非法报错）· 结算单据表头=Σ明细（分比较、容差内通过、超容差报错、空明细/缺数量/表头为空报错）· 验收单据实收超应收仅 WARN、收货早于下单 ERROR、缺实收数量 ERROR |
+   | `test/aiRecommend.spec.mts` | **推荐排序打分**（阶段 3 / 矩阵列 10；纯函数 `ai-core/recommend.ts`）：加权和/权重和归一（高分在前）· 缺失特征不参与、剩余权重重新归一 · 全缺失 score 0 且 usedFeatures 空、排最后 · 分值夹紧 0..1 · 同分按缺失少优先再按 id 稳定 · 权重≤0 忽略 · 默认供应商权重和=1 · 确定性 |
   | `test/aiPurposeModel.spec.mts` | **AI 用途级模型解析**（2026-10-23 需求：不同用途用不同模型）：四个用途（表单核验/文件登记/汇报材料/异常预警）码与环境变量名唯一且格式锁定 · 存储键 `ai.model.<用途>` 不侵占原有 `ai.*` 四键 · 未指定用途 → 全部等于全局模型且来源标 `default`（老部署只配全局的行为不变）· 取值链 **页面登记 > 用途环境变量 `AI_MODEL_<用途>` > 全局 `ai.model`** · 页面空串/空白 = 未覆盖（回落而非「用空模型」） · `aiModelFor()` 缺值回落全局（调用点拿不到空串） · **`enabled` 判据不变**：只配了某用途、全局模型为空 → 仍不启用 · 对外快照含 `models` 但不含 apiKey、未启用时不下发任何模型名 |
   | `test/aiAnomalyPayment.spec.mts` | **AI 预警「结算/付款异常」的 8 条规则**（矩阵课题 6-9；纯函数，`server/src/modules/ai-insight/anomaly/`）：金额全程 `bigint` 分（`Decimal(18,2)` 超 2^53 不丢精度 · 分位半进位 · **未填 ≠ 0** · 付款比例只认 0~1 小数，`13` 这种「百分数误填」必须 null 而不是 13 倍）· 夹具**双向对锁**（脏数据 8 条规则各命中、共 10 条；净数据 0 命中——防误报比防漏报更要紧）· `DRAFT` 结算与 `FAILED/REFUNDED` 付款不计入累计 · 付款**恰好等于**比例上限不算超付、超容差才报 · 跨单累计超清单量才判（没有清单量口径 → 记 `notEvaluated`）· 缺口径必须显式说出来（**0 命中 ≠ 账没问题**）· 输出确定性（两次调用逐字相同、HIGH 全排在 MEDIUM 之前） |
   | `test/aiAnomalyPrompt.spec.mts` | **AI 预警的阈值解析 + 措辞兜底**（同一模块，`anomaly-config.ts` / `anomaly-prompt.ts`）：系统参数 `ai.anomaly.*` 全空取默认值 · `0/false/off` 认作关 · **非法值回落并留 problem**（不静默变成「永不报」）· 金额容差按元→分、`0` 合法（严格相等）、负数与非数回落 · 数量容差夹 0~100、Jaccard 夹 0~1 · 默认值表必须覆盖全部键 · **数字对账**：模型结论里出现 `facts` 之外的数字即判编造（`HT-2026-001` 这类单据编号里的数字**不**误判）· 允许 0~10 计数词 · 兜底文案把「0 命中」与「N 条规则未判定」分得开（**0 命中 ≠ 账没问题**）· 提示词含铁律「不得计算任何新的数字」「不得给法律/税务定性」 |
@@ -394,6 +405,8 @@ eceivedQty 实收、单价/税率取明细、合价取明细综合总价）· �
 | `supplier.int.spec.ts` | **供应商库写路径**（此前零集成覆盖）：`name` 全库唯一（同名 400 且不留残行）· 乐观锁缺 version/旧版本号 **409**、改名撞名 400 · 被合同引用时**不可删除**（文案点明仅可停用，防裸 P2003 → 500）· 停用/启用只翻 `status` 不改名 |
 | `auth.int.spec.ts` | **登录/改密的真实写路径**（此前只有纯函数层）：**账号枚举防线**——密码错与用户不存在**同一句文案**、停用账号只在**密码正确**时才提示「账号已停用」· 弱口令改密 400 且**零写入** · 改密成功 `tokenVersion` +1 且旧口令立即失效、原密码错 403 · 撞库节流：同「用户名+IP」连错 5 次 → **429**（锁定期间连 bcrypt 都不做） |
 | `dashboard.int.spec.ts` | **工作台「合同额」按合同链只计一次**（2026-11-23 P1，治看板/台账口径不一致）：无补充协议时与旧实现等价 · 有补充协议时 = 主合同 + Σ`changeAmount` 且**忽略手填 `amount`** · 草稿补充协议（`changeAmount` 空）贡献 0 · `contractType` 按**链根类型**归桶且各桶之和 == `overview.contractAmount` · 父合同在别项目（本项目行集缺失）时按自身金额计入、不漏不掺 |
+| `procurement-full-chain.int.spec.ts` | **单项采购全链路端到端**（SINGLE + 物资，预计采购 ≥100 万触发采前会）：从「未发起」逐阶段先验证「缺内容发布 400」再补齐 publish，一路推到「合同阶段」；断言阶段链推进（总清单→采前会→公告→文件→成交报告→价格对比表→生成合同）与 2 中标生成 2 份草稿合同。补 `procurement-publish`（仅 EMERGENCY）缺失的 SINGLE 全链覆盖，挡住阶段下标错位这类回归 |
+| `receipt-settlement-invoice-chain.int.spec.ts` | **收领 → 结算 → 发票 全链路端到端**（真库真明细真闸门真台账）：建收领单（含物资明细）挂到结算单 → `rebuildItemsFromReceipts()` 明细按**收领单明细**带出（非日报兜底）、合价 = 实收×含税单价、表头金额不被改写、差额如实返回 → 提交结算按链上清单量放量级闸门 → 建发票自动挂同期结算单 → 台账「本月开票额」按关联归集。把既有一段一段测的用例串成一条主链，任一环断开必红 |
 
 ```bash
 # 1) 准备一个**专用测试库**（库名必须含 test 或 int，否则测试拒绝启动——防误连开发/生产库）
@@ -505,7 +518,7 @@ antd 会留占位行与隐藏浮层；② 打字要用 `Input.dispatchKeyEvent{t
   2026-11-22 两批清理：先清未用变量/导入（server 44→0、web 73→20），再逐个人工判断
   `react-hooks/exhaustive-deps` 的 20 条依赖数组（web 20→0），故现在没有「冻结存量」了。
   关掉的规则及理由写在各自的 `eslint.config.mjs` 里（`no-explicit-any` 存量约 1400 处、
-  `no-require-imports` 因 html-to-docx/pngjs 无类型声明）。
+  `no-require-imports` 因 pngjs 无类型声明；合同 Word 导出已迁 docxtemplater，不再 require html-to-docx）。
   `no-restricted-syntax` 里另有四条**本仓口径**（都是 error）：裸 `toLocaleString`（web）、
   `new Date(query.endDate)` 这类 UTC 解析（两端）、`reduce` 里手写 `Number(...)` 求和（server）、
   web 里 `new Date(x.xxxDate)`（纯日期字段）。

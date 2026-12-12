@@ -90,6 +90,10 @@ export interface AiConfig {
   maxTokens: number;
   /** 送进 prompt 的正文长度上限（字符）：合同正文整段喂给模型，必须有硬上限 */
   maxTextChars: number;
+  /** 向量化模型名（OpenAI 兼容 `/v1/embeddings`）；空 = 未配向量能力，语义检索不可用 */
+  embeddingModel: string;
+  /** 向量维度（须与 embedding 模型输出一致，也须与 `AiEmbedding.vector(1024)` 建表维度一致） */
+  embeddingDim: number;
 }
 
 /**
@@ -135,6 +139,9 @@ export const AI_DEFAULTS = {
   hourlyLimitPerUser: 60,
   maxTokens: 4000,
   maxTextChars: 40000,
+  /** 默认向量模型为空（未配即不具备向量能力）；维度固定 1024 与迁移建表一致 */
+  embeddingModel: '',
+  embeddingDim: 1024,
 } as const;
 
 const str = (v: string | undefined): string => String(v ?? '').trim();
@@ -198,6 +205,9 @@ export function readAiConfig(
     hourlyLimitPerUser: positiveInt(env.AI_HOURLY_LIMIT, AI_DEFAULTS.hourlyLimitPerUser),
     maxTokens: positiveInt(env.AI_MAX_TOKENS, AI_DEFAULTS.maxTokens),
     maxTextChars: positiveInt(env.AI_MAX_TEXT_CHARS, AI_DEFAULTS.maxTextChars),
+    // 向量模型：只认 env（「超时/配额等调优项不进页面」的口径同样适用于 embedding 这类底座开关）
+    embeddingModel: str(env.AI_EMBEDDING_MODEL),
+    embeddingDim: positiveInt(env.AI_EMBEDDING_DIM, AI_DEFAULTS.embeddingDim),
   };
 }
 
@@ -220,4 +230,12 @@ export function aiPublicStatus(cfg: AiConfig): {
     models[p.code] = cfg.enabled ? cfg.models[p.code] : '';
   }
   return { enabled: cfg.enabled, model: cfg.enabled ? cfg.model : '', models };
+}
+
+/**
+ * 向量能力是否可用：AI 总开关开 **且** 配了 embedding 模型。
+ * 语义检索（列 5）/ 以图搜物（列 6）在不可用时优雅降级（入口隐藏 / 回退关键词检索）。
+ */
+export function aiEmbeddingEnabled(cfg: AiConfig): boolean {
+  return Boolean(cfg.enabled && String(cfg.embeddingModel ?? '').trim());
 }

@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import { Response } from 'express';
 import { FinalSettlementService, UpdateItemsBody } from './final-settlement.service';
+import { UpdateFinalSettlementDto } from './final-settlement.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -47,10 +48,10 @@ export class FinalSettlementController {
     return this.service.findOne(id, projectId);
   }
 
-  // @body: pickFields=FIELDS
+  // @body: typed=inline
   @RequirePermissions('settlement:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  update(@Param('id') id: string, @Body() body: UpdateFinalSettlementDto, @ProjectId() projectId: string) {
     return this.service.update(id, body, projectId);
   }
 

@@ -60,7 +60,7 @@ export default function Login() {
           </div>
         </div>
         <div style={{ height: 1, background: 'var(--cms-hairline)', margin: '18px 0 20px' }} />
-        <Form onFinish={onFinish} size="large" initialValues={{ username: 'admin', password: 'admin123' }}>
+        <Form onFinish={onFinish} size="large">
           <Form.Item name="username" rules={[{ required: true, message: '请输入用户名' }]}>
             <Input prefix={<UserOutlined />} placeholder="用户名" />
           </Form.Item>
@@ -72,7 +72,7 @@ export default function Login() {
           </Button>
         </Form>
         <div className="cms-hint" style={{ marginTop: 16, textAlign: 'center' }}>
-          演示账号：admin / admin123
+          首次部署请查看后端启动日志获取管理员初始口令，登录后请立即修改密码
         </div>
       </Card>
     </div>

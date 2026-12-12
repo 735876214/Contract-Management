@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Col, DatePicker, Descriptions, Input, InputNumber, Row, Space, Table, Tag, Tooltip } from 'antd';
+import { Alert, Button, Card, Checkbox, Col, Descriptions, Input, InputNumber, Row, Space, Table, Tag, Tooltip } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
 import { RollbackOutlined } from '@ant-design/icons';
@@ -11,6 +11,7 @@ import BidderPanel from '@/components/procurement/BidderPanel';
 import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
 import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
+import { formatDayText, formatDayOrNull, formatDateTimeMinute } from '@/utils/date';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/procurement/result-report';
@@ -26,6 +27,7 @@ import {
   type ResultReportData,
   type ResultSupplier,
 } from '@/utils/procurementResultReport';
+import { DateField } from '@/components/controls';
 
 /** 模块类型（与采购模板 moduleType、变量占位符前缀一致） */
 const MODULE_TYPE = 'RESULT_REPORT';
@@ -112,7 +114,7 @@ export default function ResultReport() {
       const data = (d?.data ?? {}) as NonNullable<ResultDetail['data']>;
       setForm({
         unitCount: data.unitCount ?? null,
-        openTime: data.openTime ? dayjs(data.openTime).format('YYYY-MM-DD') : null,
+        openTime:formatDayOrNull(data.openTime),
         openPlace: data.openPlace ?? '',
         reviewMembers: data.reviewMembers ?? '',
         approvedCount: data.approvedCount ?? null,
@@ -362,7 +364,7 @@ export default function ResultReport() {
       key: 'openTime',
       width: 120,
       render: (_v, row) =>
-        row.module?.openTime ? dayjs(row.module.openTime).format('YYYY-MM-DD') : '-',
+row.module?.openTime ? formatDayText(row.module.openTime) : '-',
     },
     {
       title: '成交单位数量',
@@ -455,7 +457,7 @@ export default function ResultReport() {
               <Descriptions.Item label="采购类型">{taskTypeLabel(currentTask.type)}</Descriptions.Item>
               <Descriptions.Item label="任务状态">{taskStatusLabel(currentTask.status)}</Descriptions.Item>
               <Descriptions.Item label="发布时间">
-                {detail?.data?.publishedAt ? dayjs(detail.data.publishedAt).format('YYYY-MM-DD HH:mm') : '-'}
+                {detail?.data?.publishedAt ? formatDateTimeMinute(detail.data.publishedAt) : '-'}
               </Descriptions.Item>
             </Descriptions>
           </Card>
@@ -481,8 +483,8 @@ export default function ResultReport() {
               <Col xs={24} md={6}>
                 <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购开启时间</div>
                 {editable ? (
-                  <DatePicker
-                    style={{ width: '100%' }}
+                  <DateField
+                    format="YYYY-MM-DD" style={{ width: '100%' }}
                     value={form.openTime ? dayjs(form.openTime) : null}
                     onChange={(d) => patchForm({ openTime: d ? d.format('YYYY-MM-DD') : null })}
                   />

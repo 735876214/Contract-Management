@@ -15,6 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { SupplierService } from './supplier.service';
+import { CreateSupplierDto, UpdateSupplierDto } from './supplier.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -61,17 +62,17 @@ export class SupplierController {
     return this.supplierService.findOne(id);
   }
 
-  // @body: pickFields=SUPPLIER_FIELDS
+  // @body: typed=inline
   @RequirePermissions('supplier:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string) {
+  create(@Body() body: CreateSupplierDto, @ProjectId() projectId: string) {
     return this.supplierService.create(body, projectId);
   }
 
-  // @body: pickFields=SUPPLIER_FIELDS
+  // @body: typed=inline
   @RequirePermissions('supplier:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any) {
+  update(@Param('id') id: string, @Body() body: UpdateSupplierDto) {
     return this.supplierService.update(id, body);
   }
 

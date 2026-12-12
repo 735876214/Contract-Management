@@ -7,6 +7,7 @@ import { aiApi, type AiAnalyticsDatasetMeta, type AiAnalyticsPlanResult, type Ai
 import ReportMarkdown from '@/components/ReportMarkdown';
 import { MIME_DOCX, MIME_PDF, MIME_XLSX, downloadBlob, fileNameFromDisposition } from '@/utils/reportExport';
 import { DEFAULT_MAX_DATASETS, KIND_OPTIONS, PRESET_OPTIONS, SCOPE_LABEL } from './constants';
+import { TextArea } from '@/components/controls';
 
 const { Text, Paragraph } = Typography;
 
@@ -214,6 +215,7 @@ export default function GeneratePanel({
                   />
                   {preset === 'custom' && (
                     <DatePicker.RangePicker
+                      format="YYYY-MM-DD"
                       value={customRange}
                       onChange={(v) => {
                         setCustomRange(v as [Dayjs, Dayjs] | null);
@@ -263,14 +265,13 @@ export default function GeneratePanel({
           </Form.Item>
 
           <Form.Item label="自然语言描述（可选）" extra="模型只用于理解意图：不会产生项目 ID、日期或数字。">
-            <Input.TextArea
+            <TextArea
               rows={3}
               maxLength={2000}
               showCount
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="例：汇总全部项目今年合同、结算、付款和发票，出一份给领导的简报"
-            />
+              placeholder="例：汇总全部项目今年合同、结算、付款和发票，出一份给领导的简报" style={{ width: '100%' }} />
           </Form.Item>
 
           <Collapse

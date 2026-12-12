@@ -34,6 +34,7 @@ const fmtMoney = (v: any) => formatMoney(v);
 
 import { round2 } from '@cms/calc/money';
 import { calcPriceWithTax as calcPriceWithTaxShared, calcTotalWithTax as calcTotalShared } from '@cms/calc/amounts';
+import { DateField } from '@/components/controls';
 
 /** 综合单价 = 税前单价 × (1 + 税率/100)，统一 4 位精度 */
 const calcPriceWithTax = (priceBeforeTax?: number | null, taxRatePct?: number | null) =>
@@ -54,6 +55,13 @@ export default function ReceiptOrders() {
   const { ref: cqRef, size: containerSize } = useContainerWidth<HTMLDivElement>();
   const canEdit = usePermission('receipt:edit');
   const [filterForm] = Form.useForm();
+  /** 列表筛选参数据源统一口径：「查询」按钮与关键词框回车共用，避免回车丢掉日期区间（2026-12 审计） */
+  const buildFilterParams = (v: any) => {
+    const p: any = { keyword: v.keyword, status: v.status };
+    if (v.dateRange?.[0]) p.startDate = v.dateRange[0].format('YYYY-MM-DD');
+    if (v.dateRange?.[1]) p.endDate = v.dateRange[1].format('YYYY-MM-DD');
+    return p;
+  };
 
   /**
    * 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`）。
@@ -600,7 +608,7 @@ export default function ReceiptOrders() {
               allowClear
               placeholder="收领单编号 / 供应单位 / 领用单位 / 领料人"
               style={{ width: 280 }}
-              onPressEnter={() => search(filterForm.getFieldsValue())}
+              onPressEnter={() => search(buildFilterParams(filterForm.getFieldsValue()))}
             />
           </Form.Item>
           <Form.Item name="status" label="状态">
@@ -622,13 +630,7 @@ export default function ReceiptOrders() {
               <Button
                 type="primary"
                 icon={<SearchOutlined />}
-                onClick={() => {
-                  const v = filterForm.getFieldsValue();
-                  const p: any = { keyword: v.keyword, status: v.status };
-                  if (v.dateRange?.[0]) p.startDate = v.dateRange[0].format('YYYY-MM-DD');
-                  if (v.dateRange?.[1]) p.endDate = v.dateRange[1].format('YYYY-MM-DD');
-                  search(p);
-                }}
+                onClick={() => search(buildFilterParams(filterForm.getFieldsValue()))}
               >
                 查询
               </Button>
@@ -820,7 +822,7 @@ export default function ReceiptOrders() {
 
             <Col xs={24} md={12}>
               <Form.Item name="orderDate" label="日期" rules={[{ required: true, message: '请选择日期' }]}>
-                <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="yyyy-mm-dd" />
+                <DateField format="YYYY-MM-DD" placeholder="yyyy-mm-dd" style={{ width: '100%' }} />
               </Form.Item>
             </Col>
 

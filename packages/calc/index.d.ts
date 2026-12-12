@@ -10,6 +10,7 @@ export * from './numeric';
 export * from './rate';
 export * from './amounts';
 export * from './procurement';
+export * from './procurement-status';
 export * from './aggregate';
 export * from './time';
 export * from './format';

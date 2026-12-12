@@ -6,7 +6,12 @@ set -e
 cd /app/server
 
 # 1) 数据库结构同步（PostgreSQL，应用 migrations 目录下的迁移；空库则自动建表）
-./node_modules/.bin/prisma generate
+#    ⚠️ 不再在启动时跑 `prisma generate`：镜像构建阶段（backend-proddeps）已生成好 client，
+#    启动时重生会覆盖镜像内已瘦身的产物（重新拉引擎/写 edge/wasm 文件），既鼓胀可写层又依赖网络。
+#    下方判断只是安全网：万一镜像里 client 缺失才临时生成（正常镜像永不触发）。
+if [ ! -f node_modules/.prisma/client/index.js ]; then
+  ./node_modules/.bin/prisma generate
+fi
 ./node_modules/.bin/prisma migrate deploy
 
 # 2) 确保上传目录存在（给默认值，避免环境变量缺失时 mkdir 空串报错）

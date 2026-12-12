@@ -113,7 +113,8 @@ x-cms-tool: cms_query        # 具体工具名
 | contract-materials | `GET /contract-materials`（需 contractId） | `…/export`（需 contractId） | `…/template`（**不需** contractId） | `…/import`（需 contractId） |
 | daily-reports | `GET /daily-reports` | `…/export` | — | `…/import` |
 | assets | `GET /assets` | `…/export` | `…/template` | `…/import` |
-| settlements | `GET /settlements` | `GET /settlements/ledger/export` | `…/template` | `…/import` |
+| settlements（结算单）| `GET /settlements` | —（结算单本身不导出）| — | — |
+| settlement-ledger（结算台账）| `GET /settlements/ledger` | `GET /settlements/ledger/export` | `…/ledger/template` | `…/ledger/import` |
 | payments | `GET /payments/records` | `…/export` | `…/template` | `…/import` |
 | invoices | `GET /invoices` | `…/export` | `…/template` | `…/import` |
 | ledger | `GET /ledger/contracts` | `GET /ledger/export` | — | — |
@@ -123,7 +124,7 @@ x-cms-tool: cms_query        # 具体工具名
 
 > 后端路由改动时，只需同步 `mcp/src/resources.ts` 一处。
 > `cms_get`（单条详情）仅对 `resources.ts` 里有 `detailPath` 的资源可用
-> （projects / suppliers / contracts / daily-reports / settlements / invoices / repayments / procurement-tasks），
+> （projects / suppliers / contracts / daily-reports / settlements / settlement-ledger / invoices / repayments / procurement-tasks），
 > 其余资源无详情路由，调用会得到明确提示（可用 `cms_list_resources` 的 `canGet` 判断）。
 
 ## 5. 工具
@@ -131,6 +132,8 @@ x-cms-tool: cms_query        # 具体工具名
 见 [../mcp/README.md](../mcp/README.md) §工具一览。8 个核心工具：`cms_list_resources` /
 `cms_whoami` / `cms_query` / `cms_get` / `cms_export` / `cms_download_template` /
 `cms_export_contract_word` / `cms_import`，外加 3 个口径提示词（§5.1）与 3 个口径资源 + 1 个字典资源模板（§5.2）。
+
+每个工具都声明了宽松 `outputSchema`（根为 `object`），结果同时以人类可读 `text` 与结构化 `structuredContent` 返回。
 
 ### 5.1 口径提示词（MCP `prompts`，2026-11-24）
 
@@ -168,7 +171,7 @@ mcp/src/prompts.ts                                   ← 只声明结构（key/�
 | `cms://context/statuses` | 所有 status 取值 + **不计入统计的状态** + 字典类型清单 | `constants/statuses.ts` |
 | `cms://context/procurement-flow` | 采购类型、阶段定义、按类型的阶段链、任务状态中文标签 | `constants/procurementFlow.ts` |
 | `cms://context/metrics` | 每个金额/数量指标的唯一实现、owner、口径说明 | `constants/metrics.ts` |
-| `cms://dict/{typeCode}`（资源模板） | 字典项 `code → 中文标签` | DB `DictItem`（`GET /api/dict/options/:typeCode`） |
+| `cms://dict/{typeCode}`（资源模板） | 字典项 `code → 中文标签` | DB `DictItem`（`GET /api/dict/options/:typeCode`）；`list` 枚举类型走 `GET /api/dict/types`，`typeCode` 支持参数补全 |
 
 两条设计约束：
 
@@ -226,3 +229,8 @@ plugin.json 的 mcpTools  ──(scripts/gen-plugins.mjs 校验)──▶  mcp/s
 - 不做写库的「结构化新增/修改」工具（当前只做 Excel 导入，复用后端既有导入流程与校验）。
   若后续需要按字段增改单条记录，可在 `server` 增加明确的写接口后再在 `mcp` 加薄工具。
 - 不做数据库直连、不做跨库联动。
+- **有列表接口但暂未暴露给 MCP 的业务域**：`final-settlements`（最终结算）、`receipt-orders`（收领单）、
+  `payment-procedures`（付款程序）、`subcontractors`（分包商，主数据已并入 suppliers）、`labor`（劳务）、
+  `archive`（合同归档）、`doc-templates`（文档模板）。原因是这些多数没有配套的 Excel 导出/导入、
+  或属于系统内部配置域，直接暴露会让 AI 拿到无导出口径的零散数据。需要时按 resources.ts 的模式补一行即可，
+  但要连同 `server/test/mcpPermissions.spec.mts` 的权限码一起对齐。

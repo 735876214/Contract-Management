@@ -2,7 +2,7 @@ import { sanitizeHtml } from '@/utils/sanitizeHtml';
 
 import { useCallback, useMemo, useState } from 'react';
 import { formatNumber } from '@/utils/money';
-import { Alert, Button, Card, Col, DatePicker, Descriptions, InputNumber, Modal, Row, Space, Table } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, InputNumber, Modal, Row, Space, Table } from 'antd';
 import { message } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
 import { EyeOutlined, FileWordOutlined } from '@ant-design/icons';
@@ -16,6 +16,7 @@ import ProcurementStagePage from '@/components/procurement/ProcurementStagePage'
 import { buildProcurementDoc, exportProcurementWord } from '@/utils/procurementExport';
 import { highlightPlaceholders } from '@/utils/docExport';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
+import { formatDayText, formatDayOrNull, formatDateTimeMinute } from '@/utils/date';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/procurement/document';
@@ -28,6 +29,7 @@ import {
   type DocumentData,
   type DocumentPurchaseItem,
 } from '@/utils/procurementDocument';
+import { DateField } from '@/components/controls';
 
 /** 模块类型（与采购模板 moduleType、变量占位符前缀一致） */
 const MODULE_TYPE = 'DOCUMENT';
@@ -126,7 +128,7 @@ function injectContractThreeFields(
 function documentInitForm(d: DocumentDetail): DocumentForm {
   const data = (d?.data ?? {}) as NonNullable<DocumentDetail['data']>;
   return {
-    procurementTime: data.procurementTime ? dayjs(data.procurementTime).format('YYYY-MM-DD') : null,
+    procurementTime:formatDayOrNull(data.procurementTime),
     responseDeposit: data.responseDeposit ?? null,
     quoteDescription: data.quoteDescription ?? '',
   };
@@ -251,7 +253,7 @@ export default function Document() {
       key: 'procurementTime',
       width: 120,
       render: (_v, row) =>
-        row.module?.procurementTime ? dayjs(row.module.procurementTime).format('YYYY-MM-DD') : '-',
+row.module?.procurementTime ? formatDayText(row.module.procurementTime) : '-',
     },
     {
       title: '响应保证金（元）',
@@ -369,7 +371,7 @@ export default function Document() {
                 {taskStatusLabel(currentTask.status)}
               </Descriptions.Item>
               <Descriptions.Item label="发布时间">
-                {detail?.data?.publishedAt ? dayjs(detail.data.publishedAt).format('YYYY-MM-DD HH:mm') : '-'}
+                {detail?.data?.publishedAt ? formatDateTimeMinute(detail.data.publishedAt) : '-'}
               </Descriptions.Item>
             </Descriptions>
           </Card>
@@ -380,8 +382,8 @@ export default function Document() {
               <Col xs={24} md={8}>
                 <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>采购时间</div>
                 {editable ? (
-                  <DatePicker
-                    style={{ width: '100%' }}
+                  <DateField
+                    format="YYYY-MM-DD" style={{ width: '100%' }}
                     value={form.procurementTime ? dayjs(form.procurementTime) : null}
                     onChange={(d) => patchForm({ procurementTime: d ? d.format('YYYY-MM-DD') : null })}
                   />

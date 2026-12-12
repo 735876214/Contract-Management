@@ -15,6 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { SubcontractorService } from './subcontractor.service';
+import { CreateSubcontractorDto, UpdateSubcontractorDto } from './subcontractor.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -65,17 +66,17 @@ export class SubcontractorController {
     return this.subcontractorService.findOne(id);
   }
 
-  // @body: pickFields=SUBCONTRACTOR_FIELDS
+  // @body: typed=inline
   @RequirePermissions('subcontractor:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string) {
+  create(@Body() body: CreateSubcontractorDto, @ProjectId() projectId: string) {
     return this.subcontractorService.create(body, projectId);
   }
 
-  // @body: pickFields=SUBCONTRACTOR_FIELDS
+  // @body: typed=inline
   @RequirePermissions('subcontractor:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any) {
+  update(@Param('id') id: string, @Body() body: UpdateSubcontractorDto) {
     return this.subcontractorService.update(id, body);
   }
 

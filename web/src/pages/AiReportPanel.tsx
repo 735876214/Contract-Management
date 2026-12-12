@@ -16,7 +16,6 @@ function pctText(d: AiReportDelta): string {
     : `${d.pct > 0 ? '+' : ''}${d.pct.toFixed(2)}%（上期 ${d.prev} → 本期 ${d.now}）`;
 }
 
-const { RangePicker } = DatePicker;
 const { TextArea } = Input;
 
 type ReportKind = 'monthly' | 'project' | 'brief';
@@ -121,7 +120,8 @@ export default function AiReportPanel() {
             />
           </Form.Item>
           <Form.Item label="统计区间" style={{ marginBottom: 8 }}>
-            <RangePicker
+            <DatePicker.RangePicker
+              format="YYYY-MM-DD"
               value={range}
               allowClear={false}
               onChange={(v) => v && v[0] && v[1] && setRange([v[0], v[1]])}
@@ -147,8 +147,7 @@ export default function AiReportPanel() {
             value={extra}
             maxLength={200}
             placeholder="例如：重点写付款风险；面向集团领导，控制在一页以内"
-            onChange={(e) => setExtra(e.target.value)}
-          />
+            onChange={(e) => setExtra(e.target.value)} style={{ width: '100%' }} />
         </Form.Item>
       </Form>
 

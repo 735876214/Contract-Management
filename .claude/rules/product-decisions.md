@@ -109,9 +109,19 @@
   （取值链：页面 `ai.model.<用途>` > 环境变量 `AI_MODEL_<用途>` > 全局 `ai.model`）。
   这是**同一上游的配置映射**，不是 provider 抽象层：仍然只有一个 OpenAI 兼容端点、一次 `chatJson()`
   调用，只是发给上游的 `model` 字段按用途分开选。**不要**在它上面再长多 provider 适配/SDK 层。
-- **不做语义检索/以图搜图（2026-10-23 业务确认）**：在「按用途选模型」之外不做向量检索
-  （要 pgvector，而三处 compose 的 `postgres:16-alpine` 不含该扩展）与图文向量（CLIP 类）能力；
-  「钢筋按吊牌数量验收」需求也**已放弃**，收领单仍按送货数量/实收数量登记。
+- ~~不做语义检索/以图搜图（2026-10-23 业务确认）~~ **→ 2026-12-06 业务变更：改为「做」向量检索底座**。
+  - **变更内容**：阶段 0 引入 **pgvector**，落地「向量检索 + 关键词混合检索」底座（供矩阵列 5 语义搜索、
+    列 6 以图搜物复用）。做法：compose 镜像由 `postgres:16-alpine` 改为 **`pgvector/pgvector:pg16`**；
+    新增 `AiEmbedding` 表（`vector(1024)` + HNSW 余弦索引）；`ai-core` 增 `embedText()`（OpenAI 兼容
+    `/v1/embeddings`）+ `search/{cosine,rrf,embedding-store,vector-search}`。**只读检索、显式 projectId、
+    未配 embedding 模型时优雅降级为关键词**（AI 仍是纯增量能力）。
+  - **为什么不违背「不做 provider 抽象层」**：embedding 仍是**同一 OpenAI 兼容端点**、同一把 key，
+    只多一个 `/v1/embeddings` 路径；切换模型只改 `AI_EMBEDDING_MODEL`。
+  - **部署前提**：镜像必须含 pgvector（已改 compose）；第三方 PG 需装 `vector` 扩展，否则迁移在
+    `CREATE EXTENSION` 处快速失败。
+  - **以图搜物（列 6）**：图片经「文本描述 / OCR 文本」向量化后入库，**不引入 CLIP 图像向量模型**
+    （那需要额外的图像 embedding 上游，本轮不做）。
+  - 「钢筋按吊牌数量验收」需求仍**已放弃**，收领单仍按送货数量/实收数量登记（与向量无关，不恢复）。
 
 ## AI 经营数据助手（2026-11-12 业务确认）
 

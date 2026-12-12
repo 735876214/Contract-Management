@@ -1,4 +1,5 @@
 import { Card, Table, Button, Form, Select, Tag } from 'antd';
+import { formatDateTime } from '@/utils/money';
 import { message } from '@/utils/antdStatic';
 import { ReadOutlined } from '@ant-design/icons';
 import { notificationApi } from '@/api/modules';
@@ -65,7 +66,7 @@ export default function Messages() {
             render: (v: any, row: any) =>
               row.isRead || v ? <Tag color="green">已读</Tag> : <Tag color="red">未读</Tag>,
           },
-          { title: '创建时间', dataIndex: 'createdAt', width: 180 },
+          { title: '创建时间', dataIndex: 'createdAt', width: 180, render: (v: any) => formatDateTime(v) },
           {
             title: '操作',
             width: 110,

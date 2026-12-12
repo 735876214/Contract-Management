@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { toDate, localDayKey } from '@cms/calc/time';
 import { paginate, buildResult, assertVersion, versionedUpdate } from '../../common/utils/helpers';
+import { trimOrNull } from '../../common/services/import-row-kit';
 import { pagedAll } from '../../common/utils/paged';
 import { round2, round4 } from '@cms/calc/money';
 import { calcPriceWithTax, calcTotalWithTax } from '@cms/calc/amounts';
@@ -532,8 +533,8 @@ export class DailyReportService {
           throw new RowError(`关联校验失败：供应商「${supplierName}」已停用，不能导入日报行`, '供应单位');
         }
         // 物资名称/规格型号统一取自物资基础库，日报通过 materialBaseId 关联（需求 2.5）
-        const materialName = String(r['物资名称'] ?? '').trim() || null;
-        const spec = String(r['规格型号'] ?? '').trim() || null;
+        const materialName = trimOrNull(r['物资名称']);
+        const spec = trimOrNull(r['规格型号']);
         let materialBaseId: string | null = null;
         if (materialName && spec) {
           const base = await this.prisma.materialBase.findFirst({ where: { name: materialName, spec } });

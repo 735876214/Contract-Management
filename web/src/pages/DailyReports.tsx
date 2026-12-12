@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import { useContractOptions } from '@/hooks/useContractOptions';
 import { formatNumber } from '@/utils/money';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
 import { Card, Table, Button, Form, InputNumber, DatePicker, Select, Space } from 'antd';
 import { ExportOutlined } from '@ant-design/icons';
-import { dailyApi, contractApi, supplierApi } from '@/api/business';
+import { dailyApi, supplierApi } from '@/api/business';
 import { dictApi } from '@/api/dict';
 import { useTable } from '@/hooks/useTable';
 import { useTabRefresh } from '@/hooks/useTabs';
@@ -12,9 +13,7 @@ import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { columnKeyOf, filterVisibleColumns, mobileHiddenColumns } from '@/utils/listColumns';
 import DictSelect, { DictTag } from '@/components/DictSelect';
 
-const money = (v: any) => formatMoney(v);
-
-type Kind = 'text' | 'number' | 'money' | 'date' | 'dict' | 'contractSelect' | 'supplierSelect' | 'unit';
+type Kind = 'text' | 'number' | 'formatMoney' | 'date' | 'dict' | 'contractSelect' | 'supplierSelect' | 'unit';
 
 interface F {
   key: string;
@@ -62,8 +61,8 @@ const FIELDS: F[] = [
   { key: 'priceBeforeTax', label: '单价/元(税前)', kind: 'number', width: 130 },
   { key: 'taxRatePct', label: '税率(%)', kind: 'number', width: 90 },
   { key: 'priceAfterTax', label: '单价/元(税后)', kind: 'number', width: 130 },
-  { key: 'amountBeforeTax', label: '金额/元(税前)', kind: 'money', width: 140 },
-  { key: 'amountAfterTax', label: '金额/元(税后)', kind: 'money', width: 140 },
+  { key: 'amountBeforeTax', label: '金额/元(税前)', kind: 'formatMoney', width: 140 },
+  { key: 'amountAfterTax', label: '金额/元(税后)', kind: 'formatMoney', width: 140 },
   { key: 'supplierId', label: '供应单位', kind: 'supplierSelect', width: 180 },
   { key: 'receiveUnit', label: '领用单位', kind: 'text', width: 140 },
   { key: 'receiver', label: '领料人', kind: 'text', width: 110 },
@@ -75,9 +74,9 @@ const FIELDS: F[] = [
   { key: 'remark', label: '备注', kind: 'text', width: 180 },
   { key: 'subcontractPeriod', label: '分包计价账期', kind: 'text', width: 130 },
   { key: 'incomePrice', label: '收入单价', kind: 'number', width: 120 },
-  { key: 'incomeAmount', label: '收入合价', kind: 'money', width: 140 },
+  { key: 'incomeAmount', label: '收入合价', kind: 'formatMoney', width: 140 },
   { key: 'stdPrice', label: '标准单价', kind: 'number', width: 120 },
-  { key: 'stdAmount', label: '标准合价', kind: 'money', width: 140 },
+  { key: 'stdAmount', label: '标准合价', kind: 'formatMoney', width: 140 },
 ];
 
 /**
@@ -106,7 +105,7 @@ async function loadUnitDict(): Promise<{ value: string; label: string }[]> {
  * （确认状态由收领单推送侧直接置「已确认」，结算闸门仍读该状态；后端接口保留，仅前端收口。）
  */
 export default function DailyReports() {
-  const [contracts, setContracts] = useState<any[]>([]);
+  const { contracts } = useContractOptions();
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [unitDict, setUnitDict] = useState<{ value: string; label: string }[]>(unitDictCache || []);
   const tabRefresh = useTabRefresh('/daily/report');
@@ -114,7 +113,6 @@ export default function DailyReports() {
   const { loading, list, search, reload, pagination } = useTable<any>((p) => dailyApi.list(p));
 
   useEffect(() => {
-    contractApi.options().then((res: any) => setContracts(res || []));
     supplierApi.options().then((res: any) => setSuppliers(res || []));
     loadUnitDict().then(setUnitDict).catch(() => undefined);
   }, []);
@@ -126,9 +124,10 @@ export default function DailyReports() {
 
   const onSearch = (v: any) => {
     const p: any = { ...v };
+    // 后端 daily-report.service 读的是 startDate/endDate（进场日期区间），不是 entryDateStart/End
     if (p.entryDate && p.entryDate.length === 2) {
-      p.entryDateStart = p.entryDate[0].format('YYYY-MM-DD');
-      p.entryDateEnd = p.entryDate[1].format('YYYY-MM-DD');
+      p.startDate = p.entryDate[0].format('YYYY-MM-DD');
+      p.endDate = p.entryDate[1].format('YYYY-MM-DD');
       delete p.entryDate;
     }
     if (p.materialType === undefined) delete p.materialType;
@@ -147,7 +146,7 @@ export default function DailyReports() {
     if (f.kind === 'unit') {
       return { ...base, render: (v: string) => (v ? unitDict.find((u) => u.value === v)?.label || v : '-') };
     }
-    if (f.kind === 'money') return { ...base, render: money };
+    if (f.kind === 'formatMoney') return { ...base, render: (v: any) => formatMoney(v) };
     if (f.kind === 'date') return { ...base, render: (v: string) => (v ? v.slice(0, 10) : '-') };
     if (f.kind === 'number') {
       return {

@@ -2,7 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaClient } from '@prisma/client';
 
 import { toDate, localDayKey } from '@cms/calc/time';
-import { paginate, buildResult, assertVersion, versionedUpdate } from '../../common/utils/helpers';
+import { assertVersion, versionedUpdate } from '../../common/utils/helpers';
+import { listQuery } from '../../common/services/list-query.service';
 import { deriveProcedureAmounts, procedureCodeCandidates } from './amounts';
 import { pickFields } from '../../common/pick-fields';
 import { DictService } from '../dict';
@@ -35,7 +36,6 @@ export class PaymentProcedureService {
   ) {}
 
   async findAll(query: any = {}, projectId: string) {
-    const { skip, take } = paginate(query);
     const where: any = { projectId };
     if (query.contractId) where.contractId = query.contractId;
     if (query.supplierId) where.supplierId = query.supplierId;
@@ -44,20 +44,15 @@ export class PaymentProcedureService {
     if (kw) where.OR = kw.OR;
     const range = dateRange(query.startDate, query.endDate);
     if (range) where.payDate = range;
-    const [list, total] = await Promise.all([
-      this.prisma.paymentProcedure.findMany({
-        where,
-        skip,
-        take,
-        orderBy: [{ payDate: 'desc' }, { createdAt: 'desc' }],
-        include: {
+    return listQuery(
+      this.prisma.paymentProcedure,
+      { where, orderBy: [{ payDate: 'desc' }, { createdAt: 'desc' }], include: {
           supplier: { select: { id: true, name: true } },
           contract: { select: { id: true, code: true, name: true } },
-        },
-      }),
-      this.prisma.paymentProcedure.count({ where }),
-    ]);
-    return buildResult(list, total, query);
+        } },
+      query,
+      500,
+    );
   }
 
   async findOne(id: string) {

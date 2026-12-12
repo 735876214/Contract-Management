@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useContractOptions } from '@/hooks/useContractOptions';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
-import { Button, Form, Input, InputNumber, DatePicker, Select, Space, Modal, Table, Popconfirm, Tag, Upload, Divider, Typography } from 'antd';
+import { Button, Form, InputNumber, Select, Space, Modal, Table, Popconfirm, Tag, Upload, Divider, Typography } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { PlusOutlined, UploadOutlined, ExportOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { finalSettlementApi } from '@/api/modules';
 import { fileApi } from '@/api/auth';
-import { contractApi } from '@/api/business';
+
 import { DictTag } from '@/components/DictSelect';
 import Can from '@/components/Can';
+import { DateField, TextArea, MoneyInput } from '@/components/controls';
 
-const money = (v: any) => formatMoney(v);
 const num = (v: any) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -42,7 +43,6 @@ export default function FinalSettlements() {
   const [loading, setLoading] = useState(false);
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState<any>(null);
-  const [contracts, setContracts] = useState<any[]>([]);
   const [filterContract, setFilterContract] = useState<string | undefined>(undefined);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
 
@@ -63,13 +63,11 @@ export default function FinalSettlements() {
   };
 
   useEffect(() => {
-    // 用轻量 options 接口：列表接口的 pageSize 上限是 500，合同超过 500 份时后续合同在下拉里会静默消失
-    contractApi.options().then((res: any) => setContracts(res || [])).catch(() => undefined);
     load(undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const contractOptions = contracts.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }));
+  const { options: contractOptions } = useContractOptions();
 
   const openEditor = (doc: any) => {
     const items: EditItem[] = (doc.items || []).map((it: any, i: number) => ({
@@ -206,6 +204,9 @@ export default function FinalSettlements() {
         loading={loading}
         dataSource={list}
         scroll={{ x: 1100 }}
+        // 列表接口一次拉最多 200 条（后端 pageSize 上限）；这里做客户端分页，
+        // 否则 AntD 会在无 pagination 配置时退化为「只显示 10 条」而用户无法翻页看到其余。
+        pagination={{ defaultPageSize: 20, showSizeChanger: true, showTotal: (t: number) => `共 ${t} 条` }}
         expandable={{
           expandedRowRender: (row: any) => (
             <Table
@@ -217,7 +218,7 @@ export default function FinalSettlements() {
               dataSource={row.items || []}
               columns={[
                 { title: '结算月份', dataIndex: 'settleMonth', width: 140 },
-                { title: '结算金额', dataIndex: 'amount', width: 180, align: 'right', render: money },
+                { title: '结算金额', dataIndex: 'amount', width: 180, align: 'right', render: (v: any) => formatMoney(v) },
               ]}
             />
           ),
@@ -229,8 +230,8 @@ export default function FinalSettlements() {
             width: 260,
             render: (_v: any, r: any) => `${r.contract?.code || ''} ${r.contract?.name || ''}`.trim() || '-',
           },
-          { title: '总结算金额', dataIndex: 'totalAmount', width: 160, align: 'right', render: money },
-          { title: '审减金额', dataIndex: 'reduceAmount', width: 140, align: 'right', render: money },
+          { title: '总结算金额', dataIndex: 'totalAmount', width: 160, align: 'right', render: (v: any) => formatMoney(v) },
+          { title: '审减金额', dataIndex: 'reduceAmount', width: 140, align: 'right', render: (v: any) => formatMoney(v) },
           { title: '结算月数', width: 100, render: (_v: any, r: any) => (r.items || []).length },
           {
             title: '状态',
@@ -368,9 +369,8 @@ export default function FinalSettlements() {
               title: '结算月份',
               width: 200,
               render: (_v: any, r: EditItem) => (
-                <DatePicker
-                  picker="month"
-                  style={{ width: '100%' }}
+                <DateField
+                  picker="month" style={{ width: '100%' }}
                   placeholder="选择月份"
                   value={r.settleMonth && /^\d{4}-\d{2}$/.test(r.settleMonth) ? dayjs(`${r.settleMonth}-01`) : null}
                   onChange={(d) => updateItem(r.key, { settleMonth: d ? d.format('YYYY-MM') : '' })}
@@ -381,7 +381,7 @@ export default function FinalSettlements() {
               title: '结算金额(元)',
               width: 220,
               render: (_v: any, r: EditItem) => (
-                <InputNumber
+                <MoneyInput
                   style={{ width: '100%' }}
                   precision={2}
                   value={r.amount}
@@ -412,7 +412,7 @@ export default function FinalSettlements() {
         <Space direction="vertical" style={{ width: '100%' }} size={8}>
           <Space align="center" style={{ width: '100%', justifyContent: 'space-between' }}>
             <span>
-              合计金额：<Typography.Text strong>{money(editorTotal)}</Typography.Text>
+              合计金额：<Typography.Text strong>{formatMoney(editorTotal)}</Typography.Text>
             </span>
             <Space align="center">
               <span>审减金额：</span>
@@ -425,7 +425,7 @@ export default function FinalSettlements() {
             </Space>
           </Space>
           <span>
-            审定金额（合计 − 审减）：<Typography.Text strong type="success">{money(editorApproved)}</Typography.Text>
+            审定金额（合计 − 审减）：<Typography.Text strong type="success">{formatMoney(editorApproved)}</Typography.Text>
           </span>
         </Space>
       </Modal>
@@ -434,7 +434,7 @@ export default function FinalSettlements() {
       <Modal title="备注" open={!!editing} onOk={saveRemark} onCancel={() => setEditing(null)} width={520} destroyOnHidden>
         <Form form={form} layout="vertical">
           <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={3} />
+            <TextArea rows={3} style={{ width: '100%' }} />
           </Form.Item>
         </Form>
       </Modal>

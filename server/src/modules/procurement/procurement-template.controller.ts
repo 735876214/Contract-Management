@@ -4,6 +4,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { CurrentUser } from '../../common/decorators/user.decorator';
+import { CreateProcurementTemplateDto, UpdateProcurementTemplateDto } from './procurement.dto';
 
 /**
  * 采购模板接口。业务 2026-10-17：模板**全项目通用**，不再按项目隔离；
@@ -20,10 +21,10 @@ export class ProcurementTemplateController {
     return this.service.findAll(query);
   }
 
-  // @body: mapped=create
+  // @body: typed=inline
   @RequirePermissions('procurement-template:edit')
   @Post()
-  create(@Body() body: any, @CurrentUser() user: any) {
+  create(@Body() body: CreateProcurementTemplateDto, @CurrentUser() user: any) {
     return this.service.create(body, user?.userId || user?.id);
   }
 
@@ -48,10 +49,10 @@ export class ProcurementTemplateController {
     return this.service.rollback(id, body?.versionId, user?.userId || user?.id);
   }
 
-  // @body: mapped=update
+  // @body: typed=inline
   @RequirePermissions('procurement-template:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @CurrentUser() user: any) {
+  update(@Param('id') id: string, @Body() body: UpdateProcurementTemplateDto, @CurrentUser() user: any) {
     return this.service.update(id, body, user?.userId || user?.id);
   }
 

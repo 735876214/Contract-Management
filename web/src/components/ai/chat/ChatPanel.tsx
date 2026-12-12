@@ -281,6 +281,7 @@ export default function ChatPanel() {
               ]}
             />
             <DatePicker.RangePicker
+              format="YYYY-MM-DD"
               value={range as any}
               onChange={(v) => setRange(v as [Dayjs, Dayjs] | null)}
               allowClear
@@ -300,8 +301,7 @@ export default function ChatPanel() {
                 e.preventDefault();
                 void askStream();
               }
-            }}
-          />
+            }} style={{ width: '100%' }} />
           <Space>
             <Button
               type="primary"

@@ -19,7 +19,6 @@ import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { LIST_PATHS } from '@/constants/listPaths';
 import { useDictStore } from '@/store/dict';
 
-const money = (v: unknown) => formatMoney(v);
 
 const COMPLIANCE_OPTIONS = [
   '无问题',
@@ -33,7 +32,7 @@ const COMPLIANCE_OPTIONS = [
 const renderYearMap = (v: LedgerRow['yearSettle'] | null | undefined) => {
   if (!v || typeof v !== 'object') return '-';
   return Object.entries(v)
-    .map(([y, a]) => `${y}: ${money(a)}`)
+    .map(([y, a]) => `${y}: ${formatMoney(a)}`)
     .join('  ');
 };
 
@@ -51,7 +50,7 @@ const pctVal = (v: LedgerRow['taxRatePct']) => (v == null ? '-' : `${Number(v).t
 const renderCell = (key: string, v: unknown) => {
   if (key === 'taxRate' || key === 'taxRatePct') return pctVal(v as LedgerRow['taxRatePct']);
   if (key === 'currentPayRatio') return pct(v as LedgerRow['currentPayRatio']);
-  if (/amount$/i.test(key) || /debt/i.test(key) || key === 'amount') return money(v);
+  if (/amount$/i.test(key) || /debt/i.test(key) || key === 'amount') return formatMoney(v);
   if (key === 'yearSettle' || key === 'yearPaid') return renderYearMap(v as LedgerRow['yearSettle'] | null | undefined);
   if (key === 'compliance') return renderCompliance(v as LedgerRow['compliance'] | undefined);
   return v == null || v === '' ? '-' : (v as string);
@@ -215,7 +214,7 @@ function LedgerList() {
           </Col>
           <Col xs={12} md={8} lg={4}>
             <Card size="small" className="stat-card">
-              <Statistic title="合同总额" value={money(summary.contractAmount)} />
+              <Statistic title="合同总额" value={formatMoney(summary.contractAmount)} />
               {/* 未填金额的合同按 0 参与求和（金额未知）——不说出来，总额会看起来是完整的 */}
               {summary.amountMissingCount > 0 && (
                 <div className="cms-hint" style={{ marginTop: 4 }}>
@@ -225,16 +224,16 @@ function LedgerList() {
             </Card>
           </Col>
           <Col xs={12} md={8} lg={4}>
-            <Card size="small" className="stat-card"><Statistic title="开累结算" value={money(summary.settleAmount)} /></Card>
+            <Card size="small" className="stat-card"><Statistic title="开累结算" value={formatMoney(summary.settleAmount)} /></Card>
           </Col>
           <Col xs={12} md={8} lg={4}>
-            <Card size="small" className="stat-card"><Statistic title="开累付款" value={money(summary.paidAmount)} /></Card>
+            <Card size="small" className="stat-card"><Statistic title="开累付款" value={formatMoney(summary.paidAmount)} /></Card>
           </Col>
           <Col xs={12} md={8} lg={4}>
-            <Card size="small" className="stat-card"><Statistic title="应付款" value={money(summary.payableAmount)} /></Card>
+            <Card size="small" className="stat-card"><Statistic title="应付款" value={formatMoney(summary.payableAmount)} /></Card>
           </Col>
           <Col xs={12} md={8} lg={4}>
-            <Card size="small" className="stat-card"><Statistic title="100%欠款" value={money(summary.debt100)} /></Card>
+            <Card size="small" className="stat-card"><Statistic title="100%欠款" value={formatMoney(summary.debt100)} /></Card>
           </Col>
           <Col xs={12} md={8} lg={4}>
             <Card size="small" className="stat-card"><Statistic title="合规问题数" value={summary.complianceIssues ?? 0} /></Card>

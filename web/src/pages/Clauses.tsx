@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { usePermission } from '@/hooks/usePermission';
 import { Card, Table, Button, Form, Input, Select, Space, Modal, Popconfirm, Tag } from 'antd';
 import { message } from '@/utils/antdStatic';
+import { formatDateTime } from '@/utils/money';
 import { PlusOutlined } from '@ant-design/icons';
 import { templateApi } from '@/api/business';
 import RichTextEditor from '@/components/RichTextEditor';
@@ -175,8 +176,8 @@ export default function Clauses() {
               render: (v: string) => (v ? <Tag color="blue">{CLAUSE_TYPE_LABEL[v] || v}</Tag> : '-'),
             },
             { title: '条款内容', dataIndex: 'content', width: 380, ellipsis: true },
-            { title: '创建时间', dataIndex: 'createdAt', width: 170, render: (v) => v?.slice(0, 19).replace('T', ' ') },
-            { title: '更新时间', dataIndex: 'updatedAt', width: 170, render: (v) => v?.slice(0, 19).replace('T', ' ') },
+            { title: '创建时间', dataIndex: 'createdAt', width: 170, render: (v) => formatDateTime(v) },
+            { title: '更新时间', dataIndex: 'updatedAt', width: 170, render: (v) => formatDateTime(v) },
             {
               title: '操作',
               width: 140,

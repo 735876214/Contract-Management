@@ -3,7 +3,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { SUBCONTRACTOR_STATUS } from '../../constants/statuses';
 import { PrismaClient } from '@prisma/client';
 import { toDate } from '@cms/calc/time';
-import { assertInProject, assertVersion, buildResult, paginate, versionedUpdate } from '../../common/utils/helpers';
+import { assertVersion, buildResult, paginate, versionedUpdate, findOrFail } from '../../common/utils/helpers';
 import { resolveOrCreateSubcontractor } from '../subcontractor';
 import { keywordWhere } from '../../common/utils/list-where';
 
@@ -86,8 +86,7 @@ export class LaborService {
 
   /** 归属复核：按 id 直读时必须确认记录属于请求头项目（防止跨项目读/改） */
   async findOne(id: string, projectId?: string) {
-    const row = await this.prisma.laborAuthLedger.findUnique({ where: { id } });
-    return assertInProject(row, projectId, '分包授权台账记录不存在');
+    return findOrFail(this.prisma.laborAuthLedger, { id, projectId, label: '分包授权台账记录' });
   }
 
   // ==================== 写入 ====================

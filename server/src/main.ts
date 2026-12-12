@@ -12,6 +12,7 @@ import { requestContext } from './common/services/request-context';
 import { buildCorsOptions, parseCorsOrigins, describeCorsPolicy } from './common/cors';
 import { randomUUID } from 'node:crypto';
 import { runStartupSeed } from './seed';
+import { secretsKeyConfigured } from './common/crypto/secret-box';
 import { startWithCluster } from './cluster';
 
 async function bootstrap() {
@@ -63,6 +64,17 @@ async function bootstrap() {
   const port = process.env.PORT || 3000;
   await app.listen(port);
   new Logger('Bootstrap').log(`CMS server running on http://localhost:${port}/api`);
+  /**
+   * 启动期安全提示（2026-12-12 安全审计第 13 项）：生产环境未配置 PARAM_SECRET_KEY 时，AI 等
+   * 密钥类系统参数会以**明文**落库（secret-box 的宽松降级是**有意的产品决策**——会破坏老部署升级，
+   * 故此处**只告警、不 fail-fast、不抛错**）。建议用 openssl rand -base64 32 生成后配置。
+   */
+  if ((process.env.NODE_ENV || '').toLowerCase() === 'production' && !secretsKeyConfigured()) {
+    new Logger('Bootstrap').warn(
+      '生产环境未配置 PARAM_SECRET_KEY：AI 等密钥类系统参数将以明文落库。' +
+        '建议用 `openssl rand -base64 32` 生成后配置该环境变量（仅告警，不阻止启动）。',
+    );
+  }
   // 启动即声明 CORS 口径：配成 * 是本地调试才该有的样子，生产上必须能一眼看出来
   const corsPolicy = describeCorsPolicy(corsAllowed);
   if (corsAllowed.includes('*')) new Logger('Bootstrap').warn(corsPolicy);

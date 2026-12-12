@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useContractOptions } from '@/hooks/useContractOptions';
 import { formatMoney } from '@/utils/money';
 import { Card, Table, Button, Form, Input, InputNumber, Select, DatePicker, Space, Popconfirm } from 'antd';
 import { message } from '@/utils/antdStatic';
@@ -6,14 +7,14 @@ import { PlusOutlined, ExportOutlined, SearchOutlined, DeleteOutlined } from '@a
 import dayjs from 'dayjs';
 import { withToken } from '../utils/download';
 import { repaymentApi } from '@/api/modules';
-import { supplierApi, contractApi } from '@/api/business';
+import { supplierApi } from '@/api/business';
 import { useTable } from '@/hooks/useTable';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import Can from '@/components/Can';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
-
-const money = (v: any) => formatMoney(v);
+import { DateField, MoneyInput, TextArea } from '@/components/controls';
+import { formatDayOrNull } from '@/utils/date';
 
 const fmtDate = (v: any) => (v ? String(v).slice(0, 10) : '-');
 
@@ -22,11 +23,10 @@ const LIST_PATH = '/repayment';
 
 export default function Repayments() {
   const [suppliers, setSuppliers] = useState<any[]>([]);
-  const [contracts, setContracts] = useState<any[]>([]);
   useEffect(() => {
     supplierApi.options().then((res: any) => setSuppliers(res || []));
-    contractApi.options().then((res: any) => setContracts(res || []));
   }, []);
+  const { contracts } = useContractOptions();
 
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
@@ -71,8 +71,8 @@ function RepaymentList({ suppliers }: { suppliers: any[] }) {
           const { signRange, ...rest } = v || {};
           search({
             ...rest,
-            startDate: signRange?.[0] ? dayjs(signRange[0]).format('YYYY-MM-DD') : undefined,
-            endDate: signRange?.[1] ? dayjs(signRange[1]).format('YYYY-MM-DD') : undefined,
+            startDate:signRange?.[0] ? formatDayOrNull(signRange[0]) : undefined,
+            endDate:signRange?.[1] ? formatDayOrNull(signRange[1]) : undefined,
           });
         }}
       >
@@ -105,11 +105,11 @@ function RepaymentList({ suppliers }: { suppliers: any[] }) {
           { title: '供应商名称', dataIndex: ['supplier', 'name'], width: 200, render: (v) => v || '-' },
           { title: '供应材料', dataIndex: 'material', width: 160, render: (v) => v || '-' },
           { title: '签订日期', dataIndex: 'signDate', width: 120, render: fmtDate },
-          { title: '结算金额', dataIndex: 'settleAmount', width: 140, align: 'right' as const, render: money },
-          { title: '协议约定欠款金额', dataIndex: 'agreedDebtAmount', width: 160, align: 'right' as const, render: money },
-          { title: '截至签订已付款', dataIndex: 'paidBeforeSign', width: 140, render: money },
-          { title: '签订后付款', dataIndex: 'paidAfterSign', width: 130, render: money },
-          { title: '到期未付款', dataIndex: 'overdueUnpaid', width: 130, render: money },
+          { title: '结算金额', dataIndex: 'settleAmount', width: 140, align: 'right' as const, render: (v: any) => formatMoney(v) },
+          { title: '协议约定欠款金额', dataIndex: 'agreedDebtAmount', width: 160, align: 'right' as const, render: (v: any) => formatMoney(v) },
+          { title: '截至签订已付款', dataIndex: 'paidBeforeSign', width: 140, render: (v: any) => formatMoney(v) },
+          { title: '签订后付款', dataIndex: 'paidAfterSign', width: 130, render: (v: any) => formatMoney(v) },
+          { title: '到期未付款', dataIndex: 'overdueUnpaid', width: 130, render: (v: any) => formatMoney(v) },
           { title: '备注', dataIndex: 'remark', width: 180, ellipsis: true, render: (v) => v || '-' },
           {
             title: '明细条数',
@@ -233,10 +233,10 @@ function RepaymentEditor({
     const values: any = await form.validateFields();
     const payload = {
       ...values,
-      signDate: values.signDate ? dayjs(values.signDate).format('YYYY-MM-DD') : undefined,
+      signDate:formatDayOrNull(values.signDate) ?? undefined,
       details: (values.details || []).map((d: any) => ({
         ...d,
-        dueDate: d.dueDate ? dayjs(d.dueDate).format('YYYY-MM-DD') : undefined,
+        dueDate:formatDayOrNull(d.dueDate) ?? undefined,
       })),
       // 乐观锁：编辑态必须回传 version，否则后端 assertVersion 抛 409
       version: (seed as any)?.version,
@@ -327,30 +327,30 @@ function EditorBody({
       </Form.Item>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
         <Form.Item label="签订日期" name="signDate" style={{ flex: 1, minWidth: 200 }}>
-          <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} />
+          <DateField format="YYYY-MM-DD" style={{ width: '100%' }} />
         </Form.Item>
         <Form.Item label="结算金额" name="settleAmount" style={{ flex: 1, minWidth: 200 }}>
-          <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+          <MoneyInput min={0} style={{ width: '100%' }} />
         </Form.Item>
       </div>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
         <Form.Item label="协议约定欠款金额" name="agreedDebtAmount" style={{ flex: 1, minWidth: 200 }}>
-          <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+          <MoneyInput min={0} style={{ width: '100%' }} />
         </Form.Item>
         <Form.Item label="截至签订已付款" name="paidBeforeSign" style={{ flex: 1, minWidth: 200 }}>
-          <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+          <MoneyInput min={0} style={{ width: '100%' }} />
         </Form.Item>
       </div>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
         <Form.Item label="签订后付款" name="paidAfterSign" style={{ flex: 1, minWidth: 200 }}>
-          <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+          <MoneyInput min={0} style={{ width: '100%' }} />
         </Form.Item>
         <Form.Item label="到期未付款" name="overdueUnpaid" style={{ flex: 1, minWidth: 200 }}>
-          <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+          <MoneyInput min={0} style={{ width: '100%' }} />
         </Form.Item>
       </div>
       <Form.Item label="备注" name="remark">
-        <Input.TextArea rows={2} />
+        <TextArea rows={2} style={{ width: '100%' }} />
       </Form.Item>
 
       <Form.List name="details">
@@ -371,7 +371,7 @@ function EditorBody({
                   name={[field.name, 'dueDate']}
                   rules={[{ required: true, message: '请选择日期' }]}
                 >
-                  <DatePicker format="YYYY-MM-DD" style={{ width: 180 }} />
+                  <DateField format="YYYY-MM-DD" style={{ width: 180 }} />
                 </Form.Item>
                 <Form.Item label="期数（可空）" name={[field.name, 'period']}>
                   <InputNumber min={0} placeholder="自动编号" style={{ width: 120 }} />

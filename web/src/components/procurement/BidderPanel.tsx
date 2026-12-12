@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Card, DatePicker, Input, InputNumber, Popconfirm, Select, Space, Table, Upload } from 'antd';
+import { Button, Card, Input, InputNumber, Popconfirm, Select, Space, Table, Upload } from 'antd';
 import { message } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
 import { DeleteOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
@@ -9,6 +9,8 @@ import { fileApi } from '@/api/auth';
 import { procurementTaskApi } from '@/api/modules';
 import { withToken } from '@/utils/download';
 import { fmtAmount } from '@/utils/procurementResultReport';
+import { DateField } from '@/components/controls';
+import { formatDayText } from '@/utils/date';
 
 /**
  * 招标域结构化面板（成交报告页内）——投标/响应单位 + 评标记录。
@@ -312,13 +314,13 @@ export default function BidderPanel({ taskId, editable }: Props) {
       width: 140,
       render: (v: string | null, _r, i) =>
         editable ? (
-          <DatePicker
-            style={{ width: 140 }}
+          <DateField
+            format="YYYY-MM-DD" style={{ width: 140 }}
             value={v ? dayjs(v) : null}
             onChange={(d) => patchEval(i, { evaluatedAt: d ? d.format('YYYY-MM-DD') : null })}
           />
         ) : v ? (
-          dayjs(v).format('YYYY-MM-DD')
+          formatDayText(v)
         ) : (
           '-'
         ),

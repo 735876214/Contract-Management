@@ -15,7 +15,6 @@ import EmptyState from '@/components/EmptyState';
 import { TodoCard, DashboardNoticeModal } from './dashboardTodo';
 
 /** 金额展示：未填显示 `-`（原实现 `(v || 0)` 会把「未填」显示成 `¥0`，与台账三态契约相反） */
-const money = (v: any) => formatMoney(v);
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -250,7 +249,7 @@ export default function Dashboard() {
                     title={item.issuer || '-'}
                     description={`发票号码 ${item.invoiceNo || '-'} · 开票日期 ${item.invoiceDate?.slice(0, 10) || '-'}`}
                   />
-                  <span style={{ color: 'var(--cms-error)' }}>{money(item.amountWithTax)}</span>
+                  <span style={{ color: 'var(--cms-error)' }}>{formatMoney(item.amountWithTax)}</span>
                 </List.Item>
               )}
             />

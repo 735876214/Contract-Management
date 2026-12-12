@@ -15,6 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { MaterialService } from './material.service';
+import { CreateMaterialBaseDto, UpdateMaterialBaseDto, DeriveContractMaterialsDto, CreateContractMaterialRowDto, UpdateContractMaterialRowDto, SortContractMaterialsDto } from './material.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -73,17 +74,17 @@ export class MaterialController {
     return this.service.importBases(file.buffer, { fileName: file?.originalname, user, validateOnly: true });
   }
 
-  // @body: pickFields=BASE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('material:edit')
   @Post('materials')
-  createBase(@Body() body: any) {
+  createBase(@Body() body: CreateMaterialBaseDto) {
     return this.service.createBase(body);
   }
 
-  // @body: pickFields=BASE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('material:edit')
   @Put('materials/:id')
-  updateBase(@Param('id') id: string, @Body() body: any) {
+  updateBase(@Param('id') id: string, @Body() body: UpdateMaterialBaseDto) {
     return this.service.updateBase(id, body);
   }
 
@@ -123,10 +124,10 @@ export class MaterialController {
   }
 
   /** 派生清单（需求 2.3）：从物资基础库按所选物资重新生成，序号从 1 开始 */
-  // @body: mapped=derive
+  // @body: typed=inline
   @RequirePermissions('material:edit')
   @Post('contract-materials/derive')
-  derive(@Body() body: any, @ProjectId() projectId: string) {
+  derive(@Body() body: DeriveContractMaterialsDto, @ProjectId() projectId: string) {
     return this.service.derive(String(body?.contractId || ''), Array.isArray(body?.materialIds) ? body.materialIds : [], projectId);
   }
 
@@ -154,24 +155,24 @@ export class MaterialController {
     return this.service.importRows(contractId, file.buffer, { fileName: file?.originalname, user, validateOnly: true }, projectId);
   }
 
-  // @body: normalize=normalizeRow
+  // @body: typed=inline
   @RequirePermissions('material:edit')
   @Post('contract-materials')
-  createRow(@Body() body: any, @ProjectId() projectId: string) {
+  createRow(@Body() body: CreateContractMaterialRowDto, @ProjectId() projectId: string) {
     return this.service.createRow(body, projectId);
   }
 
-  // @body: mapped=sortRows
+  // @body: typed=inline
   @RequirePermissions('material:edit')
   @Put('contract-materials/sort')
-  sortRows(@Body() body: any, @ProjectId() projectId: string) {
+  sortRows(@Body() body: SortContractMaterialsDto, @ProjectId() projectId: string) {
     return this.service.sortRows(body?.items, projectId);
   }
 
-  // @body: normalize=normalizeRow
+  // @body: typed=inline
   @RequirePermissions('material:edit')
   @Put('contract-materials/:id')
-  updateRow(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  updateRow(@Param('id') id: string, @Body() body: UpdateContractMaterialRowDto, @ProjectId() projectId: string) {
     return this.service.updateRow(id, body, projectId);
   }
 

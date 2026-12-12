@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException , Logger } from '@ne
 import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { toDate } from '@cms/calc/time';
-import { assertInProject, assertVersion, buildResult, paginate, versionedUpdate } from '../../common/utils/helpers';
+import { assertVersion, buildResult, paginate, versionedUpdate, findOrFail } from '../../common/utils/helpers';
 import { round2, round4 } from '@cms/calc/money';
 import { calcPriceWithTax, calcTotalWithTax } from '@cms/calc/amounts';
 
@@ -195,7 +195,6 @@ export class SettlementService {
   ) {
     return this.ledger.importLedger(buffer, projectId, meta);
   }
-
 
   // ---------------- 结算单 ----------------
 
@@ -474,8 +473,12 @@ export class SettlementService {
   }
 
   async findOne(id: string, projectId?: string) {
-    const s = await this.prisma.settlement.findUnique({
-      where: { id },
+    // 防御纵深：路由层已按项目校验成员关系，这里再核一次归属，避免按 id 直读跨项目单据。
+    // 用结算单自身的 projectId 判定：contractId 可空（无合同结算单同样要能打开），
+    // 走 contract.projectId 会把合法的无合同单据误判成「不存在」。
+    return findOrFail(this.prisma.settlement, {
+      id,
+      projectId,
       include: {
         contract: true,
         items: {
@@ -483,11 +486,8 @@ export class SettlementService {
           include: { materialBase: { select: { id: true, name: true, spec: true, unit: true } } },
         },
       },
+      label: '结算单',
     });
-    // 防御纵深：路由层已按项目校验成员关系，这里再核一次归属，避免按 id 直读跨项目单据。
-    // 用结算单自身的 projectId 判定：contractId 可空（无合同结算单同样要能打开），
-    // 走 contract.projectId 会把合法的无合同单据误判成「不存在」。
-    return assertInProject(s, projectId, '结算单不存在');
   }
 
   async create(data: any, projectId: string, tx?: TxClient) {
@@ -760,7 +760,6 @@ export class SettlementService {
 
   // ---------------- 结算期加锁 / 同合同同期唯一（结算写入守卫） ----------------
 
-
   /**
    * 事务级咨询锁：把「同一合同 + 同一结算期」的建单/改期串行化。
    *
@@ -838,7 +837,6 @@ export class SettlementService {
       throw err;
     }
   }
-
 
   // ---------------- 发票 / 收领单 ↔ 结算单 的关联（业务口径 2026-10-16） ----------------
 

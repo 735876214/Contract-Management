@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:16-alpine
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: cms
           POSTGRES_PASSWORD: cms123456
@@ -206,9 +206,95 @@ jobs:
         working-directory: mcp
         run: npm test
 
-  # 聚合门：保持名为 `test` 的必需 check 不消失；真正的断言在 server / web / mcp。
+  # MCP 端到端回归（真后端 + 真库 + 真种子）：验证 mcp/ 与后端 /api 的**契约不漂移**
+  # （登录→查询→导出→模板→导入预校验 全链）。mcp/ 是独立包，单测/冒烟只验协议与纯函数，
+  # 抓不到「后端改了路由/字段而 mcp 侧还没跟」这类跨包漂移——本 job 真打一遍补上。
+  mcp-e2e:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: cms
+          POSTGRES_PASSWORD: cms123456
+          POSTGRES_DB: cms
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cms -d cms"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://cms:cms123456@localhost:5432/cms?schema=public
+      JWT_SECRET: cms-mcp-e2e-secret
+      # 非 production：seed 用默认口令建 admin（e2e 用它登录）
+      NODE_ENV: test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            mcp/package-lock.json
+
+      - name: Install server deps
+        working-directory: server
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+
+      - name: Install mcp deps
+        working-directory: mcp
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+
+      - name: Prisma generate + migrate deploy（建库表）
+        working-directory: server
+        run: |
+          npx prisma generate
+          npx prisma migrate deploy
+
+      - name: 播种（默认项目 + admin 账号）
+        working-directory: server
+        run: npx ts-node prisma/seed.ts
+
+      - name: 构建并后台启动后端
+        working-directory: server
+        run: |
+          npm run build
+          node dist/src/main.js > /tmp/server.log 2>&1 &
+          echo "SERVER_PID=$!"
+
+      - name: 等待后端就绪（/api/health 真打 DB）
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:3000/api/health > /dev/null; then
+              echo "backend ready"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::后端 120s 内未就绪"; tail -n 100 /tmp/server.log; exit 1
+
+      - name: MCP 构建 + 端到端（真跑登录/查询/导出/模板/导入预校验）
+        working-directory: mcp
+        env:
+          CMS_BASE_URL: http://localhost:3000/api
+          CMS_USERNAME: admin
+          CMS_PASSWORD: admin123
+        run: |
+          npm run build
+          node test/e2e.mjs
+
+      - name: 失败时打印后端日志
+        if: failure()
+        run: tail -n 200 /tmp/server.log || true
+
+  # 聚合门：保持名为 `test` 的必需 check 不消失；真正的断言在 server / web / mcp / mcp-e2e。
   test:
-    needs: [server, web, mcp]
+    needs: [server, web, mcp, mcp-e2e]
     runs-on: ubuntu-24.04
     steps:
       - name: 汇总

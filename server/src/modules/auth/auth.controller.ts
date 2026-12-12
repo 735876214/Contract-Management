@@ -88,7 +88,14 @@ export class AuthController {
  */
 function setFileCookie(res: Response, token: string): void {
   const req: any = res.req;
-  const secure = !!req?.secure || req?.headers?.['x-forwarded-proto'] === 'https';
+  /**
+   * 生产环境**强制 Secure**（2026-12-12 安全审计第 8 项）：生产一定是 HTTPS，不能因为反向代理
+   * 没传 `x-forwarded-proto`（或 `req.secure` 未经 trust proxy 判定）就把这个 7 天有效的下载
+   * Cookie 降级成可经明文 HTTP 传输的不安全 Cookie。非生产维持原推断（本地 http 调试需要能回传）。
+   * ⚠️ 有效期仍是 7 天：下载链接需长期可用是既定业务，不在本次加固范围内。
+   */
+  const isProd = (process.env.NODE_ENV || '').toLowerCase() === 'production';
+  const secure = isProd || !!req?.secure || req?.headers?.['x-forwarded-proto'] === 'https';
   res.cookie('cms_token', token, {
     httpOnly: true,
     sameSite: 'lax',

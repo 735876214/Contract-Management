@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { toDate } from '@cms/calc/time';
 import { paginate, buildResult, assertVersion, versionedUpdate } from '../../common/utils/helpers';
+import { trimOrNull } from '../../common/services/import-row-kit';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';
 import { pickFields } from '../../common/pick-fields';
@@ -195,7 +196,18 @@ export class ProjectService {
 
   async addMember(projectId: string, userId: string, roleCode: string, user?: any) {
     await this.assertAccess(projectId, user);
+    // 2026-12-12 安全审计 P2-2：
+    // ① roleCode 白名单——只接受 project_member_role 字典里的启用值（ADMIN/MEMBER/READONLY），
+    //    拒绝任意非法角色字符串（如手填 SUPER_ADMIN）注入成员关系；
+    // ② 被加 userId 必须存在且为启用状态（status=1），避免把不存在/已停用账号拉进项目，
+    //    也防止用户 id 被当作任意字符串直写关联表。
     await this.dict.validate('project_member_role', roleCode, true);
+    const target = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, status: true, username: true },
+    });
+    if (!target) throw new NotFoundException('用户不存在');
+    if (Number(target.status) !== 1) throw new BadRequestException('该用户已停用，不能加入项目');
     const exist = await this.prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } });
     if (exist) return this.prisma.projectMember.update({ where: { id: exist.id }, data: { roleCode } });
     return this.prisma.projectMember.create({ data: { projectId, userId, roleCode } });
@@ -267,22 +279,22 @@ export class ProjectService {
           data: {
           code,
           name,
-          nameAbbr: String(r['项目简称（文字）'] ?? '').trim() || null,
-          codeAbbr: String(r['项目简称（字母）'] ?? '').trim() || null,
-          branchCompany: String(r['分管分公司'] ?? '').trim() || null,
+          nameAbbr: trimOrNull(r['项目简称（文字）']),
+          codeAbbr: trimOrNull(r['项目简称（字母）']),
+          branchCompany: trimOrNull(r['分管分公司']),
           branchCompanyAbbr: branchCompanyAbbr || null,
-          undertaker: String(r['承接单位'] ?? '').trim() || null,
-          packageLeader: String(r['项目包保领导'] ?? '').trim() || null,
-          projectManager: String(r['项目经理'] ?? '').trim() || null,
+          undertaker: trimOrNull(r['承接单位']),
+          packageLeader: trimOrNull(r['项目包保领导']),
+          projectManager: trimOrNull(r['项目经理']),
           selfContractAmount: num(r['项目自施合同额（万元）']),
           industryType,
-          provinceCity: String(r['项目所在省市'] ?? '').trim() || null,
-          siteLocation: String(r['工程地点'] ?? '').trim() || null,
-          projectAddress: String(r['项目地址'] ?? '').trim() || null,
+          provinceCity: trimOrNull(r['项目所在省市']),
+          siteLocation: trimOrNull(r['工程地点']),
+          projectAddress: trimOrNull(r['项目地址']),
           status: statusCode,
           startDate: r['开工日期'] || null,
           endDate: r['竣工日期'] || null,
-          description: String(r['描述'] ?? '').trim() || null,
+          description: trimOrNull(r['描述']),
           },
         };
       },

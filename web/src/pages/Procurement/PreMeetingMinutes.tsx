@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { formatNumber } from '@/utils/money';
-import { Alert, Button, Card, Col, DatePicker, Descriptions, Input, InputNumber, Modal, Row, Space, Table, Upload } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, Input, InputNumber, Modal, Row, Space, Table, Upload } from 'antd';
 import { message } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
 import type { UploadFile } from 'antd/es/upload/interface';
@@ -13,6 +13,7 @@ import RichTextEditor from '@/components/RichTextEditor';
 import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
 import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
+import { formatDayText, formatDayOrNull, formatDateTimeMinute } from '@/utils/date';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/procurement/pre-meeting';
@@ -28,6 +29,7 @@ import {
   type PreMeetingData,
   type PurchaseItemRow,
 } from '@/utils/preMeetingMinutes';
+import { DateField } from '@/components/controls';
 
 /** 模块类型（与采购模板 moduleType、变量占位符前缀一致） */
 const MODULE_TYPE = 'PRE_MEETING';
@@ -188,7 +190,7 @@ export default function PreMeetingMinutes() {
     onLoaded: (d, setForm) => {
       const data = (d?.data ?? {}) as NonNullable<MinutesDetail['data']>;
       setForm({
-        meetingTime: data.meetingTime ? dayjs(data.meetingTime).format('YYYY-MM-DD') : null,
+        meetingTime:formatDayOrNull(data.meetingTime),
         // 采购内容默认带出采购任务内容
         content: data.content || String(d?.task?.content ?? ''),
         host: data.host ?? '',
@@ -432,7 +434,7 @@ export default function PreMeetingMinutes() {
       key: 'meetingTime',
       width: 120,
       render: (_v, row) =>
-        row.module?.meetingTime ? dayjs(row.module.meetingTime).format('YYYY-MM-DD') : '-',
+row.module?.meetingTime ? formatDayText(row.module.meetingTime) : '-',
     },
     { title: '主持人', key: 'host', width: 120, ellipsis: { showTitle: true }, render: (_v, row) => row.module?.host || '-' },
     { title: '编写人', key: 'writer', width: 120, ellipsis: { showTitle: true }, render: (_v, row) => row.module?.writer || '-' },
@@ -502,11 +504,11 @@ export default function PreMeetingMinutes() {
             <Descriptions column={2} size="small" bordered>
               <Descriptions.Item label="采购内容">{form.content || currentTask.content}</Descriptions.Item>
               <Descriptions.Item label="预计采购金额">
-                {fmtWan(det?.estimatedAmountWan ?? 0)} 万元
+                {det?.estimatedAmountWan == null ? '-' : `${fmtWan(det.estimatedAmountWan)} 万元`}
               </Descriptions.Item>
               <Descriptions.Item label="会议时间">{form.meetingTime || '-'}</Descriptions.Item>
               <Descriptions.Item label="发布时间">
-                {det?.data?.publishedAt ? dayjs(det.data.publishedAt).format('YYYY-MM-DD HH:mm') : '-'}
+                {det?.data?.publishedAt ? formatDateTimeMinute(det.data.publishedAt) : '-'}
               </Descriptions.Item>
             </Descriptions>
           </Card>
@@ -521,8 +523,8 @@ export default function PreMeetingMinutes() {
               <Col xs={24} md={8}>
                 <div style={{ color: 'var(--cms-muted-soft)', fontSize: 12, marginBottom: 4 }}>会议时间</div>
                 {editable ? (
-                  <DatePicker
-                    style={{ width: '100%' }}
+                  <DateField
+                    format="YYYY-MM-DD" style={{ width: '100%' }}
                     value={form.meetingTime ? dayjs(form.meetingTime) : null}
                     onChange={(d) => patchForm({ meetingTime: d ? d.format('YYYY-MM-DD') : null })}
                   />

@@ -10,6 +10,7 @@ import { usePermission } from '@/hooks/usePermission';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import ImportButton from '@/components/ImportButton';
 import Can from '@/components/Can';
+import { TextArea } from '@/components/controls';
 
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`），见 useEditorTab 注释 */
 const LIST_PATH = '/base/other-project';
@@ -151,7 +152,7 @@ function OtherProjectEditor({ seed }: { seed: unknown }) {
       <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
         <Form.Item name="name" label="项目名称（本项目内唯一）" rules={[{ required: true }]}><Input /></Form.Item>
         <Form.Item name="code" label="项目编码"><Input placeholder="可选，用于与其他项目台账对号" /></Form.Item>
-        <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+        <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
       </Form>
     </EditorTabPage>
   );

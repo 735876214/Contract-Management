@@ -24,12 +24,27 @@ import type { CmsConfig } from './config.js';
 
 type ToolResult = {
   content: Array<{ type: 'text'; text: string }>;
+  /** 声明了 outputSchema 的工具必须回结构化内容（SDK 会按 schema 校验；错误结果除外） */
+  structuredContent?: Record<string, unknown>;
   isError?: boolean;
 };
 
+/**
+ * 工具输出的宽松 schema：根必须是 object（MCP spec 要求），字段不限。
+ * 用途：让声明了 outputSchema 的工具同时给出 structuredContent，客户端可按结构化方式消费；
+ * 而各工具返回的业务数据形状本就由后端信封决定，这里不硬编字段以免误伤。
+ */
+const LOOSE_OUTPUT_SCHEMA = z.object({}).passthrough();
+
+/** 把任意返回值规整成可放进 structuredContent 的对象（MCP spec 要求根为 object） */
+function asStructured(data: unknown): Record<string, unknown> {
+  if (data && typeof data === 'object' && !Array.isArray(data)) return data as Record<string, unknown>;
+  return { data };
+}
+
 function ok(data: unknown): ToolResult {
   const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
-  return { content: [{ type: 'text', text }] };
+  return { content: [{ type: 'text', text }], structuredContent: asStructured(data) };
 }
 
 function fail(err: unknown): ToolResult {
@@ -114,9 +129,14 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
    * `inputSchema` 推导（与手写 registerTool 时一模一样），不必给 8 个 handler 手标参数类型；
    * 实现体里只是多了 runWithTool 这一层。
    */
-  const tool = ((name: string, config: unknown, handler: (args: unknown) => Promise<ToolResult>) =>
-    server.registerTool(name as never, config as never, ((args: unknown) =>
-      runWithTool(name, () => handler(args))) as never)) as unknown as typeof server.registerTool;
+  const tool = ((name: string, config: unknown, handler: (args: unknown) => Promise<ToolResult>) => {
+    // 统一补 outputSchema（除非调用点显式给了）：配合 ok() 里的 structuredContent，
+    // 让客户端既能拿到人类可读的 text，也能按结构化方式消费结果（MCP spec 建议）。
+    const cfg = config as Record<string, unknown>;
+    const withSchema = { ...cfg, outputSchema: cfg.outputSchema ?? LOOSE_OUTPUT_SCHEMA };
+    return server.registerTool(name as never, withSchema as never, ((args: unknown) =>
+      runWithTool(name, () => handler(args))) as never);
+  }) as unknown as typeof server.registerTool;
 
   // ---------------- 工具级权限 ----------------
   /**
@@ -174,6 +194,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_list_resources',
     {
       title: '列出可操作的资源与能力',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description:
         '返回本 MCP 支持的全部业务资源（项目/供应商/合同/物料/日报/资产/结算/付款/发票/台账/还款/采购任务/字典），' +
         '以及每个资源是否支持查询、Excel 导出、模板下载、导入，是否需要项目上下文。外部 AI 应先调用它了解能力边界。',
@@ -232,6 +253,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_whoami',
     {
       title: '查看当前身份与权限',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description: '返回当前登录用户、权限码与可访问项目列表，帮助外部 AI 判断能查询/导入哪些项目的数据。',
       inputSchema: {},
     },
@@ -251,6 +273,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_query',
     {
       title: '查询列表（分页 + 关键字 + 筛选）',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description:
         '按资源查询列表数据，返回后端统一信封中的 data。支持 page/pageSize/keyword 及任意筛选字段（filter）。' +
         '合同/物料/日报/资产/结算/付款/发票/台账/还款/采购任务需项目上下文 projectId（可省略，回落 CMS_PROJECT_ID）。',
@@ -282,6 +305,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_get',
     {
       title: '查询单条详情',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description: '按资源 + id 查询单条详情（GET /<资源路径>/<id>）。',
       inputSchema: {
         resource: resourceEnum,
@@ -316,6 +340,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_export',
     {
       title: '导出 Excel 到本地文件',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description:
         '调用后端导出接口，把 Excel 下载到本机导出目录，返回绝对路径与字节数。' +
         '仅对 canExport=true 的资源可用；字典导出需传 query.typeCode。',
@@ -350,6 +375,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_download_template',
     {
       title: '下载导入模板',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description: '下载某资源的 Excel 导入模板到本机导出目录，返回绝对路径。仅对 canDownloadTemplate=true 的资源可用。',
       inputSchema: {
         resource: resourceEnum,
@@ -382,6 +408,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_export_contract_word',
     {
       title: '导出合同 Word',
+      annotations: { readOnlyHint: true, openWorldHint: false },
       description: '按合同 id 导出 Word 文档（变量替换后的正文），下载到本机导出目录，返回绝对路径。',
       inputSchema: {
         id: z.string().describe('合同 id'),
@@ -409,6 +436,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
     'cms_import',
     {
       title: '导入 Excel（可预校验）',
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       description:
         '把本机一个 Excel 文件导入到指定资源（multipart，字段名 file）。' +
         'validateOnly=true 时只预校验不写库（/import/validate），返回逐行问题。' +
@@ -467,6 +495,7 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
       t.name,
       {
         title: '插件工具 · ' + t.plugin,
+        annotations: { readOnlyHint: true, openWorldHint: false },
         description: t.description,
         inputSchema: shape,
       },
@@ -551,7 +580,27 @@ export function createServer(config: CmsConfig, client = new CmsClient(config)):
    */
   server.registerResource(
     'dict',
-    new ResourceTemplate(DICT_URI_TEMPLATE, { list: undefined }),
+    new ResourceTemplate(DICT_URI_TEMPLATE, {
+      // 枚举全部字典类型为可读资源（后端 /dict/types）；失败返回空，不影响 resources/list。
+      list: async () => {
+        const codes = await client.dictTypes();
+        return {
+          resources: codes.map((typeCode) => ({
+            uri: `cms://dict/${typeCode}`,
+            name: `字典 · ${typeCode}`,
+            mimeType: 'application/json',
+          })),
+        };
+      },
+      // 补全：客户端输入 typeCode 时按后端字典类型给出候选
+      complete: {
+        typeCode: async (value: string) => {
+          const codes = await client.dictTypes();
+          const v = String(value || '').toLowerCase();
+          return codes.filter((c) => c.toLowerCase().includes(v));
+        },
+      },
+    }),
     {
       title: '数据字典',
       description: '按 typeCode 取字典项（code → 中文标签）。typeCode 清单见 cms://context/statuses。',

@@ -4,7 +4,7 @@ import { SITE_CONFIRM_STATUS } from '../../constants/workflowGuards';
 import { CONTRACT_STATUS, LEGACY_CONTRACT_STATUS_COMPLETED, RECEIPT_STATUS } from '../../constants/statuses';
 import { num } from '@cms/calc/numeric';
 import { toDate } from '@cms/calc/time';
-import { assertInProject, assertVersion, buildResult, paginate, versionedUpdate } from '../../common/utils/helpers';
+import { assertVersion, buildResult, paginate, versionedUpdate, findOrFail } from '../../common/utils/helpers';
 import { calcPriceWithTax, calcTotalWithTax } from '@cms/calc/amounts';
 import { DictService } from '../dict';
 import { TxClient } from '../../common/services/import-runner.service';
@@ -195,8 +195,9 @@ export class ReceiptOrderService {
    * 拿 B 的收领单 id 配 A 的项目头即可读到/改写/删除 B 的数据。
    */
   async findOne(id: string, projectId?: string) {
-    const order = await this.prisma.receiptOrder.findUnique({
-      where: { id },
+    return findOrFail(this.prisma.receiptOrder, {
+      id,
+      projectId,
       include: {
         supplier: { select: { id: true, name: true } },
         materialContract: { select: { id: true, code: true, name: true } },
@@ -204,8 +205,8 @@ export class ReceiptOrderService {
         settlement: { select: { id: true, code: true, settleDate: true } },
         details: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
       },
+      label: '收领单',
     });
-    return assertInProject(order, projectId, '收领单不存在');
   }
 
   /**

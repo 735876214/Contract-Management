@@ -4,6 +4,7 @@ import { SysParamService } from './services/sys-param.service';
 import { ExcelService } from './services/excel.service';
 import { LogService } from './services/log.service';
 import { StyledExcelService } from './services/styled-excel.service';
+import { DictExportService } from './services/dict-export.service';
 import { ImportTemplateService } from './services/import-template.service';
 import { ImportRunnerService } from './services/import-runner.service';
 import { ImportTaskService } from './services/import-task.service';
@@ -22,12 +23,12 @@ import { NotificationModule } from '../modules/notification/notification.module'
   providers: [
     SysParamService, ExcelService, LogService, StyledExcelService, ImportTemplateService,
     ImportRunnerService, ImportTaskService, StorageService,
-    ContractLockService, ProjectAccessService, ProjectScopeService,
+    ContractLockService, ProjectAccessService, ProjectScopeService, DictExportService,
   ],
   exports: [
     SysParamService, ExcelService, LogService, StyledExcelService, ImportTemplateService,
     ImportRunnerService, ImportTaskService, StorageService, ContractLockService, ProjectAccessService,
-    ProjectScopeService,
+    ProjectScopeService, DictExportService,
   ],
 })
 export class CommonModule {}

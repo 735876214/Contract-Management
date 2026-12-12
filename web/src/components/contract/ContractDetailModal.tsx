@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { formatMoney } from '@/utils/money';
-import { Button, DatePicker, Descriptions, Empty, Form, Input, Modal, Space, Spin, Table, Tabs, Tag } from 'antd';
+import { formatMoney, formatDateTime } from '@/utils/money';
+import { Button, Descriptions, Empty, Form, Input, Modal, Space, Spin, Table, Tabs, Tag } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { contractApi } from '@/api/business';
 import Can from '@/components/Can';
 import DictSelect, { DictTag } from '@/components/DictSelect';
 import { usePermission } from '@/hooks/usePermission';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
+import { DateField, TextArea } from '@/components/controls';
 
 /**
  * 合同详情弹窗（只读 + 变更记录 + 新增补充协议向导）。
@@ -15,7 +16,6 @@ import { useContainerWidth } from '@/hooks/useContainerWidth';
  * 列表页只管"打开哪一份"，取数与弹窗状态都在这里，避免列表再持有 detail/changes。
  */
 
-const money = (v: any) => formatMoney(v);
 
 export interface ContractDetailModalProps {
   /** 要查看的合同 id；为 null 时弹窗关闭（打开状态由它派生，避免两个状态各说各话） */
@@ -144,7 +144,7 @@ export default function ContractDetailModal({ contractId, onClose, onChanged }: 
                         { title: '变更后', dataIndex: 'afterValue' },
                         // 窄容器收起次要列（见 styles/containers.css §2）
                         { title: '操作人', dataIndex: 'operator', className: 'col-secondary' },
-                        { title: '时间', dataIndex: 'createdAt', className: 'col-secondary', render: (v) => v?.slice(0, 19).replace('T', ' ') },
+                        { title: '时间', dataIndex: 'createdAt', className: 'col-secondary', render: (v) => formatDateTime(v) },
                       ]}
                     />
                   ),
@@ -194,8 +194,8 @@ export default function ContractDetailModal({ contractId, onClose, onChanged }: 
           <Form.Item name="supplementTypeCode" label="补充协议类型" rules={[{ required: true, message: '请选择补充协议类型' }]}>
             <DictSelect typeCode="supplement_agreement_type" />
           </Form.Item>
-          <Form.Item name="signDate" label="签订日期"><DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+          <Form.Item name="signDate" label="签订日期"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
         </Form>
       </Modal>
     </>
@@ -223,9 +223,9 @@ function ContractDetailInfo({ detail }: { detail: any }) {
         <Descriptions.Item label="授权人">{detail.supplier?.contractAuthPerson || '-'}</Descriptions.Item>
         <Descriptions.Item label="联系人">{detail.supplier?.contactName || '-'}</Descriptions.Item>
         <Descriptions.Item label="联系人电话">{detail.supplier?.contactPhone || '-'}</Descriptions.Item>
-        <Descriptions.Item label="合同额">{money(detail.amount)}</Descriptions.Item>
+        <Descriptions.Item label="合同额">{formatMoney(detail.amount)}</Descriptions.Item>
         <Descriptions.Item label="税率">{detail.taxRatePct != null ? `${Number(detail.taxRatePct).toFixed(2)}%` : '-'}</Descriptions.Item>
-        <Descriptions.Item label="签订日期">{detail.signDate?.slice(0, 10)}</Descriptions.Item>
+        <Descriptions.Item label="签订日期">{detail.signDate ? String(detail.signDate).slice(0, 10) : '-'}</Descriptions.Item>
         <Descriptions.Item label="执行情况"><DictTag typeCode="contract_execution_status" value={detail.execStatus} /></Descriptions.Item>
         <Descriptions.Item label="备注" span={size.isNarrow ? 1 : 2}>{detail.remark || '-'}</Descriptions.Item>
         {detail.attachments?.length ? (

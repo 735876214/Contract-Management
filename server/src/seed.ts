@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from '@node-rs/bcrypt';
 import { dictTypes, dictItems, sysParams } from './seed-data';
@@ -10,6 +12,18 @@ import {
 } from './constants/materialCategories';
 
 /**
+ * 生成一个随机强口令（仅非生产、且未配置 DEFAULT_ADMIN_PASSWORD 时使用）。
+ *
+ * 为什么：审计 P0-S1 要求「不再保留任何硬编码默认口令」，但本地开发/CI 仍需要能登录。
+ * 随机口令在仓库里无可复用值——每次空库启动都不同，且只在启动日志里打印一次。
+ * 长度 24、base64url 字符集（含大小写字母 + 数字 + `-`/`_`），强度足以通过
+ * checkPasswordStrength，同时避免 URL / 日志转义问题。
+ */
+function randomStrongPassword(): string {
+  return randomBytes(18).toString('base64url');
+}
+
+/**
  * 启动时若用户表为空，则自动创建一个默认管理员账号，
  * 保证首次部署（空 PostgreSQL 库）也能直接登录。
  *
@@ -18,12 +32,13 @@ import {
  * - 凭据可通过环境变量 DEFAULT_ADMIN_USERNAME / DEFAULT_ADMIN_PASSWORD 覆盖。
  * - 任何数据库异常都只记录日志、不向上抛错，避免阻塞后端启动。
  *
- * 安全（2026-12-05 代码质量审查 P2）：**生产环境不允许用源码兜底的弱口令建超管**。
- * 原实现缺省 `DEFAULT_ADMIN_PASSWORD || 'admin123'`，空库首次启动即用弱口令建出一个
- * 超级管理员，若部署方忘记改密即成公开后门。现在：
+ * 安全（2026-12-11 安全审计 P0-S1）：**任何环境都不允许用源码硬编码的弱口令建超管**。
+ * 原实现缺省 `DEFAULT_ADMIN_PASSWORD || '<硬编码弱口令>'`，空库首次启动即用弱口令建出一个
+ * 超级管理员，且该值与 README / dev compose 同值并已入库，运维照抄即等于公开后门。现在：
  * - `NODE_ENV=production` 且未显式配置 `DEFAULT_ADMIN_PASSWORD` → **拒绝播种**并大声报错，
  *   要求运维先设置强口令环境变量（或先手工建号）后重启；
- * - 非生产环境保留便捷默认口令，便于本地开发/CI。
+ * - 非生产环境若未配置 `DEFAULT_ADMIN_PASSWORD` → **随机生成强口令**，只在启动日志里打印一次，
+ *   不落任何明文常量（便于本地开发/CI，又不会在仓库里留下可复用的默认口令）。
  *
  * @param prisma 从 Nest DI 取出的 PrismaClient 实例
  */
@@ -47,7 +62,13 @@ export async function seedAdmin(prisma: PrismaClient): Promise<void> {
       return;
     }
 
-    const password = envPassword || 'admin123';
+    /**
+     * 口令来源：优先环境变量；非生产未配置则**随机生成强口令**（不落明文常量）。
+     * 随机口令只在下面的启动日志里打印**一次**，供开发者首次登录，之后请自行改密。
+     * 用 crypto.randomBytes 而非 Math.random：前者是密码学安全随机源。
+     */
+    const password = envPassword || randomStrongPassword();
+    const generated = !envPassword;
 
     await prisma.user.create({
       data: {
@@ -60,7 +81,10 @@ export async function seedAdmin(prisma: PrismaClient): Promise<void> {
     });
 
     console.log('[seed] 已创建默认管理员账号:', username);
-    if (isProd && envPassword) {
+    if (generated) {
+      // 仅非生产会走到这里；口令只在此处打印一次，绝不写进源码/配置
+      console.warn('[seed] 未配置 DEFAULT_ADMIN_PASSWORD，已随机生成管理员初始口令（仅显示一次，请立即保存并登录后修改）：', password);
+    } else {
       console.warn('[seed] 默认管理员使用环境变量口令创建；请登录后立即修改为独立强口令。');
     }
   } catch (e) {

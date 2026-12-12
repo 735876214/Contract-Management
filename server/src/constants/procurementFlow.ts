@@ -1,3 +1,4 @@
+import { PROCUREMENT_TASK_STATUS_LABELS } from '@cms/calc/procurement-status';
 import { BadRequestException } from '@nestjs/common';
 // 合同状态 code 的事实源在 ./statuses.ts（2026-10-17 解除 .mts 零依赖限制后，
 // 本文件可直接 import——nest build / ts-node 会在 emit 时把 .ts 后缀改写为 .js）
@@ -48,19 +49,7 @@ export type StageState = 'done' | 'editing' | 'locked';
  * 任务状态 → 中文展示（前端 web/src/constants/procurementWorkflow.ts 与之镜像，
  * 由 test/frontendChainParity.spec.ts 做漂移锁）。
  */
-export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
-  NOT_STARTED: '未发起',
-  LIST_EDITING: '总清单编制中',
-  PRE_MEETING_EDITING: '采前会纪要编制中',
-  NOTICE_EDITING: '采购公告编制中',
-  DOCUMENT_EDITING: '采购文件编制中',
-  RESULT_EDITING: '成交报告编制中',
-  PRICE_COMPARE_EDITING: '价格对比表编制中',
-  FRAMEWORK_EDITING: '事前报告编制中',
-  CONTRACT_EDITING: '合同编制中',
-  CONTRACT_APPROVING: '合同待签章',
-  COMPLETED: '已完成',
-};
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = PROCUREMENT_TASK_STATUS_LABELS;
 
 /** 采购类型（本项目仅此三类） */
 export const TASK_TYPES = ['FRAMEWORK', 'SINGLE', 'EMERGENCY'] as const;

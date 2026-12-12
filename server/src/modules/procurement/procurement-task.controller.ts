@@ -21,6 +21,19 @@ import { RequirePermissions } from '../../common/decorators/permissions.decorato
 import { CurrentUser, JwtUser, ProjectId } from '../../common/decorators/user.decorator';
 import { IMPORT_UPLOAD_OPTIONS } from '../../common/utils/upload-rules';
 import { sendFile } from '../../common/http/download';
+import {
+  SaveFrameworkExplanationDto,
+  SavePreMeetingMinutesDto,
+  SaveNoticeDto,
+  SaveDocumentDto,
+  SaveResultReportDto,
+  SaveBiddersDto,
+  SaveEvaluationsDto,
+  SavePriceCompareDto,
+  SaveTotalListDto,
+  CreateProcurementTaskDto,
+  UpdateProcurementTaskDto,
+} from './procurement.dto';
 
 /** 采购任务（批次二 · 任务 2.1 采购发起 + 工作流状态管理） */
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -55,10 +68,10 @@ export class ProcurementTaskController {
   }
 
   /** 保存框架协议事前说明（发布后仍可重新编辑） */
-  // @body: mapped=saveFrameworkExplanation
+  // @body: typed=inline
   @RequirePermissions('procurement:edit')
   @Put(':id/framework-explanation')
-  saveFrameworkExplanation(@Param('id') id: string, @Body() body: any) {
+  saveFrameworkExplanation(@Param('id') id: string, @Body() body: SaveFrameworkExplanationDto) {
     return this.service.saveFrameworkExplanation(id, body);
   }
 
@@ -84,10 +97,10 @@ export class ProcurementTaskController {
   }
 
   /** 保存采前会会议纪要（发布后仍可重新编辑） */
-  // @body: mapped=savePreMeetingMinutes
+  // @body: typed=inline
   @RequirePermissions('procurement:edit')
   @Put(':id/pre-meeting-minutes')
-  savePreMeetingMinutes(@Param('id') id: string, @Body() body: any) {
+  savePreMeetingMinutes(@Param('id') id: string, @Body() body: SavePreMeetingMinutesDto) {
     return this.service.savePreMeetingMinutes(id, body);
   }
 
@@ -99,10 +112,10 @@ export class ProcurementTaskController {
   }
 
   /** 保存采购公告（发布后仍可重新编辑） */
-  // @body: mapped=saveNotice
+  // @body: typed=inline
   @RequirePermissions('procurement:edit')
   @Put(':id/notice')
-  saveNotice(@Param('id') id: string, @Body() body: any) {
+  saveNotice(@Param('id') id: string, @Body() body: SaveNoticeDto) {
     return this.service.saveNotice(id, body);
   }
 
@@ -114,10 +127,10 @@ export class ProcurementTaskController {
   }
 
   /** 保存采购文件（发布后仍可重新编辑） */
-  // @body: mapped=saveDocument
+  // @body: typed=inline
   @RequirePermissions('procurement:edit')
   @Put(':id/document')
-  saveDocument(@Param('id') id: string, @Body() body: any) {
+  saveDocument(@Param('id') id: string, @Body() body: SaveDocumentDto) {
     return this.service.saveDocument(id, body);
   }
 
@@ -136,10 +149,10 @@ export class ProcurementTaskController {
   }
 
   /** 保存成交报告（发布后仍可重新编辑） */
-  // @body: mapped=saveResultReport
+  // @body: typed=inline
   @RequirePermissions('procurement:edit')
   @Put(':id/result-report')
-  saveResultReport(@Param('id') id: string, @Body() body: any) {
+  saveResultReport(@Param('id') id: string, @Body() body: SaveResultReportDto) {
     return this.service.saveResultReport(id, body);
   }
 
@@ -159,18 +172,18 @@ export class ProcurementTaskController {
   }
 
   /** 保存结构化投标单位（状态 / 投标文件 / 最终确认价 / 备注；单位与报价来自导入表，不在此改） */
-  // @body: mapped=saveBidders
+  // @body: typed=inline
   @RequirePermissions('procurement:edit')
   @Put(':id/bidders')
-  saveBidders(@Param('id') id: string, @Body() body: any) {
+  saveBidders(@Param('id') id: string, @Body() body: SaveBiddersDto) {
     return this.service.saveBidders(id, body);
   }
 
   /** 保存评标记录（全量替换：评委 / 得分 / 排名 / 结论 / 备注 / 评标时间） */
-  // @body: mapped=saveEvaluations
+  // @body: typed=inline
   @RequirePermissions('procurement:edit')
   @Put(':id/evaluations')
-  saveEvaluations(@Param('id') id: string, @Body() body: any) {
+  saveEvaluations(@Param('id') id: string, @Body() body: SaveEvaluationsDto) {
     return this.service.saveEvaluations(id, body);
   }
 
@@ -190,32 +203,32 @@ export class ProcurementTaskController {
   }
 
   /** 保存采购价格对比表（发布后仍可重新编辑） */
-  // @body: mapped=savePriceCompare
+  // @body: typed=inline
   @RequirePermissions('procurement:edit')
   @Put(':id/price-compare')
-  savePriceCompare(@Param('id') id: string, @Body() body: any) {
+  savePriceCompare(@Param('id') id: string, @Body() body: SavePriceCompareDto) {
     return this.service.savePriceCompare(id, body);
   }
 
   /** 保存总采购清单（全量替换；含基础库/字典/控制价校验与单位同步） */
-  // @body: mapped=saveTotalList
+  // @body: typed=inline
   @RequirePermissions('procurement:edit')
   @Put(':id/total-list')
-  saveTotalList(@Param('id') id: string, @Body() body: any) {
+  saveTotalList(@Param('id') id: string, @Body() body: SaveTotalListDto) {
     return this.service.saveTotalList(id, body?.items ?? []);
   }
 
-  // @body: mapped=create
+  // @body: typed=inline
   @RequirePermissions('procurement:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string) {
+  create(@Body() body: CreateProcurementTaskDto, @ProjectId() projectId: string) {
     return this.service.create(body, projectId);
   }
 
-  // @body: mapped=update
+  // @body: typed=inline
   @RequirePermissions('procurement:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any) {
+  update(@Param('id') id: string, @Body() body: UpdateProcurementTaskDto) {
     return this.service.update(id, body);
   }
 

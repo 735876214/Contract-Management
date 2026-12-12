@@ -2,7 +2,9 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { num } from '@cms/calc/numeric';
 import { localDayKey } from '@cms/calc/time';
-import { assertInProject, assertVersion, buildResult, paginate, versionedUpdate } from '../../common/utils/helpers';
+import { assertInProject, assertVersion, versionedUpdate } from '../../common/utils/helpers';
+import { trimOrNull } from '../../common/services/import-row-kit';
+import { listQuery } from '../../common/services/list-query.service';
 import { pagedAll } from '../../common/utils/paged';
 import { round2 } from '@cms/calc/money';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
@@ -63,7 +65,6 @@ export class AssetService {
   }
 
   async findAll(query: any = {}, projectId: string, maxPageSize = 500) {
-    const { skip, take } = paginate(query, maxPageSize);
     const where: any = { projectId };
     const kw = keywordWhere(['name', 'spec', 'receiveUnit'], query.keyword);
     if (kw) where.OR = kw.OR;
@@ -71,15 +72,16 @@ export class AssetService {
     if (sourceFilter) where.sourceCode = sourceFilter;
     if (query.categoryL1Code) where.categoryL1Code = query.categoryL1Code;
     if (query.categoryFocusCode) where.categoryFocusCode = query.categoryFocusCode;
-    const [list, total] = await Promise.all([
-      this.prisma.assetLedger.findMany({
-        where, skip, take,
+    return listQuery(
+      this.prisma.assetLedger,
+      {
+        where,
         orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
         include: { supplier: { select: { name: true } } },
-      }),
-      this.prisma.assetLedger.count({ where }),
-    ]);
-    return buildResult(list, total, query, maxPageSize);
+      },
+      query,
+      maxPageSize,
+    );
   }
 
   /**
@@ -339,12 +341,12 @@ export class AssetService {
             categoryL1Code,
             categoryFocusCode: codeOf(catFocus, r['资产类别（重点关注）']),
             name,
-            spec: String(r['规格型号'] ?? '').trim() || null,
+            spec: trimOrNull(r['规格型号']),
             unit: codeOf(unit, r['单位']),
             qty,
             price,
-            receiveUnit: String(r['领用单位/部门'] ?? '').trim() || null,
-            responsible: String(r['责任人'] ?? '').trim() || null,
+            receiveUnit: trimOrNull(r['领用单位/部门']),
+            responsible: trimOrNull(r['责任人']),
             inUseQty: num(r['在用数量']),
             idleQty: num(r['闲置数量']),
             scrapQty: num(r['报废数量']),
@@ -352,7 +354,7 @@ export class AssetService {
             turnoverCount,
             originalPrice: num(r['原值单价']),
             transferOutPrice: num(r['调出物资本项目进场时单价']),
-            remark: String(r['备注'] ?? '').trim() || null,
+            remark: trimOrNull(r['备注']),
           },
         };
       },

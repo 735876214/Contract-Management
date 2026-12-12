@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import { Response } from 'express';
 import { DocTemplateService } from './doc-template.service';
+import { CreateDocTemplateDto, UpdateDocTemplateDto } from './doc-template.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -44,17 +45,17 @@ export class DocTemplateController {
     return this.service.findOne(id);
   }
 
-  // @body: pickFields=DOC_EXCEL_FIELDS
+  // @body: typed=inline
   @RequirePermissions('template:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string, @CurrentUser() user: any) {
+  create(@Body() body: CreateDocTemplateDto, @ProjectId() projectId: string, @CurrentUser() user: any) {
     return this.service.create(body, projectId, user);
   }
 
-  // @body: pickFields=DOC_EXCEL_FIELDS
+  // @body: typed=inline
   @RequirePermissions('template:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any) {
+  update(@Param('id') id: string, @Body() body: UpdateDocTemplateDto) {
     return this.service.update(id, body);
   }
 

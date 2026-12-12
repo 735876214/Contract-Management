@@ -18,9 +18,9 @@ import { AiService, AnalyticsService, ChatRunService, listAiPrompts, renderAiPro
 import { listContextDocs, renderContextDoc } from '../ai-insight/index.ts';
 import { AiSettingService } from '../ai-core/ai-setting.service.ts';
 import type { AiSettingInput, AiSettingTestInput } from '../ai-core/ai-setting.service.ts';
-import { RegisterService, type RegisterConfirmInput } from '../ai-fill/index.ts';
+import { RegisterService, type RegisterConfirmInput, AgentService } from '../ai-fill/index.ts';
 import { ReportService } from '../ai-insight/index.ts';
-import { AnomalyService, type PaymentAnomalyQuery } from '../ai-insight/index.ts';
+import { AnomalyService, type PaymentAnomalyQuery, AlertsService, type SupplierAlertResult, AiBaseService } from '../ai-insight/index.ts';
 import { QuoteService, type QuoteAnomalyQuery } from '../ai-fill/index.ts';
 import { FulfillmentService, type FulfillmentAnomalyQuery } from '../ai-fill/index.ts';
 import { ScmService, type ScmAnalysisQuery } from '../ai-insight/index.ts';
@@ -83,6 +83,9 @@ export class AiController {
     private register: RegisterService,
     private report: ReportService,
     private anomaly: AnomalyService,
+    private alerts: AlertsService,
+    private aiBase: AiBaseService,
+    private agent: AgentService,
     private quote: QuoteService,
     private fulfillment: FulfillmentService,
     private scm: ScmService,
@@ -442,6 +445,136 @@ export class AiController {
     @CurrentUser() user: JwtUser,
   ) {
     return this.fulfillment.fulfillment(query || {}, projectId, user);
+  }
+
+  /**
+   * 供应商主数据异常预警（课题 1-9 供应商认证/状态异常 + 2-9 重复建档）——**只读**。
+   *
+   * 权限：路由层 `ai:view`；命中项带供应商主数据，service 里再要 `contract:view`。
+   * 覆盖当前字段能判定的项：停用供应商仍有未完成合同、关键主数据缺失、疑似重复建档。
+   * （资质到期需先加资质子表，当前字段无法判定，服务不臆造「有效期」数据。）
+   */
+  @RequirePermissions('ai:view')
+  @Get('alerts/supplier')
+  supplierAlerts(@ProjectId() projectId: string, @CurrentUser() user: JwtUser): Promise<SupplierAlertResult> {
+    return this.alerts.supplierAlerts(projectId, user);
+  }
+
+  /**
+   * **语义检索（列 5）**：向量 + 关键词混合检索，按 source 域限定（supplier/contract/material…）。
+   * 只读；未配 embedding → 降级为关键词（note 会说明）。权限：路由 ai:view，service contract:view。
+   */
+  @RequirePermissions('ai:view')
+  @Get('search')
+  semanticSearch(
+    @Query() query: { source?: string; q?: string; limit?: number },
+    @ProjectId() projectId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.aiBase.semanticSearch({ source: query?.source, query: query?.q, limit: query?.limit }, projectId, user);
+  }
+
+  /**
+   * **索引回填（列 5/6）**：把来源域业务文本重新向量化写入 AiEmbedding。写的是底座自有表。
+   * 权限：system:config（会写入底座）。未配向量能力 → 跳过并说明。
+   */
+  @RequirePermissions('ai:view')
+  @Post('search/reindex')
+  // @body: typed=inline
+  reindex(
+    @Body() body: { source?: string },
+    @ProjectId() projectId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.aiBase.reindex({ source: body?.source }, projectId, user);
+  }
+
+  /**
+   * **供应商签约额画像（列 7）**：纯聚合，不需要模型。权限：路由 ai:view，service contract:view。
+   */
+  @RequirePermissions('ai:view')
+  @Get('profile/supplier')
+  supplierProfile(
+    @Query() query: { limit?: number; sortBy?: 'amount' | 'count' | 'key' },
+    @ProjectId() projectId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.aiBase.supplierProfile({ limit: query?.limit, sortBy: query?.sortBy }, projectId, user);
+  }
+
+  /**
+   * **结算额趋势预测（列 8）**：确定性统计预测（默认线性趋势），外推下一期。
+   * 权限：路由 ai:view，service contract:view。无数据返回 note，不吐假 0。
+   */
+  @RequirePermissions('ai:view')
+  @Get('forecast/settlement')
+  settlementForecast(
+    @Query() query: { method?: string; window?: number; period?: number },
+    @ProjectId() projectId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.aiBase.settlementForecast(
+      { method: query?.method as any, window: query?.window, period: query?.period },
+      projectId,
+      user,
+    );
+  }
+
+  /**
+   * **内容安全（列 3）**：扫描/脱敏正文里的敏感信息（身份证/手机/银行账号/信用代码/邮箱）。
+   * 纯规则识别，不调模型。`mode=scan` 只报命中，`mode=redact` 返回脱敏正文。权限：ai:view。
+   */
+  @RequirePermissions('ai:view')
+  @Post('content/redact')
+  // @body: typed=inline
+  contentRedact(@Body() body: { text?: string; mode?: 'scan' | 'redact' }, @CurrentUser() user: JwtUser) {
+    return this.aiBase.redactContent({ text: body?.text, mode: body?.mode }, user);
+  }
+
+  /**
+   * **供应商推荐排序（列 10）**：按特征加权打分（当前合作规模有数据，其余缺失如实标注）。
+   * 只读、规则打分、不调模型。权限：路由 ai:view，service contract:view。
+   */
+  @RequirePermissions('ai:view')
+  @Get('recommend/supplier')
+  recommendSupplier(
+    @Query() query: { limit?: number },
+    @ProjectId() projectId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.aiBase.recommendSuppliers({ limit: query?.limit }, projectId, user);
+  }
+
+  /**
+   * **Agent 计划（列 11）**：提交一份步骤计划，校验工具白名单/必填参数，返回是否需要确认与令牌。
+   * 只做校验、不执行；写操作必须拿到 confirmToken 再调 execute。权限：ai:use。
+   */
+  @RequirePermissions('ai:use')
+  @Post('agent/plan')
+  // @body: typed=inline
+  agentPlan(@Body() body: { steps?: Array<{ tool: string; args: Record<string, unknown> }> }) {
+    return this.agent.plan(Array.isArray(body?.steps) ? body!.steps : []);
+  }
+
+  /**
+   * **Agent 执行（列 11）**：执行一份计划。写工具必须带与计划指纹一致的 `confirmToken`，
+   * 且只走 owner 模块写入原语（SupplierService.create）。全程由 operation-log 拦截器留痕。
+   * 权限：路由 ai:use，service 另需 supplier:create。
+   */
+  @RequirePermissions('ai:use')
+  @Post('agent/execute')
+  // @body: typed=inline
+  agentExecute(
+    @Body() body: { steps?: Array<{ tool: string; args: Record<string, unknown> }>; confirmToken?: string },
+    @ProjectId() projectId: string,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return this.agent.execute(
+      Array.isArray(body?.steps) ? body!.steps : [],
+      String(body?.confirmToken ?? ''),
+      projectId,
+      user,
+    );
   }
 
   /**

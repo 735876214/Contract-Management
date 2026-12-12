@@ -76,7 +76,12 @@ const AI_ROOT_WRITE_ALLOWLIST = new Set();
  * `Contract` / `ContractMaterial` / `MaterialBase` 这些别人的表。P4 拆模块后 mdoule 名变了，
  * 这里按路径放行（而不是按文件名），避免"任意目录放个同名文件就自动豁免"。
  */
-const AI_WRITE_PATH_ALLOWLIST = new Set(['server/src/modules/ai-fill/register.service.ts']);
+const AI_WRITE_PATH_ALLOWLIST = new Set([
+  'server/src/modules/ai-fill/register.service.ts',
+  // 阶段 4 Agent 自主执行：执行写工具时只走 SupplierService.create（owner 的写入原语，与 register 同口径），
+  // 不绕过业务校验；两阶段人确认 + 计划指纹在 ai-core/agent/agent-framework.ts 锁死。
+  'server/src/modules/ai-fill/agent/agent.service.ts',
+]);
 const AI_FACT_MODELS = new Set([
   'contract',
   'settlement',

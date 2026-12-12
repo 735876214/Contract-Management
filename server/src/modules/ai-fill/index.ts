@@ -12,3 +12,5 @@ export { QuoteService } from './quote/quote.service.ts';
 export type { QuoteAnomalyQuery } from './quote/quote.service.ts';
 export { RegisterService } from './register.service.ts';
 export type { RegisterConfirmInput } from './register.service.ts';
+export { AgentService, AGENT_TOOLS } from './agent/agent.service.ts';
+export type { AgentPlanResult, AgentExecuteResult } from './agent/agent.service.ts';

@@ -73,3 +73,16 @@ backups/
 # MCP 服务端的本地导出/下载产物
 mcp/exports/
 mcp/exports-e2e/
+
+# 本地临时脚本 / WPS 文档清理产物 / 扫描缓存（2026-12-06 审计：曾被散落在仓库根，误 add 会污染提交）
+.tmp_*.ps1
+.tmp_delete.ps1
+.tmp_plan.ps1
+wps_*.ps1
+wps_*.csv
+WPS重复文件清理清单_*.xlsx
+.dup_scan/
+server/.tmp-templates/
+
+# DSH / MCP 本机运行时缓存（esbuild 编译缓存等上百 MB，绝不入库）
+.local/

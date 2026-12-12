@@ -22,6 +22,7 @@ import {
 } from '@/utils/frameworkExplanation';
 // 询价最低价规则收敛到统一引擎（前后端单一实现，避免前端 Math.min 与服务端口径漂移）
 import { lowestPriceSuppliers } from '@cms/calc/procurement';
+import { TextArea } from '@/components/controls';
 
 /** 采购任务行（列表精简） */
 interface TaskRow {
@@ -458,13 +459,12 @@ export default function FrameworkExplanation() {
   ) => (
     <Card size="small" title={label}>
       {editable ? (
-        <Input.TextArea
+        <TextArea
           rows={rows}
           value={form[field]}
           maxLength={5000}
           placeholder={`请填写${label}`}
-          onChange={(e) => patchForm({ [field]: e.target.value } as Partial<ExplanationForm>)}
-        />
+          onChange={(e) => patchForm({ [field]: e.target.value } as Partial<ExplanationForm>)} style={{ width: '100%' }} />
       ) : (
         <div style={{ whiteSpace: 'pre-wrap', color: form[field] ? undefined : 'var(--cms-muted-soft)' }}>
           {form[field] || '（待填写）'}

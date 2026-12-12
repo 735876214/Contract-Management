@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, Checkbox, Col, DatePicker, Dropdown, Form, Input, Popover, Row, Select, Space, Table, Tag, Tooltip } from 'antd';
+import { Alert, Badge, Button, Checkbox, Col, DatePicker, Dropdown, Form, Input, Popover, Row, Select, Space, Table, Tag, Tooltip } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import type { FormInstance } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -20,6 +20,7 @@ import { usePermission } from '@/hooks/usePermission';
 import { columnKeyOf, filterVisibleColumns } from '@/utils/listColumns';
 import EmptyState from '@/components/EmptyState';
 import MobileCardList from '@/components/MobileCardList';
+import { formatDateTimeMinute } from '@/utils/date';
 
 /**
  * 采购六模块通用「标准列表页」（筛选区 + 工具栏 + 数据表格 + 分页）：
@@ -264,6 +265,8 @@ export default function ModuleListPage<TRow extends ModuleListRowLike = ModuleLi
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [loading, setLoading] = useState(false);
+  /** 取数失败：表内显示可重试的错误态（此前仅静默清空，用户以为「没有数据」） */
+  const [error, setError] = useState(false);
   const [expanded, setExpanded] = useState(false);
   /** 已提交的筛选值（查询/重置时更新） */
   const [committed, setCommitted] = useState<Record<string, any>>({});
@@ -347,6 +350,7 @@ export default function ModuleListPage<TRow extends ModuleListRowLike = ModuleLi
           const nextTotal = Number(res?.total ?? res?.data?.total ?? 0) || 0;
           setRows(list);
           setTotal(nextTotal);
+          setError(false);
           // 末页被删空后自动回落到最后一页（第 17~20 轮审计 P3-10：
           // 原来停在空页，看起来像「数据全没了」，得手动点回上一页）
           const maxPage = Math.max(1, Math.ceil(nextTotal / pageSize));
@@ -357,6 +361,7 @@ export default function ModuleListPage<TRow extends ModuleListRowLike = ModuleLi
           if (seq !== fetchSeqRef.current) return;
           setRows([]);
           setTotal(0);
+          setError(true);
         })
         .finally(() => {
           if (seq === fetchSeqRef.current) setLoading(false);
@@ -448,7 +453,7 @@ export default function ModuleListPage<TRow extends ModuleListRowLike = ModuleLi
             className: 'col-secondary',
             render: (_v, row) => {
               const r = row as unknown as ModuleListRow;
-              return r.module?.publishedAt ? dayjs(r.module.publishedAt).format('YYYY-MM-DD HH:mm') : '-';
+return r.module?.publishedAt ? formatDateTimeMinute(r.module.publishedAt) : '-';
             },
           },
         ] as ColumnsType<TRow>)
@@ -585,7 +590,7 @@ export default function ModuleListPage<TRow extends ModuleListRowLike = ModuleLi
   const renderControl = (f: ModuleListFilterField) => {
     if (f.render) return f.render();
     if (f.control === 'dateRange') {
-      return <DatePicker.RangePicker style={{ width: '100%' }} allowEmpty={[false, false]} />;
+      return <DatePicker.RangePicker format="YYYY-MM-DD" style={{ width: '100%' }} allowEmpty={[false, false]} />;
     }
     if (f.control === 'select') {
       return (
@@ -706,7 +711,19 @@ export default function ModuleListPage<TRow extends ModuleListRowLike = ModuleLi
                 },
               }
             : {})}
-          locale={{ emptyText: <EmptyState compact description={emptyText ?? '暂无数据'} /> }}
+          locale={{
+            emptyText: error ? (
+              <Alert
+                type="error"
+                showIcon
+                message="数据加载失败"
+                description="请稍后重试；若持续失败，请检查网络或联系管理员。"
+                action={<Button size="small" onClick={() => fetchRows(committed)}>重试</Button>}
+              />
+            ) : (
+              <EmptyState compact description={emptyText ?? '暂无数据'} />
+            ),
+          }}
           pagination={{
             current: page,
             pageSize,

@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { PaymentProcedureService } from './payment-procedure.service';
+import { CreatePaymentProcedureDto, UpdatePaymentProcedureDto } from './payment-procedure.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -27,17 +28,17 @@ export class PaymentProcedureController {
     return this.service.findOne(id);
   }
 
-  // @body: pickFields=FIELDS
+  // @body: typed=inline
   @RequirePermissions('payment:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string, @CurrentUser() user: any) {
+  create(@Body() body: CreatePaymentProcedureDto, @ProjectId() projectId: string, @CurrentUser() user: any) {
     return this.service.create(body, projectId, user);
   }
 
-  // @body: pickFields=FIELDS
+  // @body: typed=inline
   @RequirePermissions('payment:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any) {
+  update(@Param('id') id: string, @Body() body: UpdatePaymentProcedureDto) {
     return this.service.update(id, body);
   }
 

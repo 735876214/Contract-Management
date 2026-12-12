@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res, UploadedFi
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { AssetService } from './asset.service';
+import { CreateAssetDto, UpdateAssetDto } from './asset.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -61,17 +62,17 @@ export class AssetController {
     return this.service.importAssets(file.buffer, projectId, { fileName: file?.originalname, user, validateOnly: true });
   }
 
-  // @body: pickFields=ASSET_FIELDS
+  // @body: typed=inline
   @RequirePermissions('asset:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string) {
+  create(@Body() body: CreateAssetDto, @ProjectId() projectId: string) {
     return this.service.create(body, projectId);
   }
 
-  // @body: pickFields=ASSET_FIELDS
+  // @body: typed=inline
   @RequirePermissions('asset:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  update(@Param('id') id: string, @Body() body: UpdateAssetDto, @ProjectId() projectId: string) {
     return this.service.update(id, body, projectId);
   }
 

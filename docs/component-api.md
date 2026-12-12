@@ -18,6 +18,24 @@
 
 内部用 `useDictStore.ensure(typeCode)` 自动拉取并缓存；`showSearch` + `optionFilterProp="label"`。
 
+### 统一表单控件层（`web/src/components/controls/`）
+
+同一类型控件**只有一个实现 + 一套默认值**，消除各页各写 `precision` / `min` / `placeholder` / `format` / `width` 的漂移。默认口径集中在 [`controls/constants.ts`](../web/src/components/controls/constants.ts)（`DATE_FORMAT`/`MONTH_FORMAT`/`YEAR_FORMAT`/`MONEY_PRECISION`/`QTY_PRECISION`/`PLACEHOLDER`），改口径只改该文件。先例是 `DictSelect`。
+
+| 组件 | 关键默认 | 说明 |
+|---|---|---|
+| `MoneyInput` | `precision=2`、千分位、placeholder 空 | 金额；传 `precision={4}` 表示单价等 hi-precision |
+| `QtyInput` | `precision=0`（整数）、placeholder 空 | 数量 |
+| `NumInput` | 不预设 precision、placeholder 空 | 通用数字 |
+| `DateField` | `picker='date'` 时 `format=YYYY-MM-DD`；`month`→`YYYY-MM`；`year`→`YYYY` | 日期；picker 与其余 props 派生自 antd `DatePickerProps` |
+| `SelectField` | `allowClear`、`showSearch`（按 label 过滤）、placeholder「请选择」 | 下拉 |
+| `TextInput` / `TextArea` | placeholder「请输入」；`TextArea` 默认 3 行 | 文本 / 多行文本 |
+
+**宽度：不强制满宽。** 控件默认给 `width: '100%'`，这只是「放进 `Form.Item` / 栅格列里自适应」的便利默认，**不是强制值**——实现为 `{ ...FULL_WIDTH, ...style }`，使用方传入的 `style` 恒优先。
+因此紧凑工具条、表格内联、定宽场景**直接传** `style={{ width: 130 }}` 等即可，控件不会覆盖上去；**页面无需也不应再为满宽重复写 `style={{ width: '100%' }}`**（满宽由控件层统一负责）。
+
+所有控件透传 antd 对应 props（受控/非受控与原生一致），可直接把 `<InputNumber/>` 换成 `<MoneyInput/>` 而行为不变。
+
 ### ErrorBoundary
 `web/src/components/ErrorBoundary.tsx` — 类组件，`getDerivedStateFromError` + `componentDidCatch`。
 出错渲染 `Result status="error"` + 「重试」/「刷新页面」。挂在 `main.tsx` 最外层。

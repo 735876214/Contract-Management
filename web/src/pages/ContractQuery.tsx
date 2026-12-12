@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { formatMoney, formatNumber } from '@/utils/money';
-import { Alert, Button, Card, DatePicker, Descriptions, Form, Input, Modal, Progress, Space, Tag, Timeline, Upload } from 'antd';
+import { formatMoney, formatNumber, formatDateTime } from '@/utils/money';
+import { Alert, Button, Card, Descriptions, Form, Input, Modal, Progress, Space, Tag, Timeline, Upload } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { ExportOutlined, FileProtectOutlined, FileWordOutlined, UploadOutlined, PlusSquareOutlined, RollbackOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -12,8 +12,9 @@ import SupplementDraft from '@/components/contract/SupplementDraft';
 import { withToken } from '../utils/download';
 import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
+import { DateField, TextArea } from '@/components/controls';
+import { formatDayText } from '@/utils/date';
 
-const money = (v: any) => formatMoney(v);
 
 /** 状态标签（需求修正6：待签章-蓝 / 已签章-绿；历史空状态与 COMPLETED 数据按待签章展示） */
 function StatusTag({ status }: { status?: string | null }) {
@@ -233,7 +234,7 @@ export default function ContractQuery() {
       // 需求 2.1：合同类型只读展示（发布后不可修改）
       render: (v: any) => (v ? <DictTag typeCode="contract_type" value={v} /> : '-'),
     },
-    { title: '合同金额', dataIndex: 'amount', width: 140, align: 'right' as const, render: money },
+    { title: '合同金额', dataIndex: 'amount', width: 140, align: 'right' as const, render: (v: any) => formatMoney(v) },
     {
       title: '签订日期',
       dataIndex: 'signDate',
@@ -382,7 +383,7 @@ export default function ContractQuery() {
             rules={[{ required: true, message: '请选择签订日期' }]}
             extra="保存后将以本次选择的日期覆盖该合同的签订日期"
           >
-            <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="YYYY-MM-DD" />
+            <DateField format="YYYY-MM-DD" placeholder="YYYY-MM-DD" style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item
             label="签章合同文件"
@@ -409,14 +410,14 @@ export default function ContractQuery() {
                   签订日期：{String(signTarget.signDate || signTarget.signedDate).slice(0, 10)}
                 </Tag>
                 {signTarget.signedAt && (
-                  <Tag>签章时间：{String(signTarget.signedAt).slice(0, 19).replace('T', ' ')}</Tag>
+                  <Tag>签章时间：{formatDateTime(signTarget.signedAt)}</Tag>
                 )}
                 {signTarget.signedFileName && <Tag>{signTarget.signedFileName}</Tag>}
               </Space>
             </Form.Item>
           )}
           <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={2} placeholder="选填" />
+            <TextArea rows={2} placeholder="选填" style={{ width: '100%' }} />
           </Form.Item>
         </Form>
       </Modal>
@@ -557,24 +558,24 @@ function ContractQueryDetailBody({ detail }: { detail: any }) {
           <>
             <Descriptions column={size.isNarrow ? 1 : 2} size="small">
               <Descriptions.Item label="合同当前金额">
-                {money(fulfillment.currentAmount)}
+                {formatMoney(fulfillment.currentAmount)}
               </Descriptions.Item>
               <Descriptions.Item label="已收数量">
                 {qty(fulfillment.receivedQty)} / {qty(fulfillment.orderedQty)}
               </Descriptions.Item>
               <Descriptions.Item label="已结金额">
-                {money(fulfillment.settledAmount)}（{pct(fulfillment.settledRatio)}）
+                {formatMoney(fulfillment.settledAmount)}（{pct(fulfillment.settledRatio)}）
               </Descriptions.Item>
               <Descriptions.Item label="已付金额">
-                {money(fulfillment.paidAmount)}（占已结 {pct(fulfillment.paidVsSettledRatio)} / 占合同{' '}
+                {formatMoney(fulfillment.paidAmount)}（占已结 {pct(fulfillment.paidVsSettledRatio)} / 占合同{' '}
                 {pct(fulfillment.paidVsContractRatio)}）
               </Descriptions.Item>
               <Descriptions.Item label="已开票金额">
-                {money(fulfillment.invoicedAmount)}（{pct(fulfillment.invoiceRatio)}）
+                {formatMoney(fulfillment.invoicedAmount)}（{pct(fulfillment.invoiceRatio)}）
               </Descriptions.Item>
               <Descriptions.Item label="未收数量 / 待结 / 未付">
-                {qty(fulfillment.remainingToReceiveQty)} / {money(fulfillment.remainingToSettleAmount)} /{' '}
-                {money(fulfillment.unpaidAmount)}
+                {qty(fulfillment.remainingToReceiveQty)} / {formatMoney(fulfillment.remainingToSettleAmount)} /{' '}
+                {formatMoney(fulfillment.unpaidAmount)}
               </Descriptions.Item>
             </Descriptions>
             {fulfillment.receivedRatio != null && (
@@ -611,10 +612,10 @@ function ContractQueryDetailBody({ detail }: { detail: any }) {
         </Descriptions.Item>
         {detail.signedAt && (
           <Descriptions.Item label="签章操作时间">
-            {String(detail.signedAt).slice(0, 19).replace('T', ' ')}
+            {formatDateTime(detail.signedAt)}
           </Descriptions.Item>
         )}
-        <Descriptions.Item label="合同金额">{money(detail.amount)}</Descriptions.Item>
+        <Descriptions.Item label="合同金额">{formatMoney(detail.amount)}</Descriptions.Item>
         <Descriptions.Item label="执行状态">
           {detail.execStatus ? <DictTag typeCode="contract_execution_status" value={detail.execStatus} /> : '-'}
         </Descriptions.Item>
@@ -632,7 +633,7 @@ function ContractQueryDetailBody({ detail }: { detail: any }) {
           <Descriptions.Item label="签章备注">{detail.signedRemark}</Descriptions.Item>
         )}
         <Descriptions.Item label="创建时间">
-          {detail.createdAt ? String(detail.createdAt).slice(0, 19).replace('T', ' ') : '-'}
+          {formatDateTime(detail.createdAt)}
         </Descriptions.Item>
         <Descriptions.Item label="备注">{detail.remark || '-'}</Descriptions.Item>
       </Descriptions>
@@ -676,7 +677,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
     try {
       await contractApi.updateMilestone(contractId, m.id, {
         statusCode: 'DONE',
-        actualDate: dayjs().format('YYYY-MM-DD'),
+        actualDate: formatDayText(dayjs()),
         version: m.version,
       });
       load();
@@ -764,7 +765,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
             <Input placeholder="节点名" style={{ width: 140 }} />
           </Form.Item>
           <Form.Item name="planDate">
-            <DatePicker placeholder="计划日期" style={{ width: 130 }} />
+            <DateField format="YYYY-MM-DD" placeholder="计划日期" style={{ width: 130 }} />
           </Form.Item>
           <Form.Item name="owner">
             <Input placeholder="责任人" style={{ width: 110 }} />
@@ -791,7 +792,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
                   <Input placeholder="节点名" style={{ width: 130 }} size="small" />
                 </Form.Item>
                 <Form.Item name="planDate">
-                  <DatePicker placeholder="计划日期" style={{ width: 130 }} size="small" />
+                  <DateField format="YYYY-MM-DD" placeholder="计划日期" style={{ width: 130 }} size="small" />
                 </Form.Item>
                 <Form.Item name="owner">
                   <Input placeholder="责任人" style={{ width: 100 }} size="small" />

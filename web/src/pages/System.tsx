@@ -5,6 +5,7 @@ import { message } from '@/utils/antdStatic';
 import { PlusOutlined, ReloadOutlined, DeleteOutlined } from '@ant-design/icons';
 import { systemApi } from '@/api/auth';
 import { useTable } from '@/hooks/useTable';
+import { TextArea } from '@/components/controls';
 
 const STATUS_TAG = (v: any) => (v === 1 || v === '1' ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>);
 
@@ -281,7 +282,7 @@ function RolesTab() {
         <Form form={form} layout="vertical">
           <Form.Item name="code" label="角色编码" rules={[{ required: true }]}><Input disabled={!!editing} /></Form.Item>
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+          <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
           <Form.Item label="权限">
             <Tree
               checkable
@@ -680,8 +681,10 @@ function LogsPage() {
           columns={[
             { title: '用户名', dataIndex: 'username', width: 160 },
             { title: 'IP', dataIndex: 'ip', width: 160 },
-            { title: '结果', dataIndex: 'result', width: 120, render: (v: any) => <Tag color={v === '成功' || v === 1 ? 'green' : 'red'}>{v}</Tag> },
-            { title: '时间', dataIndex: 'time', width: 200 },
+            // 后端 LoginLog.result 取值是 'SUCCESS' / 'FAIL'（log.service.login 默认 'SUCCESS'），不是中文/数字
+            { title: '结果', dataIndex: 'result', width: 120, render: (v: any) => (v === 'SUCCESS' ? <Tag color="green">成功</Tag> : <Tag color="red">失败</Tag>) },
+            // 后端字段是 createdAt（不是 time）
+            { title: '时间', dataIndex: 'createdAt', width: 200, render: (v: any) => formatDateTime(v) },
           ]}
         />
       </Card>

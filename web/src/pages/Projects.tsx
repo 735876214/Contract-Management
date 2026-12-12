@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { formatAmount } from '@/utils/money';
+import { formatAmount, formatDateTime } from '@/utils/money';
 import { useAuthStore } from '@/store/auth';
-import { Card, Table, Button, Form, Input, InputNumber, Space, Modal, Select, Popconfirm, Tag, Row, Col, DatePicker } from 'antd';
+import { Card, Table, Button, Form, Input, Space, Modal, Select, Popconfirm, Tag, Row, Col } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -13,6 +13,8 @@ import EditorTabPage from '@/components/editor/EditorTabPage';
 import ImportButton from '@/components/ImportButton';
 import Can from '@/components/Can';
 import DictSelect, { DictTag } from '@/components/DictSelect';
+import { DateField, MoneyInput, TextArea } from '@/components/controls';
+import { formatDayOrNull } from '@/utils/date';
 
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`） */
 const LIST_PATH = '/base/project';
@@ -108,7 +110,7 @@ function ProjectList() {
             width: 90,
             render: (_, row) => <Tag color="blue">{row.members?.length ?? 0}</Tag>,
           },
-          { title: '创建时间', dataIndex: 'createdAt', width: 170, render: (v) => v?.slice(0, 19).replace('T', ' ') },
+          { title: '创建时间', dataIndex: 'createdAt', width: 170, render: (v) => formatDateTime(v) },
           {
             title: '操作',
             width: 200,
@@ -216,9 +218,7 @@ function ProjectEditor({ seed }: { seed: unknown }) {
     const payload = {
       ...values,
       // 月度结算起始日期只取「日」（每期 = 起始日 → 下月同日的前一日）
-      settlementStartDate: values.settlementStartDate
-        ? dayjs(values.settlementStartDate).format('YYYY-MM-DD')
-        : null,
+      settlementStartDate: formatDayOrNull(values.settlementStartDate),
       // 乐观锁：编辑态必须回传 version，否则后端 assertVersion 抛 409
       version: editing ? (editing as any).version : undefined,
     };
@@ -282,7 +282,7 @@ function ProjectEditor({ seed }: { seed: unknown }) {
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="selfContractAmount" label="项目自施合同额（万元）" rules={[{ required: true }]}>
-              <InputNumber style={{ width: '100%' }} min={0} precision={2} />
+              <MoneyInput min={0} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
@@ -308,14 +308,14 @@ function ProjectEditor({ seed }: { seed: unknown }) {
               label="月度结算起始日期"
               extra="每期 = 起始日 → 下月同日的前一日；只取日期里的「日」，其余部分不参与计算。留空则按自然月（每月 1 日）"
             >
-              <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} placeholder="如 2026-01-01（即每月 1 日）" />
+              <DateField format="YYYY-MM-DD" placeholder="如 2026-01-01（即每月 1 日）" style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
             <Form.Item name="status" label="项目状态"><DictSelect typeCode="project_status" /></Form.Item>
           </Col>
           <Col xs={24}>
-            <Form.Item name="description" label="项目描述"><Input.TextArea rows={3} /></Form.Item>
+            <Form.Item name="description" label="项目描述"><TextArea rows={3} style={{ width: '100%' }} /></Form.Item>
           </Col>
         </Row>
       </Form>

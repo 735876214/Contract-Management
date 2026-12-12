@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
-import { Button, Form, Input, Select, Space, Modal, Row, Col, InputNumber, DatePicker, Upload, Alert, Table } from 'antd';
+import { Button, Form, Input, Select, Space, Modal, Row, Col, InputNumber, Upload, Alert, Table } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { PlusOutlined, ExportOutlined, ScanOutlined, InboxOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { dictApi, type DictOption } from '@/api/dict';
+import { type DictOption } from '@/api/dict';
 import { invoiceApi } from '@/api/modules';
-import { contractApi } from '@/api/business';
+
 import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import DictSelect, { DictTag } from '@/components/DictSelect';
 import SettlementLinkSelect from '@/components/SettlementLinkSelect';
@@ -16,12 +16,14 @@ import ImportButton from '@/components/ImportButton';
 import Can from '@/components/Can';
 import EditorTabPage from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
+import { useContractOptions } from '@/hooks/useContractOptions';
+import { useDictOptions } from '@/hooks/useDictOptions';
 import { usePermission } from '@/hooks/usePermission';
 import { useTabsStore } from '@/store/tabs';
 import { INVOICE_STATUS, INVOICE_EXCLUDED_STATUSES, isInvoiceTerminalStatus } from '@/constants/invoiceStatus';
 import { LIST_PATHS } from '@/constants/listPaths';
-
-const money = (v: any) => formatMoney(v);
+import { DateField, MoneyInput, TextArea } from '@/components/controls';
+import { formatDayOrNull } from '@/utils/date';
 
 /**
  * 二维码识别后新行的默认税率（百分数，13 = 13%）。
@@ -35,23 +37,9 @@ const LIST_PATH = LIST_PATHS.invoice;
 
 /** 发票管理（问题四：统一标准列表页规约） */
 export default function Invoices() {
-  const [contracts, setContracts] = useState<any[]>([]);
+  const { options: contractOptions } = useContractOptions();
   /** 筛选用字典选项 */
-  const [dicts, setDicts] = useState<Record<string, DictOption[]>>({});
-  useEffect(() => {
-    // 用轻量 options 接口：列表接口的 pageSize 上限是 500，合同超过 500 份时后续合同在下拉里会静默消失
-    contractApi.options().then((res: any) => setContracts(res || [])).catch(() => undefined);
-    const types = ['goods_category', 'invoice_type', 'invoice_status', 'invoice_review_status'];
-    Promise.all(types.map((t) => dictApi.options(t).catch(() => []))).then((lists) => {
-      const map: Record<string, DictOption[]> = {};
-      types.forEach((t, i) => (map[t] = lists[i] || []));
-      setDicts(map);
-    });
-  }, []);
-  const contractOptions = useMemo(
-    () => contracts.map((c) => ({ value: c.id, label: `${c.code} ${c.name}` })),
-    [contracts],
-  );
+  const dicts = useDictOptions(['goods_category', 'invoice_type', 'invoice_status', 'invoice_review_status']);
 
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
@@ -146,7 +134,7 @@ function InvoiceList({
           : '未关联',
     },
     { title: '开票单位', dataIndex: 'issuer', width: 200, ellipsis: true },
-    { title: '开票日期', dataIndex: 'invoiceDate', width: 120, render: (v: any) => v?.slice(0, 10) },
+    { title: '开票日期', dataIndex: 'invoiceDate', width: 120, render: (v: any) => (v ? String(v).slice(0, 10) : '-') },
     { title: '发票代码', dataIndex: 'invoiceCode', width: 140 },
     { title: '发票号码', dataIndex: 'invoiceNo', width: 160 },
     {
@@ -161,10 +149,10 @@ function InvoiceList({
       width: 160,
       render: (v: any[]) => (v?.length ? v.map((x) => x.invoiceNo || '(无号码)').join('、') : '-'),
     },
-    { title: '税前金额', dataIndex: 'amountBeforeTax', width: 140, align: 'right', render: money },
+    { title: '税前金额', dataIndex: 'amountBeforeTax', width: 140, align: 'right', render: (v: any) => formatMoney(v) },
     { title: '税率', dataIndex: 'taxRatePct', width: 90, align: 'right', render: (v: any) => (v == null ? '-' : `${Number(v).toFixed(2)}%`) },
-    { title: '含税金额', dataIndex: 'amountWithTax', width: 140, align: 'right', render: money },
-    { title: '发票收取时间', dataIndex: 'receiveDate', width: 130, render: (v: any) => v?.slice(0, 10) },
+    { title: '含税金额', dataIndex: 'amountWithTax', width: 140, align: 'right', render: (v: any) => formatMoney(v) },
+    { title: '发票收取时间', dataIndex: 'receiveDate', width: 130, render: (v: any) => (v ? String(v).slice(0, 10) : '-') },
     { title: '发票信息审核', dataIndex: 'reviewStatus', width: 130, render: (v: any) => <DictTag typeCode="invoice_review_status" value={v} /> },
     { title: '责任人', dataIndex: 'responsiblePerson', width: 120 },
     { title: '财务移交情况', dataIndex: 'financeTransferStatus', width: 130, render: (v: any) => <DictTag typeCode="finance_transfer_status" value={v} /> },
@@ -374,8 +362,8 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
     for (const k of ['redOf', 'redInvoices', 'contract', 'settlement']) delete (v as any)[k];
     const payload = {
       ...v,
-      invoiceDate: v.invoiceDate ? dayjs(v.invoiceDate).format('YYYY-MM-DD') : null,
-      receiveDate: v.receiveDate ? dayjs(v.receiveDate).format('YYYY-MM-DD') : null,
+      invoiceDate:formatDayOrNull(v.invoiceDate),
+      receiveDate:formatDayOrNull(v.receiveDate),
       imageUrl: images?.[0]?.url,
       images,
     };
@@ -441,7 +429,7 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
           </Col>
           <Col xs={24} md={12}><Form.Item name="settlePeriod" label="结算账期"><Input /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="issuer" label="开票单位"><Input /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="invoiceDate" label="开票日期"><DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="invoiceDate" label="开票日期"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="invoiceCode" label="发票代码"><Input /></Form.Item></Col>
           <Col xs={24} md={12}>
             <Form.Item
@@ -455,10 +443,10 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
               <Input onChange={(e) => checkNo(e.target.value)} />
             </Form.Item>
           </Col>
-          <Col xs={24} md={8}><Form.Item name="amountBeforeTax" label="税前金额" rules={isCreate ? [{ required: true, message: '请填写税前金额' }] : []}><InputNumber style={{ width: '100%' }} min={0} precision={2} /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="taxRatePct" label="税率(%)"><InputNumber style={{ width: '100%' }} min={0} max={100} step={0.01} precision={2} /></Form.Item></Col>
-          <Col xs={24} md={8}><Form.Item name="amountWithTax" label="含税金额"><InputNumber style={{ width: '100%' }} min={0} precision={2} /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="receiveDate" label="发票收取时间"><DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="amountBeforeTax" label="税前金额" rules={isCreate ? [{ required: true, message: '请填写税前金额' }] : []}><MoneyInput min={0} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="taxRatePct" label="税率(%)"><MoneyInput min={0} max={100} step={0.01} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={8}><Form.Item name="amountWithTax" label="含税金额"><MoneyInput min={0} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="receiveDate" label="发票收取时间"><DateField format="YYYY-MM-DD" style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="reviewStatus" label="发票信息审核"><DictSelect typeCode="invoice_review_status" /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="responsiblePerson" label="责任人"><Input /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="financeTransferStatus" label="财务移交情况"><DictSelect typeCode="finance_transfer_status" /></Form.Item></Col>
@@ -511,7 +499,7 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
             </Col>
           )}
           <Col xs={24}>
-            <Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item>
+            <Form.Item name="remark" label="备注"><TextArea rows={2} style={{ width: '100%' }} /></Form.Item>
           </Col>
           <Col xs={24}>
             <Form.Item label="发票影像">
