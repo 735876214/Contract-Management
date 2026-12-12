@@ -24,7 +24,7 @@ import { CurrentUser, JwtUser, ProjectId } from '../../common/decorators/user.de
 import { IMPORT_UPLOAD_OPTIONS } from '../../common/utils/upload-rules';
 import { sendFile } from '../../common/http/download';
 import { noFileImportResult, noFileImportResultLegacyNoUpdate } from '../../common/utils/import-result';
-import { SetContractStatusDto } from './contract.dto';
+import { SetContractStatusDto, CreateContractDto, UpdateContractDto } from './contract.dto';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('contracts')
@@ -286,19 +286,19 @@ export class ContractController {
     return this.contractService.changes(id);
   }
 
-  // @body: pickFields=CONTRACT_FIELDS
+  // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string, @CurrentUser() user: JwtUser) {
+  create(@Body() body: CreateContractDto, @ProjectId() projectId: string, @CurrentUser() user: JwtUser) {
     return this.contractService.create(body, projectId, user);
   }
 
-  // @body: pickFields=CONTRACT_UPDATE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Put(':id')
   update(
     @Param('id') id: string,
-    @Body() body: any,
+    @Body() body: UpdateContractDto,
     @CurrentUser() user: JwtUser,
     @ProjectId() projectId: string,
   ) {

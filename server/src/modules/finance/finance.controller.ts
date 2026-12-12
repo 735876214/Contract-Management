@@ -24,6 +24,9 @@ import {
   UpdateOverdueDto,
   CreateOverduePaymentDto,
   UpdateOverduePaymentDto,
+  UpdateContractParamsDto,
+  PreviewOverdueDto,
+  GenerateOverdueDto,
 } from './finance.dto';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -39,10 +42,10 @@ export class FinanceController {
     return this.service.contractParams(contractId, projectId);
   }
 
-  // @body: mapped=updateContractParams
+  // @body: typed=inline
   @RequirePermissions('finance:edit')
   @Put('contract-params/:contractId')
-  updateContractParams(@Param('contractId') contractId: string, @Body() body: any, @ProjectId() projectId: string) {
+  updateContractParams(@Param('contractId') contractId: string, @Body() body: UpdateContractParamsDto, @ProjectId() projectId: string) {
     return this.service.updateContractParams(contractId, body, projectId);
   }
 
@@ -103,17 +106,17 @@ export class FinanceController {
   }
 
   /** 保存前预览（编辑器里算派生列，与保存后同一套引擎） */
-  // @body: mapped=previewOverdue
+  // @body: typed=inline
   @RequirePermissions('finance:view')
   @Post('overdue-interests/preview')
-  previewOverdue(@Body() body: any, @ProjectId() projectId: string) {
+  previewOverdue(@Body() body: PreviewOverdueDto, @ProjectId() projectId: string) {
     return this.service.previewOverdue(body, projectId);
   }
 
-  // @body: mapped=generateOverdue
+  // @body: typed=inline
   @RequirePermissions('finance:edit')
   @Post('overdue-interests/generate')
-  generateOverdue(@Body() body: any, @ProjectId() projectId: string) {
+  generateOverdue(@Body() body: GenerateOverdueDto, @ProjectId() projectId: string) {
     return this.service.generateOverdueRows(body.contractId, body.settlementMonth, Number(body.materialAmount), projectId);
   }
 

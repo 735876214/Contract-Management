@@ -1,4 +1,5 @@
 import {
+  Allow,
   IsArray,
   IsBoolean,
   IsInt,
@@ -297,3 +298,61 @@ export class UpdateOverduePaymentDto {
   @IsOptional()
   version?: number;
 }
+
+/* ============================================================
+ * 第三批补充（2026-12-12）：合同资金参数 / 逾期预览 / 逾期生成
+ * 这三个端点 service 对「null=清空、''、Number() 报错、逐字段 finiteNumber」有强语义依赖，
+ * 故都用 @Allow() 放行原始值，DTO 只做最外层形状（必填 contractId、数组形状），
+ * 绝不用 @IsNumber 抢在 service 之前报另一种错 / 把 '' 提前归一。
+ * ============================================================ */
+
+/**
+ * 合同资金参数（updateContractParams）。
+ * service 读 paymentMode（null=清空）、monthlyRate（>0）、graceDays（非负整数）、interestCapRatio（非负），
+ * 各自判 null/''/Number 并给出专属报错文案 —— 全部放行原始值交 service。
+ */
+export class UpdateContractParamsDto {
+  /** 付款安排：字符串枚举（100/3382/M65_1/M65_3/CUSTOM），null 表示清空，交 service assertPaymentMode */
+  @Allow()
+  paymentMode?: unknown;
+
+  @Allow()
+  monthlyRate?: unknown;
+
+  @Allow()
+  graceDays?: unknown;
+
+  @Allow()
+  interestCapRatio?: unknown;
+}
+
+/**
+ * 逾期利息预览（previewOverdue）：body 读 contractId 与 drafts 数组，drafts 每项
+ * {id?, settlementMonth, periodSeq?, materialAmount, paymentRatio?, payableDate?, waived?}。
+ * drafts 结构复杂且 service 逐字段 finiteNumber 归一 → 用 @IsArray() 保留原数组、不逐个校验（whitelist 不遍历数组元素）。
+ */
+export class PreviewOverdueDto {
+  /** 合同 ID（service 里 String(body.contractId).trim() 后判空，必填） */
+  @IsString()
+  contractId!: string;
+
+  @IsArray()
+  @IsOptional()
+  drafts?: any[];
+}
+
+/**
+ * 生成逾期应付款项（generateOverdue）：controller 读 body.contractId / body.settlementMonth /
+ * Number(body.materialAmount)。materialAmount 用 @Allow 保留原值（Number() 与后续 finiteNumber 在 service）。
+ */
+export class GenerateOverdueDto {
+  @IsString()
+  contractId!: string;
+
+  @IsString()
+  settlementMonth!: string;
+
+  @Allow()
+  materialAmount?: unknown;
+}
+
