@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res, UploadedFi
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { PaymentService } from './payment.service';
+import { CreatePaymentRecordDto, UpdatePaymentRecordDto } from './payment.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -55,17 +56,17 @@ export class PaymentController {
     return this.service.importRecords(file.buffer, projectId, { fileName: file?.originalname, user, validateOnly: true });
   }
 
-  // @body: pickFields=RECORD_FIELDS
+  // @body: typed=inline
   @RequirePermissions('payment:edit')
   @Post('records')
-  createRecord(@Body() body: any, @ProjectId() projectId: string) {
+  createRecord(@Body() body: CreatePaymentRecordDto, @ProjectId() projectId: string) {
     return this.service.createRecord(body, projectId);
   }
 
-  // @body: pickFields=RECORD_UPDATE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('payment:edit')
   @Put('records/:id')
-  updateRecord(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  updateRecord(@Param('id') id: string, @Body() body: UpdatePaymentRecordDto, @ProjectId() projectId: string) {
     return this.service.updateRecord(id, body, projectId);
   }
 

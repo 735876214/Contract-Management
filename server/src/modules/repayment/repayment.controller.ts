@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import { Response } from 'express';
 import { RepaymentService } from './repayment.service';
+import { CreateRepaymentDto, UpdateRepaymentDto } from './repayment.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -43,17 +44,17 @@ export class RepaymentController {
     return this.service.findOne(id, projectId);
   }
 
-  // @body: normalize=normalize
+  // @body: typed=inline
   @RequirePermissions('repayment:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string) {
+  create(@Body() body: CreateRepaymentDto, @ProjectId() projectId: string) {
     return this.service.create(body, projectId);
   }
 
-  // @body: normalize=normalize
+  // @body: typed=inline
   @RequirePermissions('repayment:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  update(@Param('id') id: string, @Body() body: UpdateRepaymentDto, @ProjectId() projectId: string) {
     return this.service.update(id, body, projectId);
   }
 

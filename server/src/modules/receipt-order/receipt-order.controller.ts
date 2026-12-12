@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ReceiptOrderService } from './receipt-order.service';
+import { CreateReceiptOrderDto, UpdateReceiptOrderDto } from './receipt-order.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -90,17 +91,17 @@ export class ReceiptOrderController {
     return this.service.findOne(id, projectId);
   }
 
-  // @body: normalize=normalizeHeader
+  // @body: typed=inline
   @RequirePermissions('receipt:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string, @CurrentUser() user: any) {
+  create(@Body() body: CreateReceiptOrderDto, @ProjectId() projectId: string, @CurrentUser() user: any) {
     return this.service.create(body, projectId, user);
   }
 
-  // @body: normalize=normalizeHeader
+  // @body: typed=inline
   @RequirePermissions('receipt:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  update(@Param('id') id: string, @Body() body: UpdateReceiptOrderDto, @ProjectId() projectId: string) {
     return this.service.update(id, body, projectId);
   }
 

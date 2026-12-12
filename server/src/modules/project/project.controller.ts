@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res, UploadedFi
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { ProjectService } from './project.service';
+import { CreateProjectDto, UpdateProjectDto } from './project.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -35,10 +36,10 @@ export class ProjectController {
     return this.projectService.findOne(id, user);
   }
 
-  // @body: pickFields=PROJECT_FIELDS
+  // @body: typed=inline
   @RequirePermissions('project:edit')
   @Post()
-  create(@Body() body: any) {
+  create(@Body() body: CreateProjectDto) {
     return this.projectService.create(body);
   }
 
@@ -60,10 +61,10 @@ export class ProjectController {
     return this.projectService.importProjects(file.buffer, { fileName: file?.originalname, user, validateOnly: true });
   }
 
-  // @body: pickFields=PROJECT_FIELDS
+  // @body: typed=inline
   @RequirePermissions('project:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @CurrentUser() user: JwtUser) {
+  update(@Param('id') id: string, @Body() body: UpdateProjectDto, @CurrentUser() user: JwtUser) {
     return this.projectService.update(id, body, user);
   }
 
