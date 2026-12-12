@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { TemplateService } from './template.service';
+import { CreateTemplateDto, UpdateTemplateDto, CreateClauseDto, UpdateClauseDto } from './template.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -30,17 +31,17 @@ export class TemplateController {
     return this.templateService.clauses(query);
   }
 
-  // @body: pickFields=CLAUSE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('template:edit')
   @Post('clauses')
-  createClause(@Body() body: any, @CurrentUser() user: JwtUser) {
+  createClause(@Body() body: CreateClauseDto, @CurrentUser() user: JwtUser) {
     return this.templateService.createClause(body, user);
   }
 
-  // @body: pickFields=CLAUSE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('template:edit')
   @Put('clauses/:id')
-  updateClause(@Param('id') id: string, @Body() body: any) {
+  updateClause(@Param('id') id: string, @Body() body: UpdateClauseDto) {
     return this.templateService.updateClause(id, body);
   }
 
@@ -70,17 +71,17 @@ export class TemplateController {
     return this.templateService.versions(id);
   }
 
-  // @body: pickFields=TPL_FIELDS
+  // @body: typed=inline
   @RequirePermissions('template:edit')
   @Post()
-  create(@Body() body: any, @CurrentUser() user: JwtUser) {
+  create(@Body() body: CreateTemplateDto, @CurrentUser() user: JwtUser) {
     return this.templateService.create(body, user);
   }
 
-  // @body: pickFields=TPL_FIELDS
+  // @body: typed=inline
   @RequirePermissions('template:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @CurrentUser() user: JwtUser) {
+  update(@Param('id') id: string, @Body() body: UpdateTemplateDto, @CurrentUser() user: JwtUser) {
     return this.templateService.update(id, body, user);
   }
 

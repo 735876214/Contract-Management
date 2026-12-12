@@ -320,3 +320,49 @@ export class UpdateContractDto {
   version?: number;
 }
 
+/* ============================================================
+ * 履约节点（里程碑）+ 合同扩展信息（2026-12-12 DTO 治理 · 第七批）
+ * ============================================================ */
+
+/**
+ * 履约节点 create（milestone.service.create → normalize）。
+ * 字段对齐 MILESTONE_FIELDS = name, planDate, actualDate, owner, statusCode, remark, createdBy。
+ * ⚠️ 控制器标记原写 pickFields=CONTRACT_FIELDS，但里程碑行实际读的是 MILESTONE_FIELDS（合同主表字段不适用）；
+ * 这里以 service 为准。planDate/actualDate 用 toDate、statusCode 走枚举 → @Allow/字符串放行，语义留 service。
+ */
+export class CreateMilestoneDto {
+  @IsString() @IsOptional() name?: string;
+  @Allow() planDate?: any;
+  @Allow() actualDate?: any;
+  @IsString() @IsOptional() owner?: string;
+  @IsString() @IsOptional() statusCode?: string;
+  @IsString() @IsOptional() remark?: string;
+  @Allow() createdBy?: any;
+}
+
+/** 履约节点 update：同上 + version（assertVersion 强制，updateMilestone 用乐观锁） */
+export class UpdateMilestoneDto extends CreateMilestoneDto {
+  @IsInt() @IsOptional() version?: number;
+}
+
+/**
+ * 合同扩展信息（saveExt）：service 读取以下具体字段写入 ContractExt ——
+ * financeCode, procurementSrc, isDirectPurchase, bidName, currentPayRatio(num), settlementPayRatio(num),
+ * supplierCategory, bidStartDate, bidWinDate, disclosureDate, complaint。
+ * 全部声明，避免 whitelist 把扩展信息字段静默丢弃（否则保存扩展信息形同失效）。
+ * 比例用 num()、日期用 new Date()、枚举走 dict → @Allow/字符串放行，语义留 service。
+ */
+export class SaveContractExtDto {
+  @IsString() @IsOptional() financeCode?: string;
+  @IsString() @IsOptional() procurementSrc?: string;
+  @IsString() @IsOptional() isDirectPurchase?: string;
+  @IsString() @IsOptional() bidName?: string;
+  @Allow() currentPayRatio?: any;
+  @Allow() settlementPayRatio?: any;
+  @IsString() @IsOptional() supplierCategory?: string;
+  @Allow() bidStartDate?: any;
+  @Allow() bidWinDate?: any;
+  @Allow() disclosureDate?: any;
+  @IsString() @IsOptional() complaint?: string;
+}
+

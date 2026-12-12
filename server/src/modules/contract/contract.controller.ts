@@ -24,7 +24,7 @@ import { CurrentUser, JwtUser, ProjectId } from '../../common/decorators/user.de
 import { IMPORT_UPLOAD_OPTIONS } from '../../common/utils/upload-rules';
 import { sendFile } from '../../common/http/download';
 import { noFileImportResult, noFileImportResultLegacyNoUpdate } from '../../common/utils/import-result';
-import { SetContractStatusDto, CreateContractDto, UpdateContractDto } from './contract.dto';
+import { SetContractStatusDto, CreateContractDto, UpdateContractDto, CreateMilestoneDto, UpdateMilestoneDto, SaveContractExtDto } from './contract.dto';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('contracts')
@@ -240,25 +240,25 @@ export class ContractController {
     return this.milestoneService.list(id, projectId);
   }
 
-  // @body: pickFields=CONTRACT_FIELDS
+  // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Post(':id/milestones')
   createMilestone(
     @Param('id') id: string,
-    @Body() body: any,
+    @Body() body: CreateMilestoneDto,
     @ProjectId() projectId: string,
     @CurrentUser() user: JwtUser,
   ) {
     return this.milestoneService.create(id, body, projectId, user);
   }
 
-  // @body: pickFields=CONTRACT_UPDATE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Put(':id/milestones/:milestoneId')
   updateMilestone(
     @Param('id') id: string,
     @Param('milestoneId') milestoneId: string,
-    @Body() body: any,
+    @Body() body: UpdateMilestoneDto,
     @ProjectId() projectId: string,
   ) {
     return this.milestoneService.update(id, milestoneId, body, projectId);
@@ -311,10 +311,10 @@ export class ContractController {
     return this.contractService.remove(id, projectId);
   }
 
-  // @body: mapped=saveExt
+  // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Put(':id/ext')
-  saveExt(@Param('id') id: string, @Body() body: any) {
+  saveExt(@Param('id') id: string, @Body() body: SaveContractExtDto) {
     return this.contractService.saveExt(id, body);
   }
 

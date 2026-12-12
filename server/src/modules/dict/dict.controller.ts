@@ -15,6 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { DictService } from './dict.service';
+import { CreateDictTypeDto, UpdateDictTypeDto, CreateDictItemDto, UpdateDictItemDto } from './dict.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -35,17 +36,17 @@ export class DictController {
     return this.dictService.findTypes(query);
   }
 
-  // @body: pickFields=DICT_TYPE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('dict:edit', 'system:config')
   @Post('types')
-  createType(@Body() body: any) {
+  createType(@Body() body: CreateDictTypeDto) {
     return this.dictService.createType(body);
   }
 
-  // @body: pickFields=DICT_TYPE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('dict:edit', 'system:config')
   @Put('types/:id')
-  updateType(@Param('id') id: string, @Body() body: any) {
+  updateType(@Param('id') id: string, @Body() body: UpdateDictTypeDto) {
     return this.dictService.updateType(id, body);
   }
 
@@ -92,17 +93,17 @@ export class DictController {
     return result;
   }
 
-  // @body: pickFields=DICT_ITEM_FIELDS
+  // @body: typed=inline
   @RequirePermissions('dict:edit', 'system:config')
   @Post('items')
-  createItem(@Body() body: any) {
+  createItem(@Body() body: CreateDictItemDto) {
     return this.dictService.createItem(body);
   }
 
-  // @body: pickFields=DICT_ITEM_FIELDS
+  // @body: typed=inline
   @RequirePermissions('dict:edit', 'system:config')
   @Put('items/:id')
-  updateItem(@Param('id') id: string, @Body() body: any) {
+  updateItem(@Param('id') id: string, @Body() body: UpdateDictItemDto) {
     return this.dictService.updateItem(id, body);
   }
 

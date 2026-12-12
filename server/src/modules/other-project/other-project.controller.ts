@@ -15,6 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { OtherProjectService } from './other-project.service';
+import { CreateOtherProjectDto, UpdateOtherProjectDto } from './other-project.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -65,17 +66,17 @@ export class OtherProjectController {
     return this.otherProjectService.findOne(id);
   }
 
-  // @body: pickFields=OTHER_PROJECT_FIELDS
+  // @body: typed=inline
   @RequirePermissions('other-project:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string) {
+  create(@Body() body: CreateOtherProjectDto, @ProjectId() projectId: string) {
     return this.otherProjectService.create(body, projectId);
   }
 
-  // @body: pickFields=OTHER_PROJECT_FIELDS
+  // @body: typed=inline
   @RequirePermissions('other-project:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any) {
+  update(@Param('id') id: string, @Body() body: UpdateOtherProjectDto) {
     return this.otherProjectService.update(id, body);
   }
 

@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { SystemService } from './system.service';
+import { CreateUserDto, UpdateUserDto, CreateRoleDto, UpdateRoleDto } from './system.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -17,17 +18,17 @@ export class SystemController {
     return this.service.users(query);
   }
 
-  // @body: pickFields=USER_WRITABLE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('system:user')
   @Post('users')
-  createUser(@Body() body: any, @CurrentUser() operator: JwtUser) {
+  createUser(@Body() body: CreateUserDto, @CurrentUser() operator: JwtUser) {
     return this.service.createUser(body, operator);
   }
 
-  // @body: pickFields=USER_WRITABLE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('system:user')
   @Put('users/:id')
-  updateUser(@Param('id') id: string, @Body() body: any, @CurrentUser() operator: JwtUser) {
+  updateUser(@Param('id') id: string, @Body() body: UpdateUserDto, @CurrentUser() operator: JwtUser) {
     return this.service.updateUser(id, body, operator);
   }
 
@@ -51,17 +52,17 @@ export class SystemController {
     return this.service.roles();
   }
 
-  // @body: pickFields=ROLE_WRITABLE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('system:role', 'system:user')
   @Post('roles')
-  createRole(@Body() body: any) {
+  createRole(@Body() body: CreateRoleDto) {
     return this.service.createRole(body);
   }
 
-  // @body: pickFields=ROLE_WRITABLE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('system:role', 'system:user')
   @Put('roles/:id')
-  updateRole(@Param('id') id: string, @Body() body: any) {
+  updateRole(@Param('id') id: string, @Body() body: UpdateRoleDto) {
     return this.service.updateRole(id, body);
   }
 
