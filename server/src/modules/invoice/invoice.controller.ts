@@ -23,6 +23,7 @@ import { CurrentUser, JwtUser, ProjectId } from '../../common/decorators/user.de
 import { IMPORT_UPLOAD_OPTIONS } from '../../common/utils/upload-rules';
 import { sendFile } from '../../common/http/download';
 import { noFileImportResult, noFileImportResultLegacyNoUpdate } from '../../common/utils/import-result';
+import { CreateInvoiceDto, UpdateInvoiceDto, InvoiceBatchDto } from './invoice.dto';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('invoices')
@@ -62,17 +63,17 @@ export class InvoiceController {
     return this.service.findOne(id, projectId);
   }
 
-  // @body: pickFields=INVOICE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('invoice:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string) {
+  create(@Body() body: CreateInvoiceDto, @ProjectId() projectId: string) {
     return this.service.create(body, projectId);
   }
 
-  // @body: pickFields=INVOICE_UPDATE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('invoice:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  update(@Param('id') id: string, @Body() body: UpdateInvoiceDto, @ProjectId() projectId: string) {
     return this.service.update(id, body, projectId);
   }
 
@@ -109,10 +110,10 @@ export class InvoiceController {
     return this.service.recognize(files || []);
   }
 
-  // @body: mapped=batchCreate
+  // @body: typed=inline
   @RequirePermissions('invoice:edit')
   @Post('batch')
-  batchCreate(@Body() body: any, @ProjectId() projectId: string, @CurrentUser() user: JwtUser) {
+  batchCreate(@Body() body: InvoiceBatchDto, @ProjectId() projectId: string, @CurrentUser() user: JwtUser) {
     return this.service.batchCreate(body?.items || [], projectId, user);
   }
 

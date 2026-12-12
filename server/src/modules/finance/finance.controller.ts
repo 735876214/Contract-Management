@@ -17,6 +17,14 @@ import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { ProjectId } from '../../common/decorators/user.decorator';
 import { sendFile } from '../../common/http/download';
+import {
+  CreateFactoringDto,
+  UpdateFactoringDto,
+  CreateOverdueDto,
+  UpdateOverdueDto,
+  CreateOverduePaymentDto,
+  UpdateOverduePaymentDto,
+} from './finance.dto';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('finance')
@@ -53,17 +61,17 @@ export class FinanceController {
     sendFile(res, filename, buffer, 'xlsx');
   }
 
-  // @body: normalize=factoringPayload
+  // @body: typed=inline
   @RequirePermissions('finance:edit')
   @Post('factoring-costs')
-  createFactoring(@Body() body: any, @ProjectId() projectId: string) {
+  createFactoring(@Body() body: CreateFactoringDto, @ProjectId() projectId: string) {
     return this.service.createFactoring(body, projectId);
   }
 
-  // @body: normalize=factoringPayload
+  // @body: typed=inline
   @RequirePermissions('finance:edit')
   @Put('factoring-costs/:id')
-  updateFactoring(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  updateFactoring(@Param('id') id: string, @Body() body: UpdateFactoringDto, @ProjectId() projectId: string) {
     return this.service.updateFactoring(id, body, projectId);
   }
 
@@ -109,17 +117,17 @@ export class FinanceController {
     return this.service.generateOverdueRows(body.contractId, body.settlementMonth, Number(body.materialAmount), projectId);
   }
 
-  // @body: mapped=createOverdue
+  // @body: typed=inline
   @RequirePermissions('finance:edit')
   @Post('overdue-interests')
-  createOverdue(@Body() body: any, @ProjectId() projectId: string) {
+  createOverdue(@Body() body: CreateOverdueDto, @ProjectId() projectId: string) {
     return this.service.createOverdue(body, projectId);
   }
 
-  // @body: pickFields=PAYABLE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('finance:edit')
   @Put('overdue-interests/:id')
-  updateOverdue(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  updateOverdue(@Param('id') id: string, @Body() body: UpdateOverdueDto, @ProjectId() projectId: string) {
     return this.service.updateOverdue(id, body, projectId);
   }
 
@@ -137,17 +145,17 @@ export class FinanceController {
     return this.service.listOverduePayments(contractId, projectId);
   }
 
-  // @body: mapped=createOverduePayment
+  // @body: typed=inline
   @RequirePermissions('finance:edit')
   @Post('overdue-payments')
-  createOverduePayment(@Body() body: any, @ProjectId() projectId: string) {
+  createOverduePayment(@Body() body: CreateOverduePaymentDto, @ProjectId() projectId: string) {
     return this.service.createOverduePayment(body, projectId);
   }
 
-  // @body: pickFields=PAYMENT_FIELDS
+  // @body: typed=inline
   @RequirePermissions('finance:edit')
   @Put('overdue-payments/:id')
-  updateOverduePayment(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  updateOverduePayment(@Param('id') id: string, @Body() body: UpdateOverduePaymentDto, @ProjectId() projectId: string) {
     return this.service.updateOverduePayment(id, body, projectId);
   }
 

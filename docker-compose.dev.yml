@@ -27,7 +27,7 @@
 # 访问地址：
 #   前端（带热更新）：http://localhost:5173   ← 日常用这个
 #   后端 API 直连：  http://localhost:3000/api
-#   默认管理员：     admin / admin123（空库首次启动自动 seed）
+#   默认管理员：     admin（空库首次启动自动 seed；口令见下方 DEFAULT_ADMIN_PASSWORD 注入说明）
 #
 # 只想要数据库、前后端在宿主机跑（推荐习惯 IDE 调试时用）：
 #   docker compose -f docker-compose.dev.yml up -d postgres
@@ -126,7 +126,10 @@ services:
       # 默认不配（vite 把 /api 代理到本服务，同源）。要用独立源的页面联调时临时填
       # CORS_ORIGINS: "http://localhost:5174"
       DEFAULT_ADMIN_USERNAME: "admin"
-      DEFAULT_ADMIN_PASSWORD: "admin123"
+      # 本地开发默认口令：**不再写死在仓库里**（2026-12-11 安全审计 P0-S1：明文弱口令入库）。
+      # 从宿主机的 .env / 环境变量注入；不设时 seed 会在启动日志里随机生成一个强口令打印一次。
+      # 生产（docker-compose.yml）必须显式配置强口令，否则拒绝播种（见 server/src/seed.ts）。
+      DEFAULT_ADMIN_PASSWORD: "${DEFAULT_ADMIN_PASSWORD:-}"
       # 依赖装不动 / 太慢时可换镜像源（去掉注释）
       # npm_config_registry: "https://registry.npmmirror.com"
     volumes:

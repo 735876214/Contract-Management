@@ -8,6 +8,7 @@ import { RequirePermissions } from '../../common/decorators/permissions.decorato
 import { ProjectId, CurrentUser } from '../../common/decorators/user.decorator';
 import { IMPORT_UPLOAD_OPTIONS } from '../../common/utils/upload-rules';
 import { sendFile } from '../../common/http/download';
+import { CreateSettlementDto, UpdateSettlementDto, CreateLedgerDto, UpdateLedgerDto } from './settlement.dto';
 import { noFileImportResult, noFileImportResultLegacyNoUpdate } from '../../common/utils/import-result';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -125,17 +126,17 @@ export class SettlementController {
     return this.service.ledgerOne(id, projectId);
   }
 
-  // @body: pickFields=LEDGER_FIELDS
+  // @body: typed=inline
   @RequirePermissions('settlement:edit')
   @Post('ledger')
-  createLedger(@Body() body: any, @ProjectId() projectId: string) {
+  createLedger(@Body() body: CreateLedgerDto, @ProjectId() projectId: string) {
     return this.service.createLedger(body, projectId);
   }
 
-  // @body: pickFields=LEDGER_UPDATE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('settlement:edit')
   @Put('ledger/:id')
-  updateLedger(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  updateLedger(@Param('id') id: string, @Body() body: UpdateLedgerDto, @ProjectId() projectId: string) {
     return this.service.updateLedger(id, body, projectId);
   }
 
@@ -151,17 +152,17 @@ export class SettlementController {
     return this.service.findOne(id, projectId);
   }
 
-  // @body: pickFields=SETTLE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('settlement:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string) {
+  create(@Body() body: CreateSettlementDto, @ProjectId() projectId: string) {
     return this.service.create(body, projectId);
   }
 
-  // @body: pickFields=SETTLE_UPDATE_FIELDS
+  // @body: typed=inline
   @RequirePermissions('settlement:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  update(@Param('id') id: string, @Body() body: UpdateSettlementDto, @ProjectId() projectId: string) {
     return this.service.update(id, body, projectId);
   }
 

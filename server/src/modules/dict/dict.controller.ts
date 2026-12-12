@@ -62,7 +62,11 @@ export class DictController {
     return this.dictService.findItems(query);
   }
 
-  // 前端统一下拉数据源（无需鉴权过细，登录即可）
+  // 前端统一下拉数据源。
+  // 2026-12-12 安全审计 P3-1：原为「登录即可枚举字典」，无权限码。改为与 types/items/export 一致的
+  // OR 语义 dict:view / system:config；STAFF/PROJECT_MANAGER/ADMIN 种子角色都含 :view（见 prisma/seed.ts），
+  // MCP 的字典资源也声明了 dict:view/system:config，故此改动不会打断普通用户下拉或 MCP。
+  @RequirePermissions('dict:view', 'system:config')
   @Get('options/:typeCode')
   async options(@Param('typeCode') typeCode: string, @Query('extValue') extValue?: string) {
     const list = await this.dictService.options(typeCode, extValue);
@@ -75,6 +79,8 @@ export class DictController {
   }
 
   /** 批量获取多个字典类型 */
+  // 2026-12-12 安全审计 P3-1：同 options/:typeCode，补权限码（OR：dict:view / system:config）
+  @RequirePermissions('dict:view', 'system:config')
   @Get('options')
   async optionsBatch(@Query('types') types: string) {
     const codes = (types || '').split(',').filter(Boolean);

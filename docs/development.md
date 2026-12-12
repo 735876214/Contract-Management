@@ -82,7 +82,7 @@ curl -s localhost:3000/api/health                   # 看 redis / redisBackend �
 | `JWT_EXPIRES_IN` | `7d` | Token 有效期 |
 | `PORT` | `3000` | 后端端口 |
 | `UPLOAD_DIR` | `./uploads` | 上传目录（静态映射 `/api/files`） |
-| `DEFAULT_ADMIN_USERNAME/PASSWORD` | `admin`/`admin123` | 空库启动自动建管理员 |
+| `DEFAULT_ADMIN_USERNAME/PASSWORD` | `admin`/（未设则随机生成并打印一次；生产未设则拒绝播种） | 空库启动自动建管理员 |
 | `REDIS_URL` | 未设 | **可选**连接串（dev compose 已给 `redis://redis:6379/0`）；未设 → 进程内后端 |
 | `REDIS_KEY_PREFIX` | `cms:` | 与其它系统共用同一 Redis 实例时用来隔离键空间 |
 | `PARAM_SECRET_KEY` | 未设 | 系统参数里**密钥类值**的静态加密密钥（`openssl rand -base64 32`）。不设则明文落库并在启动时 WARN |
@@ -122,7 +122,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（140 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（141 个 spec，无 DB，**CI 门禁**） |
 | server | `npm run test:int` | **DB 集成测试**（49 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
@@ -173,6 +173,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
   | `test/apiEnvelope.spec.mts` | **统一响应信封形状锁**（错误分支与成功分支同形：`code`/`data`/`message`/`timestamp`，`data` 恒 `null`，`timestamp` 为毫秒数而非 ISO 字符串） |
   | `test/bodyWhitelist.spec.mts` | **请求体白名单门禁自守**（当前仓库通过门禁 · 负向 fixture 必须判失败 · 豁免条数不超过脚本 `MAX_ALLOW`，防止门禁退化） |
   | `test/queryLimit.spec.mts` | **列表查询上限门禁自守**（只抓「项目级无上限」findMany：顶层无 `take`、`where` 里也没有父实体键等值/in 列表；先剥注释再判定；12 个 fixture 里 8 个负向必须判失败；豁免条数只减不增） |
+  | `test/importRowKit.spec.mts` | **共享导入工具 kit 的并发/生命周期锁**（2026-12 审计）：`dictResolver` 缓存改存 `Promise`，同一字典的并发 `resolve` **只请求一次**（治缓存击穿，5000 行导入不再放大成上千次冗余查询）· 不同类型各自请求一次 · **失败不永久缓存**（rejected 后下次重试）· 可传 `ttlMs`，**过期重新拉取**（单例复用不返回陈旧字典）· `clear()` 后重新拉取 |
 | `test/metricsRegistry.spec.mts` | **报表口径单一实现锁**（2026-11-23 架构评审 P1：治「同一指标各处各算一遍」）：每个登记指标在 `server/src` 内**恰好一个** `// @metric: <id>` 标记（两处=口径分叉、零处=实现被删）· 标记文件必须等于 `constants/metrics.ts` 登记的 `impl` 且符号存在 · 无孤儿标记 · `docs/report-metrics.md` 逐行登记（三处漂移即红） |
   | `test/schemaDanglingRefs.spec.mts` | **schema 悬空引用漂移锁**（解析 `schema.prisma`，白名单豁免有意弱关联） |
   | `test/antdStaticApi.spec.mts` | **antd 静态 API 主题桥锁**（`web/src` 不得再从 antd 直接引入静态 `message`；`App.tsx` 必须把 `App.useApp().message` 绑到 `utils/antdStatic.ts`；静态 `Modal.xxx` 必须为 0） |
@@ -517,7 +518,7 @@ antd 会留占位行与隐藏浮层；② 打字要用 `Input.dispatchKeyEvent{t
   2026-11-22 两批清理：先清未用变量/导入（server 44→0、web 73→20），再逐个人工判断
   `react-hooks/exhaustive-deps` 的 20 条依赖数组（web 20→0），故现在没有「冻结存量」了。
   关掉的规则及理由写在各自的 `eslint.config.mjs` 里（`no-explicit-any` 存量约 1400 处、
-  `no-require-imports` 因 html-to-docx/pngjs 无类型声明）。
+  `no-require-imports` 因 pngjs 无类型声明；合同 Word 导出已迁 docxtemplater，不再 require html-to-docx）。
   `no-restricted-syntax` 里另有四条**本仓口径**（都是 error）：裸 `toLocaleString`（web）、
   `new Date(query.endDate)` 这类 UTC 解析（两端）、`reduce` 里手写 `Number(...)` 求和（server）、
   web 里 `new Date(x.xxxDate)`（纯日期字段）。

@@ -24,6 +24,7 @@ import { CurrentUser, JwtUser, ProjectId } from '../../common/decorators/user.de
 import { IMPORT_UPLOAD_OPTIONS } from '../../common/utils/upload-rules';
 import { sendFile } from '../../common/http/download';
 import { noFileImportResult, noFileImportResultLegacyNoUpdate } from '../../common/utils/import-result';
+import { SetContractStatusDto } from './contract.dto';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('contracts')
@@ -54,8 +55,14 @@ export class ContractController {
 
   @RequirePermissions('contract:view')
   @Get('next-code')
-  nextCode(@Query() query: { typeCode?: string; subTypeCode?: string; projectId?: string; codeAbbr?: string }) {
-    return this.contractService.nextCode(query);
+  // 2026-12-12 安全审计 P3-2：原实现直接读 query.projectId 去查项目字母简称，任意登录用户可
+  // 传入他项目 id 推导对方项目简称。改走 @ProjectId()（fail-closed：无项目上下文直接 400，
+  // 且项目 id 由当前请求上下文确定），并强制覆盖 query.projectId，客户端传值不再生效。
+  nextCode(
+    @Query() query: { typeCode?: string; subTypeCode?: string; codeAbbr?: string },
+    @ProjectId() projectId: string,
+  ) {
+    return this.contractService.nextCode({ ...query, projectId });
   }
 
   /** 合同名称规则预览（需求 3.4） */
@@ -91,7 +98,9 @@ export class ContractController {
   // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Post(':id/sign')
-  @UseInterceptors(FileInterceptor('file'))
+  // 2026-12-12 安全审计 P2-3：签章上传原为裸 FileInterceptor 无 limits，大文件会先读满内存才到
+  // service 的 20MB 校验。这里在 multer 层就限制 20MB + 单文件，与 service 层口径一致。
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024, files: 1 } }))
   sign(
     @Param('id') id: string,
     @UploadedFile() file: any,
@@ -169,7 +178,7 @@ export class ContractController {
   // @body: typed=inline
   @RequirePermissions('contract:edit')
   @Put(':id/status')
-  setStatus(@Param('id') id: string, @Body() body: { status: string }, @ProjectId() projectId: string) {
+  setStatus(@Param('id') id: string, @Body() body: SetContractStatusDto, @ProjectId() projectId: string) {
     return this.contractService.setStatus(id, body?.status, projectId);
   }
 
@@ -181,7 +190,9 @@ export class ContractController {
   }
 
   /** 删除草稿（仅本人创建且未提交，服务端二次校验） */
-  @RequirePermissions('contract:view')
+  // 2026-12-12 安全审计 P2-1：删除是写操作，权限应为 contract:edit（原挂 view，只读也能删草稿）；
+  // service 内仍有「本人创建」二次校验兜底，但入口权限不应低于其它删除/写接口。
+  @RequirePermissions('contract:edit')
   @Delete('drafts/:id')
   removeDraft(@Param('id') id: string, @CurrentUser() user: JwtUser) {
     return this.contractService.removeDraft(id, user.userId);

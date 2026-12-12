@@ -196,7 +196,18 @@ export class ProjectService {
 
   async addMember(projectId: string, userId: string, roleCode: string, user?: any) {
     await this.assertAccess(projectId, user);
+    // 2026-12-12 安全审计 P2-2：
+    // ① roleCode 白名单——只接受 project_member_role 字典里的启用值（ADMIN/MEMBER/READONLY），
+    //    拒绝任意非法角色字符串（如手填 SUPER_ADMIN）注入成员关系；
+    // ② 被加 userId 必须存在且为启用状态（status=1），避免把不存在/已停用账号拉进项目，
+    //    也防止用户 id 被当作任意字符串直写关联表。
     await this.dict.validate('project_member_role', roleCode, true);
+    const target = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, status: true, username: true },
+    });
+    if (!target) throw new NotFoundException('用户不存在');
+    if (Number(target.status) !== 1) throw new BadRequestException('该用户已停用，不能加入项目');
     const exist = await this.prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId } } });
     if (exist) return this.prisma.projectMember.update({ where: { id: exist.id }, data: { roleCode } });
     return this.prisma.projectMember.create({ data: { projectId, userId, roleCode } });

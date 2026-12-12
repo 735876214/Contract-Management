@@ -3,6 +3,7 @@ import { SystemService } from './system.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { CurrentUser, JwtUser } from '../../common/decorators/user.decorator';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('system')
@@ -19,28 +20,28 @@ export class SystemController {
   // @body: pickFields=USER_WRITABLE_FIELDS
   @RequirePermissions('system:user')
   @Post('users')
-  createUser(@Body() body: any) {
-    return this.service.createUser(body);
+  createUser(@Body() body: any, @CurrentUser() operator: JwtUser) {
+    return this.service.createUser(body, operator);
   }
 
   // @body: pickFields=USER_WRITABLE_FIELDS
   @RequirePermissions('system:user')
   @Put('users/:id')
-  updateUser(@Param('id') id: string, @Body() body: any) {
-    return this.service.updateUser(id, body);
+  updateUser(@Param('id') id: string, @Body() body: any, @CurrentUser() operator: JwtUser) {
+    return this.service.updateUser(id, body, operator);
   }
 
   @RequirePermissions('system:user')
   @Delete('users/:id')
-  removeUser(@Param('id') id: string) {
-    return this.service.removeUser(id);
+  removeUser(@Param('id') id: string, @CurrentUser() operator: JwtUser) {
+    return this.service.removeUser(id, operator);
   }
 
   // @body: typed=inline
   @RequirePermissions('system:user')
   @Post('users/:id/reset-password')
-  resetPassword(@Param('id') id: string, @Body() body: { password: string }) {
-    return this.service.resetPassword(id, body.password);
+  resetPassword(@Param('id') id: string, @Body() body: { password: string }, @CurrentUser() operator: JwtUser) {
+    return this.service.resetPassword(id, body.password, operator);
   }
 
   // ---------- 角色 / 权限 ----------
