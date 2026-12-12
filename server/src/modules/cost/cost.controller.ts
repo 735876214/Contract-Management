@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res, UseGuards 
 import type { Response } from 'express';
 import { LaborReceivingService } from './labor-receiving.service';
 import { MonthlyProfitLossService } from './monthly-profit-loss.service';
+import { CreateLaborReceivingDocDto, UpdateLaborReceivingDocDto, CreateMonthlyProfitLossDto, UpdateMonthlyProfitLossDto } from './cost.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -38,10 +39,10 @@ export class CostController {
   }
 
   /** 新建单据（选分包单位 + 结算期） */
-  // @body: mapped=createDoc
+  // @body: typed=inline
   @RequirePermissions('cost:edit')
   @Post('labor-receiving/docs')
-  laborReceivingCreateDoc(@Body() body: any, @ProjectId() projectId: string, @CurrentUser() user: any) {
+  laborReceivingCreateDoc(@Body() body: CreateLaborReceivingDocDto, @ProjectId() projectId: string, @CurrentUser() user: any) {
     return this.laborReceiving.createDoc(body, projectId, user);
   }
 
@@ -53,10 +54,10 @@ export class CostController {
   }
 
   /** 更新单据（头字段 + 明细批量） */
-  // @body: normalize=upsertDetail
+  // @body: typed=inline
   @RequirePermissions('cost:edit')
   @Put('labor-receiving/docs/:id')
-  laborReceivingUpdateDoc(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  laborReceivingUpdateDoc(@Param('id') id: string, @Body() body: UpdateLaborReceivingDocDto, @ProjectId() projectId: string) {
     return this.laborReceiving.updateDoc(id, body, projectId);
   }
 
@@ -90,17 +91,17 @@ export class CostController {
   }
 
   /** 新建（选结算期 → 生成当期节超快照明细） */
-  // @body: pickFields=HEADER_FIELDS
+  // @body: typed=inline
   @RequirePermissions('cost:edit')
   @Post('monthly-profit-loss')
-  createMonthlyProfitLoss(@Body() body: any, @ProjectId() projectId: string, @CurrentUser() user: any) {
+  createMonthlyProfitLoss(@Body() body: CreateMonthlyProfitLossDto, @ProjectId() projectId: string, @CurrentUser() user: any) {
     return this.monthlyProfitLoss.create(body, projectId, user);
   }
 
-  // @body: pickFields=HEADER_FIELDS
+  // @body: typed=inline
   @RequirePermissions('cost:edit')
   @Put('monthly-profit-loss/:id')
-  updateMonthlyProfitLoss(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  updateMonthlyProfitLoss(@Param('id') id: string, @Body() body: UpdateMonthlyProfitLossDto, @ProjectId() projectId: string) {
     return this.monthlyProfitLoss.update(id, body, projectId);
   }
 

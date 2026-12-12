@@ -3,6 +3,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { LaborService } from './labor.service';
+import { CreateLaborDto, UpdateLaborDto, ExportMarkLaborDto, CompleteLaborDto, PreviewLaborLetterDto } from './labor.dto';
 import { StorageService } from '../../common/services/storage.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
@@ -69,42 +70,42 @@ export class LaborController {
     return { fileName: letterFileName(row.subcontractorName) };
   }
 
-  // @body: normalize=pick
+  // @body: typed=inline
   @RequirePermissions('labor:edit')
   @Post()
-  create(@Body() body: any, @ProjectId() projectId: string, @CurrentUser() user: any) {
+  create(@Body() body: CreateLaborDto, @ProjectId() projectId: string, @CurrentUser() user: any) {
     return this.service.create(body, projectId, user);
   }
 
   /** 授权委托书实时预览（未落库前按表单值渲染） */
-  // @body: render=renderSubcontractorLetter
+  // @body: typed=inline
   @RequirePermissions('labor:view')
   @Post('preview')
   @Header('Content-Type', 'text/html; charset=utf-8')
-  preview(@Body() body: any) {
+  preview(@Body() body: PreviewLaborLetterDto) {
     return renderSubcontractorLetter(body || {});
   }
 
   /** 导出 PDF 版委托书 → 保存已填写信息并落库，状态置为「编辑中」 */
-  // @body: normalize=pick
+  // @body: typed=inline
   @RequirePermissions('labor:edit')
   @Post('export-mark')
-  exportMark(@Body() body: any, @ProjectId() projectId: string, @CurrentUser() user: any) {
+  exportMark(@Body() body: ExportMarkLaborDto, @ProjectId() projectId: string, @CurrentUser() user: any) {
     return this.service.exportMark(body, projectId, user);
   }
 
-  // @body: normalize=pick
+  // @body: typed=inline
   @RequirePermissions('labor:edit')
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  update(@Param('id') id: string, @Body() body: UpdateLaborDto, @ProjectId() projectId: string) {
     return this.service.update(id, body, projectId);
   }
 
   /** 上传签字盖章版委托书 + 签字截图 → 状态置为「已完成」 */
-  // @body: normalize=pick
+  // @body: typed=inline
   @RequirePermissions('labor:edit')
   @Post(':id/complete')
-  complete(@Param('id') id: string, @Body() body: any, @ProjectId() projectId: string) {
+  complete(@Param('id') id: string, @Body() body: CompleteLaborDto, @ProjectId() projectId: string) {
     return this.service.complete(id, body, projectId);
   }
 
