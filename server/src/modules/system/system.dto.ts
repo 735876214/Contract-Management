@@ -1,4 +1,4 @@
-import { Allow, IsArray, IsInt, IsOptional, IsString } from 'class-validator';
+import { Allow, IsArray, IsOptional, IsString } from 'class-validator';
 
 /**
  * 系统管理（用户 / 角色）写接口 DTO（2026-12-12 DTO 治理 · 第七批）。

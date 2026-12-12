@@ -1,5 +1,4 @@
 import { Allow, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsIn } from 'class-validator';
-import { Type } from 'class-transformer';
 import { CONTRACT_STATUS } from '../../constants/statuses';
 
 /**
