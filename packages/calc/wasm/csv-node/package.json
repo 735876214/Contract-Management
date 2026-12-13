@@ -1,0 +1,12 @@
+{
+  "name": "cms-csv",
+  "description": "CMS CSV 解析（RFC4180 状态机），@cms/calc 试点，编译为 WASM",
+  "version": "0.1.0",
+  "files": [
+    "cms_csv_bg.wasm",
+    "cms_csv.js",
+    "cms_csv.d.ts"
+  ],
+  "main": "cms_csv.js",
+  "types": "cms_csv.d.ts"
+}

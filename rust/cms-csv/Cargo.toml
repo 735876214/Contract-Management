@@ -1,0 +1,15 @@
+[package]
+name = "cms-csv"
+version = "0.1.0"
+edition = "2021"
+description = "CMS CSV 解析（RFC4180 状态机），@cms/calc 试点，编译为 WASM"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+serde_json = "1"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
