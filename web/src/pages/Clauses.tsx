@@ -5,8 +5,8 @@ import { message } from '@/utils/antdStatic';
 import { formatDateTime } from '@/utils/money';
 import { PlusOutlined } from '@ant-design/icons';
 import { templateApi } from '@/api/business';
-import RichTextEditor from '@/components/RichTextEditor';
-import Can from '@/components/Can';
+import { RichTextEditor } from '@/components/RichTextEditor';
+import { Can } from '@/components/Can';
 // 条款类型常量抽到零依赖文件（`server/test/clauseSelection.spec.mts` 要直接加载它锁
 // "四个槽位 ↔ 四种条款类型"的对应关系；.tsx 进不了 .mts，见该常量文件的注释）
 import { CLAUSE_TYPE_OPTIONS, CLAUSE_TYPE_LABEL } from '@/constants/clauseTypes';
@@ -92,7 +92,7 @@ export const VARIABLES = VARIABLE_GROUPS.flatMap((g) => g.items.map((i) => i.key
  * 需求 2.3：条款固定四种类型（技术条款/质量条款/付款条件/验收方式），支持按类型筛选。
  * 类型常量在 `@/constants/clauseTypes`（本文件 re-export 以兼容旧引用）。
  */
-export default function Clauses() {
+export function Clauses() {
   const canEdit = usePermission('template:edit');
   const [clauses, setClauses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);

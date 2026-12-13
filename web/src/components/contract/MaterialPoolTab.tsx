@@ -3,7 +3,7 @@ import { Button, Popconfirm, Space, Table } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { contractApi } from '@/api/business';
-import MaterialPickerModal from './MaterialPickerModal';
+import { MaterialPickerModal } from './MaterialPickerModal';
 
 /**
  * 合同起草 · Tab1：物料编码清单（合同专属物资池）
@@ -11,7 +11,7 @@ import MaterialPickerModal from './MaterialPickerModal';
  * - 展示 4 个核心字段：物资名称、规格型号、MDM编码、DSC编码
  * - 支持删除误导入的物料（Tab1 与 Tab2 独立维护，删除不影响合同清单）
  */
-export default function MaterialPoolTab({
+export function MaterialPoolTab({
   contractId,
   onChanged,
 }: {

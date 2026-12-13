@@ -56,4 +56,4 @@ function UnitInput({ value, onChange }: { value?: string; onChange: (v: string) 
     </Tooltip>
   );
 }
-export default UnitInput;
+export { UnitInput };

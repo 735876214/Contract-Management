@@ -32,7 +32,7 @@ function toItem(node: MenuItem, onNavigate: (path: string) => void): ItemType {
 }
 
 /** 递归菜单组件 */
-export default function RecursiveMenu({
+export function RecursiveMenu({
   items,
   selectedKeys,
   openKeys,

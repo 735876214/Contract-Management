@@ -51,7 +51,7 @@ export interface TaskViewModalProps {
   onClose: () => void;
 }
 
-export default function TaskViewModal({ task, open, onClose }: TaskViewModalProps) {
+export function TaskViewModal({ task, open, onClose }: TaskViewModalProps) {
   const [detail, setDetail] = useState<TaskDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);

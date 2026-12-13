@@ -5,7 +5,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { aiApi, type AiFulfillmentFinding, type AiFulfillmentResult } from '@/api/modules';
 import { contractApi } from '@/api/business';
 import { coverageState } from '../utils/aiCoverage';
-import EmptyState from '@/components/EmptyState';
+import { EmptyState } from '@/components/EmptyState';
 import { formatDateTimeMinute } from '@/utils/date';
 
 const { Text, Paragraph } = Typography;
@@ -46,7 +46,7 @@ const LEVEL_META = {
  * - 面板**只读**：不提供「一键改节点/一键付款」，避免预警自己动业务数据；
  * - 「未判定」与「样本量」必须同时可见 —— 只说「没命中」会把人误导成「履约没问题」。
  */
-export default function FulfillmentAnomalyPanel() {
+export function FulfillmentAnomalyPanel() {
   const [contractId, setContractId] = useState<string>('');
   const [useAi, setUseAi] = useState(true);
   const [loading, setLoading] = useState(false);

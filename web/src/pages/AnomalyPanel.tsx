@@ -21,7 +21,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { aiApi, type AiAnomalyFinding, type AiAnomalyResult, type AiAnomalyWindow } from '@/api/modules';
 import { contractApi } from '@/api/business';
 import { coverageState } from '../utils/aiCoverage';
-import EmptyState from '@/components/EmptyState';
+import { EmptyState } from '@/components/EmptyState';
 import { formatDateTimeMinute } from '@/utils/date';
 
 const { Text, Paragraph } = Typography;
@@ -66,7 +66,7 @@ const LEVEL_META = {
  * - 面板**只读**：不提供"一键处理"，避免预警自己改单据；
  * - 「未判定」与「样本量」必须同时可见 —— 只说"0 命中"会把人误导成"账没问题"。
  */
-export default function AnomalyPanel() {
+export function AnomalyPanel() {
   // 默认**近 12 个自然月**（含本月）：与后端缺省区间同口径，用户不用点「开始扫描」就知道算哪一段
   const [range, setRange] = useState<[Dayjs, Dayjs]>([
     dayjs().subtract(11, 'month').startOf('month'),

@@ -52,7 +52,7 @@ const splitCells = (line: string): string[] =>
     .split('|')
     .map((c) => c.trim());
 
-export default function ReportMarkdown({ text }: { text: string }) {
+export function ReportMarkdown({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
   let list: string[] = [];
   let ordered = false;

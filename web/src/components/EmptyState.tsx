@@ -30,7 +30,7 @@ export interface EmptyStateProps {
   height?: number | string;
 }
 
-export default function EmptyState({
+export function EmptyState({
   description = '暂无数据',
   actionText,
   onAction,

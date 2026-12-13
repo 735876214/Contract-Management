@@ -5,7 +5,7 @@ import { AuditOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { aiApi, procurementTaskApi, type AiQuoteFinding, type AiQuoteResult } from '@/api/modules';
 import { coverageState } from '../utils/aiCoverage';
-import EmptyState from '@/components/EmptyState';
+import { EmptyState } from '@/components/EmptyState';
 import { formatDateTimeMinute } from '@/utils/date';
 
 const { Text, Paragraph } = Typography;
@@ -53,7 +53,7 @@ const LEVEL_META = {
  * - 面板**只读**：不提供「一键定标 / 一键改价」，避免预警自己动业务数据；
  * - 「未判定」与「样本量」必须同时可见 —— 只说「0 命中」会把人误导成「报价没问题」。
  */
-export default function QuoteAnomalyPanel() {
+export function QuoteAnomalyPanel() {
   const [taskId, setTaskId] = useState<string>('');
   const [useAi, setUseAi] = useState(true);
   const [loading, setLoading] = useState(false);

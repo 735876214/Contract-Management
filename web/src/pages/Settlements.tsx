@@ -12,11 +12,11 @@ import type { ColumnsType } from 'antd/es/table';
 import type { SettlementLedgerRow, SettlementRow } from '@/api/types/settlement';
 import { type DictOption } from '@/api/dict';
 
-import ModuleListPage, { type ModuleListFilterField } from '@/components/procurement/ModuleListPage';
-import ImportButton from '@/components/ImportButton';
-import DictSelect, { DictTag } from '@/components/DictSelect';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import Can from '@/components/Can';
+import { ModuleListPage, type ModuleListFilterField } from '@/components/procurement/ModuleListPage';
+import { ImportButton } from '@/components/ImportButton';
+import { DictSelect, DictTag } from '@/components/DictSelect';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { Can } from '@/components/Can';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
 import { formatAmount, formatMoney, formatNumber } from '@/utils/money';
@@ -57,7 +57,7 @@ export function SettlementLedgerPage() {
 }
 
 /** 默认导出兼容旧路由 /settlements：展示结算单页面 */
-export default function Settlements() {
+export function Settlements() {
   return <SettlementOrderPage />;
 }
 

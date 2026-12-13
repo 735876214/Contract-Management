@@ -6,10 +6,10 @@ import { RollbackOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { procurementTaskApi } from '@/api/modules';
 import { taskStatusLabel, taskTypeLabel } from '@/constants/procurementWorkflow';
-import ImportButton from '@/components/ImportButton';
-import BidderPanel from '@/components/procurement/BidderPanel';
+import { ImportButton } from '@/components/ImportButton';
+import { BidderPanel } from '@/components/procurement/BidderPanel';
 import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
-import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
+import { ProcurementStagePage } from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
 import { formatDayText, formatDayOrNull, formatDateTimeMinute } from '@/utils/date';
 
@@ -100,7 +100,7 @@ const EMPTY_FORM: ResultForm = {
   validFileCount: null,
 };
 
-export default function ResultReport() {
+export function ResultReport() {
   const [suppliers, setSuppliers] = useState<ResultSupplier[]>([]);
   const [candidates, setCandidates] = useState<ResultCandidate[]>([]);
 

@@ -5,14 +5,12 @@ import type { ColumnsType } from 'antd/es/table';
 import { EyeOutlined, FileWordOutlined, SendOutlined } from '@ant-design/icons';
 import { message } from '@/utils/antdStatic';
 import { exportProcurementWord } from '@/utils/procurementExport';
-import TaskViewModal from '@/components/procurement/TaskViewModal';
-import PreviewPublishModal from '@/components/PreviewPublishModal';
-import ModuleListPage, {
-  moduleStatusOf,
+import { TaskViewModal } from '@/components/procurement/TaskViewModal';
+import { PreviewPublishModal } from '@/components/PreviewPublishModal';
+import { ModuleListPage, moduleStatusOf,
   type ModuleListFilterField,
-  type ModuleListRow,
-} from '@/components/procurement/ModuleListPage';
-import EditorTabPage from '@/components/editor/EditorTabPage';
+  type ModuleListRow, } from '@/components/procurement/ModuleListPage';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
 import type { useProcurementStageForm, StageFormDetailBase } from '@/hooks/useProcurementStageForm';
 
 /**
@@ -160,7 +158,7 @@ export interface ProcurementStagePageProps<TDetail extends StageFormDetailBase, 
   }) => ReactNode;
 }
 
-export default function ProcurementStagePage<TDetail extends StageFormDetailBase, TForm>(
+export function ProcurementStagePage<TDetail extends StageFormDetailBase, TForm>(
   props: ProcurementStagePageProps<TDetail, TForm>,
 ) {
   const {

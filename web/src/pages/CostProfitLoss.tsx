@@ -5,8 +5,8 @@ import { Button, Input, InputNumber, Modal, Select, Space, Table } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { DownloadOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { costApi } from '@/api/modules';
-import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
-import EditorTabPage from '@/components/editor/EditorTabPage';
+import { ModuleListPage, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
 import { withToken } from '@/utils/download';
@@ -22,7 +22,7 @@ const LIST_PATH = '/cost/profit-loss';
 
 const qty = (v: any) => formatNumber(v, 3);
 
-export default function CostProfitLoss() {
+export function CostProfitLoss() {
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor && editorTab.editorId && editorTab.editorId !== 'new') {
     return <ProfitEditor id={editorTab.editorId} />;

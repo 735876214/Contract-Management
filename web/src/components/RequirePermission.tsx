@@ -13,7 +13,7 @@ import { useAuthStore } from '@/store/auth';
  *
  * 权限码来源与维护约定见 `@/constants/routePermissions`。
  */
-export default function RequirePermission({
+export function RequirePermission({
   codes,
   children,
 }: {

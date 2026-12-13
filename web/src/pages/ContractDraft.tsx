@@ -12,17 +12,17 @@ import {
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { contractApi, supplierApi, templateApi } from '@/api/business';
-import DictSelect, { DictTag } from '@/components/DictSelect';
+import { DictSelect, DictTag } from '@/components/DictSelect';
 import { useAuthStore } from '@/store/auth';
 import { useTabsStore } from '@/store/tabs';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
-import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
-import MaterialPoolTab from '@/components/contract/MaterialPoolTab';
-import ContractItemTab from '@/components/contract/ContractItemTab';
+import { ModuleListPage, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
+import { MaterialPoolTab } from '@/components/contract/MaterialPoolTab';
+import { ContractItemTab } from '@/components/contract/ContractItemTab';
 import { highlightPlaceholders } from '@/utils/docExport';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import ClauseSelectRow from '@/components/clause/ClauseSelectRow';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { ClauseSelectRow } from '@/components/clause/ClauseSelectRow';
 import { DateField } from '@/components/controls';
 
 /** 草稿超时阈值（需求 2.1.3：新增后 2 小时内未完成即视为超时） */
@@ -46,7 +46,7 @@ const LIST_PATH = '/contract/draft';
  * - 起草编辑器：基础信息 + Tab1 物料编码清单 + Tab2 合同清单（税率为只读自动带出）
  * - 状态流转：保存（存草稿）→ 预览确认（模板变量替换 HTML）→ 发布（完成，清单推送至合同物资）
  */
-export default function ContractDraft() {
+export function ContractDraft() {
   const editorTab = useEditorTab(LIST_PATH);
   const canEdit = usePermission('contract:edit');
   const isCreate = editorTab.editorId === 'new';

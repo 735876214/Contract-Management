@@ -4,7 +4,7 @@ import { message } from '@/utils/antdStatic';
 import { DownloadOutlined, FileTextOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { type Dayjs } from 'dayjs';
 import { aiApi, type AiAnalyticsDatasetMeta, type AiAnalyticsPlanResult, type AiAnalyticsReportResult, type AiCompareMode, type AiPeriodPreset, type AiScopeMode } from '@/api/modules';
-import ReportMarkdown from '@/components/ReportMarkdown';
+import { ReportMarkdown } from '@/components/ReportMarkdown';
 import { MIME_DOCX, MIME_PDF, MIME_XLSX, downloadBlob, fileNameFromDisposition } from '@/utils/reportExport';
 import { DEFAULT_MAX_DATASETS, KIND_OPTIONS, PRESET_OPTIONS, SCOPE_LABEL } from './constants';
 import { TextArea } from '@/components/controls';
@@ -26,7 +26,7 @@ export interface GeneratePanelProps {
  * 生成页签（Phase 2）：范围/期间/数据集/自然语言 → 意图预览 → 确定性报告。
  * 数由程序算、排版由程序生成；本阶段不调用模型（`source='template'`）。
  */
-export default function GeneratePanel({
+export function GeneratePanel({
   datasets,
   defaultKeys,
   projects,

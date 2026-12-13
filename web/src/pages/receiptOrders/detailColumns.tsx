@@ -1,7 +1,7 @@
 import { Input, InputNumber, Select, Tag } from 'antd';
 import { formatMoney, formatNumber } from '@/utils/money';
 import { YES_NO } from './constants';
-import UnitInput from './UnitInput';
+import { UnitInput } from './UnitInput';
 
 /**
  * 收领单明细表格列（原在 1214 行的页面文件里）。
@@ -78,4 +78,3 @@ export const DETAIL_COLUMNS = (
     ),
   },
 ];
-export default DETAIL_COLUMNS;

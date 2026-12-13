@@ -1,5 +1,5 @@
 import { Button, Modal, Popconfirm, Table, Tag } from 'antd';
-import EmptyState from '@/components/EmptyState';
+import { EmptyState } from '@/components/EmptyState';
 import { formatDateTime } from '@/utils/money';
 
 /**
@@ -26,7 +26,7 @@ interface Props {
   onRollback: (versionRecordId: string) => void;
 }
 
-export default function VersionHistoryModal({
+export function VersionHistoryModal({
   open,
   versions,
   loading,

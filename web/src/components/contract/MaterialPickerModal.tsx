@@ -11,7 +11,7 @@ import { materialApi } from '@/api/business';
  * - 已添加（存在于 excludeIds）的物资灰显禁选，避免重复
  * - 支持手动新增物料：填写名称/规格等创建到物资基础库后自动勾选
  */
-export default function MaterialPickerModal({
+export function MaterialPickerModal({
   open,
   excludeIds = [],
   onCancel,

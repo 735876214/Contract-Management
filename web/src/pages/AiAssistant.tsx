@@ -1,8 +1,8 @@
 import { Tabs } from 'antd';
-import AiFormFillPanel from '@/components/ai/AiFormFillPanel';
-import AiRegisterPanel from './AiRegisterPanel';
-import AiReportPanel from './AiReportPanel';
-import ChatPanel from '@/components/ai/chat/ChatPanel';
+import { FillPanel as AiFormFillPanel } from '@/components/ai/AiFormFillPanel';
+import { AiRegisterPanel } from './AiRegisterPanel';
+import { AiReportPanel } from './AiReportPanel';
+import { ChatPanel } from '@/components/ai/chat/ChatPanel';
 
 /**
  * AI 助手（`/ai/assistant`）。
@@ -13,7 +13,7 @@ import ChatPanel from '@/components/ai/chat/ChatPanel';
  * - 汇报材料：公文式报告（多节 + 表格）；
  * - **问数**：一段回答（P3-A），同一套数字对账，对不上就整段作废退回事实汇总。
  */
-export default function AiAssistant() {
+export function AiAssistant() {
   return (
     <Tabs
       defaultActiveKey="fill"

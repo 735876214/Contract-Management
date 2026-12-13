@@ -5,8 +5,8 @@ import { message, modal } from '@/utils/antdStatic';
 import { DownloadOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { costApi } from '@/api/modules';
 import { LABOR_RECEIVING_DOC_STATUS as DOC_STATUS } from '@/constants/laborReceivingStatus';
-import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
-import EditorTabPage from '@/components/editor/EditorTabPage';
+import { ModuleListPage, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
 import { withToken } from '@/utils/download';
@@ -21,7 +21,7 @@ import { DateField } from '@/components/controls';
  */
 const LIST_PATH = '/cost/labor-receiving';
 
-export default function CostLaborReceiving() {
+export function CostLaborReceiving() {
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor && editorTab.editorId && editorTab.editorId !== 'new') {
     return <DocEditor id={editorTab.editorId} />;

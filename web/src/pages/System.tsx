@@ -713,6 +713,6 @@ export function SystemLogsPage() {
 }
 
 /** 兼容旧路由 /system：默认展示用户管理 */
-export default function System() {
+export function System() {
   return <SystemUsersPage />;
 }

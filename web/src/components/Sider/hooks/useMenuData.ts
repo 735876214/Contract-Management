@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import http from '@/api/http';
+import { http } from '@/api/http';
 import { useAuthStore } from '@/store/auth';
 import type { MenuItem, MenuDataState } from '../types';
 import { MENU_CONFIG } from '../menuConfig';

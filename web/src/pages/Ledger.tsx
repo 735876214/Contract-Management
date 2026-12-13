@@ -8,12 +8,12 @@ import { ledgerApi } from '@/api/modules';
 import type { ColumnsType } from 'antd/es/table';
 import type { LedgerColumn, LedgerListParams, LedgerRow, LedgerSummary } from '@/api/types/ledger';
 import { contractApi, supplierApi } from '@/api/business';
-import DictSelect from '@/components/DictSelect';
-import ImportButton from '@/components/ImportButton';
-import ContractEditor from '@/components/contract/ContractEditor';
-import ContractDetailModal from '@/components/contract/ContractDetailModal';
-import Can from '@/components/Can';
-import ModuleListPage, { type ModuleListFilterField } from '@/components/procurement/ModuleListPage';
+import { DictSelect } from '@/components/DictSelect';
+import { ImportButton } from '@/components/ImportButton';
+import { ContractEditor } from '@/components/contract/ContractEditor';
+import { ContractDetailModal } from '@/components/contract/ContractDetailModal';
+import { Can } from '@/components/Can';
+import { ModuleListPage, type ModuleListFilterField } from '@/components/procurement/ModuleListPage';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { LIST_PATHS } from '@/constants/listPaths';
@@ -65,7 +65,7 @@ const renderCell = (key: string, v: unknown) => {
  *   签章/驳回/归档等**工作流动作仍只在「合同查询」**，不在本页。
  *   台账仍包含草稿合同（`/ledger/contracts` 的 where 只有 projectId），与合并前口径一致。
  */
-export default function Ledger() {
+export function Ledger() {
   const editorTab = useEditorTab(LIST_PATHS.contractLedger);
   if (editorTab.isEditor) {
     return <ContractEditor seed={editorTab.seed} />;

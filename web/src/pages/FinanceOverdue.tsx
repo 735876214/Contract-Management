@@ -8,11 +8,11 @@ import { PlusOutlined, ExportOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { financeApi } from '@/api/modules';
 
-import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import ContractFundParams from '@/components/finance/ContractFundParams';
+import { ModuleListPage, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { ContractFundParams } from '@/components/finance/ContractFundParams';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
-import Can from '@/components/Can';
+import { Can } from '@/components/Can';
 import { DateField, MoneyInput, QtyInput, TextArea } from '@/components/controls';
 import { formatDayText, formatDayOrNull, formatMonthText, formatMonthOrNull } from '@/utils/date';
 
@@ -40,7 +40,7 @@ const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
  */
 const LIST_PATH = '/settlement/overdue';
 
-export default function FinanceOverdue() {
+export function FinanceOverdue() {
   const { options: contractOptions } = useContractOptions();
 
   const editorTab = useEditorTab(LIST_PATH);

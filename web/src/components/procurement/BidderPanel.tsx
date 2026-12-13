@@ -4,7 +4,7 @@ import { message } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
 import { DeleteOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import DictSelect, { DictTag } from '@/components/DictSelect';
+import { DictSelect, DictTag } from '@/components/DictSelect';
 import { fileApi } from '@/api/auth';
 import { procurementTaskApi } from '@/api/modules';
 import { withToken } from '@/utils/download';
@@ -49,7 +49,7 @@ interface Props {
   editable: boolean;
 }
 
-export default function BidderPanel({ taskId, editable }: Props) {
+export function BidderPanel({ taskId, editable }: Props) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [bidders, setBidders] = useState<BidderRow[]>([]);

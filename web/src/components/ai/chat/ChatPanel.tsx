@@ -5,7 +5,7 @@ import { ThunderboltOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { aiApi } from '@/api/modules';
 import { useAuthStore } from '@/store/auth';
-import ReportMarkdown from '@/components/ReportMarkdown';
+import { ReportMarkdown } from '@/components/ReportMarkdown';
 
 const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
@@ -59,7 +59,7 @@ function parseFrames(buffer: string): { frames: Array<{ event: string; data: any
  * 2. `discardedNumbers` 非空 → 黄色告警，明确「模型那句话的数字对不上，已作废」；
  * 3. 「依据」列出本次用到的数据集——让用户知道这个答案的边界。
  */
-export default function ChatPanel() {
+export function ChatPanel() {
   const currentProjectId = useAuthStore((s) => s.currentProjectId);
   const [status, setStatus] = useState<any>(null);
   const [question, setQuestion] = useState('');

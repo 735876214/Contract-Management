@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Modal, Alert, Typography, Progress, Table, Checkbox } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { ImportOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
-import http, { stripApiBase } from '@/api/http';
+import { http, stripApiBase } from '@/api/http';
 
 /**
  * 通用「导入」二级菜单按钮（需求 3.1 / 3.2）
@@ -71,7 +71,7 @@ interface Props {
 // withToken 已抽到 utils/download，供各页面导出按钮共用
 import { withToken } from '../utils/download';
 
-export default function ImportButton({
+export function ImportButton({
   moduleName,
   templateUrl,
   uploadUrl,

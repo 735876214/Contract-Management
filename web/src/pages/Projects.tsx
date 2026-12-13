@@ -9,17 +9,17 @@ import { projectApi } from '@/api/business';
 import { systemApi } from '@/api/auth';
 import { useTable } from '@/hooks/useTable';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import ImportButton from '@/components/ImportButton';
-import Can from '@/components/Can';
-import DictSelect, { DictTag } from '@/components/DictSelect';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { ImportButton } from '@/components/ImportButton';
+import { Can } from '@/components/Can';
+import { DictSelect, DictTag } from '@/components/DictSelect';
 import { DateField, MoneyInput, TextArea } from '@/components/controls';
 import { formatDayOrNull } from '@/utils/date';
 
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`） */
 const LIST_PATH = '/base/project';
 
-export default function Projects() {
+export function Projects() {
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
     return <ProjectEditor seed={editorTab.seed} />;

@@ -12,9 +12,9 @@ import {
   SearchOutlined,
 } from '@ant-design/icons';
 import { procurementApi } from '@/api/modules';
-import RichTextEditor from '@/components/RichTextEditor';
-import EmptyState from '@/components/EmptyState';
-import VersionHistoryModal from '@/components/templates/VersionHistoryModal';
+import { RichTextEditor } from '@/components/RichTextEditor';
+import { EmptyState } from '@/components/EmptyState';
+import { VersionHistoryModal } from '@/components/templates/VersionHistoryModal';
 import { useTable } from '@/hooks/useTable';
 import { checkPlaceholders } from '@/utils/placeholderCheck';
 import {
@@ -43,7 +43,7 @@ const moduleColor = (code: string): string => {
   return colors[idx >= 0 ? idx % colors.length : 0];
 };
 
-export default function ProcurementTemplates() {
+export function ProcurementTemplates() {
   // 能力对齐合同模板（2026-10-18）：服务端筛选 + 分页
   const { loading, list, search, reload, pagination } = useTable<ProcurementTemplateRow>((p) =>
     procurementApi.list(p),

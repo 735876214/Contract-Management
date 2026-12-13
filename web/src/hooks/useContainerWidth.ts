@@ -69,4 +69,3 @@ export function useContainerWidth<T extends HTMLElement = HTMLDivElement>(): Con
   return { ref, width, size, measured };
 }
 
-export default useContainerWidth;

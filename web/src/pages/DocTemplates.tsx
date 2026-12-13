@@ -5,13 +5,13 @@ import { formatDateTime } from '@/utils/money';
 import { DeleteOutlined, EditOutlined, FileExcelOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { docTemplateApi } from '@/api/modules';
 import { dictApi, type DictOption } from '@/api/dict';
-import DictSelect, { DictTag } from '@/components/DictSelect';
-import EmptyState from '@/components/EmptyState';
-import DocTemplateExcelField from '@/components/templates/DocTemplateExcelField';
-import DocVariablePanel from '@/components/templates/DocVariablePanel';
+import { DictSelect, DictTag } from '@/components/DictSelect';
+import { EmptyState } from '@/components/EmptyState';
+import { DocTemplateExcelField } from '@/components/templates/DocTemplateExcelField';
+import { DocVariablePanel } from '@/components/templates/DocVariablePanel';
 import { PAYMENT_DOC_VAR_GROUPS } from '@/constants/docVariables';
 import { toFileUrl } from '@/utils/templateFile';
-import Can from '@/components/Can';
+import { Can } from '@/components/Can';
 
 /**
  * **分类 → 变量面板**：只给**已接生成路径**的分类提供变量清单（当前仅「付款单」）。
@@ -30,7 +30,7 @@ const VAR_GROUPS_BY_CATEGORY: Record<string, typeof PAYMENT_DOC_VAR_GROUPS | und
  * 读模板扫单元格替换（`doc-excel.ts`）。历史富文本模板的 content 字段保留但不再使用。
  * 文件落库用**相对存储键**（上传接口的 `key`），展示时统一 `toFileUrl()`——修掉历史上的双前缀。
  */
-export default function DocTemplates() {
+export function DocTemplates() {
   const [form] = Form.useForm();
   const [filterForm] = Form.useForm();
   const [list, setList] = useState<any[]>([]);

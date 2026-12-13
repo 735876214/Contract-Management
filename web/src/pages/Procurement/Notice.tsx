@@ -5,9 +5,9 @@ import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { procurementTaskApi } from '@/api/modules';
 import { taskStatusLabel, taskTypeLabel } from '@/constants/procurementWorkflow';
-import RichTextEditor from '@/components/RichTextEditor';
+import { RichTextEditor } from '@/components/RichTextEditor';
 import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
-import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
+import { ProcurementStagePage } from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
 import { formatDayText, formatDayOrNull, formatDateTimeMinute } from '@/utils/date';
 
@@ -133,7 +133,7 @@ function noticeInitForm(d: NoticeDetail): NoticeForm {
   };
 }
 
-export default function Notice() {
+export function Notice() {
   const sf = useProcurementStageForm<NoticeDetail, NoticeForm>({
     moduleType: MODULE_TYPE,
     listPath: LIST_PATH,

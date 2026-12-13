@@ -3,8 +3,8 @@ import { Card, Space, Tabs, Typography } from 'antd';
 import { RobotOutlined } from '@ant-design/icons';
 import { aiApi, type AiAnalyticsDatasetMeta } from '@/api/modules';
 import { projectApi } from '@/api/business';
-import GeneratePanel from '@/components/ai/analytics/GeneratePanel';
-import HistoryPanel from '@/components/ai/analytics/HistoryPanel';
+import { GeneratePanel } from '@/components/ai/analytics/GeneratePanel';
+import { HistoryPanel } from '@/components/ai/analytics/HistoryPanel';
 
 const { Title, Text } = Typography;
 
@@ -14,7 +14,7 @@ const { Title, Text } = Typography;
  * 数据面覆盖按业务模块登记的数据集（注册表由后端下发，未实现与无权限的不会出现）。
  * 本页只读：生成报告仅写 AI 留痕表，不改任何业务单据。
  */
-export default function AiAnalyticsPage() {
+export function AiAnalyticsPage() {
   const [datasets, setDatasets] = useState<AiAnalyticsDatasetMeta[]>([]);
   const [defaultKeys, setDefaultKeys] = useState<string[]>([]);
   const [crossProjectAllowed, setCrossProjectAllowed] = useState(false);

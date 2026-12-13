@@ -4,15 +4,13 @@ import { message, modal } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
 import { FileWordOutlined, PlusOutlined } from '@ant-design/icons';
 import { procurementTaskApi } from '@/api/modules';
-import TotalListEditor, {
-  TotalListEditorContent,
-  type TotalListContentRef,
-} from '@/components/procurement/TotalListEditor';
+import { TotalListEditor, TotalListEditorContent,
+  type TotalListContentRef, } from '@/components/procurement/TotalListEditor';
 import { formatDateTimeMinute } from '@/utils/date';
-import ClauseSelectRow from '@/components/clause/ClauseSelectRow';
-import TaskViewModal from '@/components/procurement/TaskViewModal';
-import ModuleListPage, { type ModuleListRow } from '@/components/procurement/ModuleListPage';
-import EditorTabPage from '@/components/editor/EditorTabPage';
+import { ClauseSelectRow } from '@/components/clause/ClauseSelectRow';
+import { TaskViewModal } from '@/components/procurement/TaskViewModal';
+import { ModuleListPage, type ModuleListRow } from '@/components/procurement/ModuleListPage';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
 import {
@@ -68,7 +66,7 @@ const LIST_PATH = '/procurement/initiate';
  *
  * 本组件同时承载列表与向导两种形态（由 `isEditor` 分支），**逻辑与字段一概未动**。
  */
-export default function Initiate() {
+export function Initiate() {
   const editorTab = useEditorTab(LIST_PATH);
   const canEdit = usePermission('procurement:edit');
   const isEditor = editorTab.isEditor;

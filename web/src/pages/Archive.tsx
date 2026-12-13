@@ -11,7 +11,7 @@ import { archiveApi } from '@/api/modules';
  * 文件数来自 `GET /archive/entries`；空目录在 ZIP 里有 `_说明.txt` 占位（目录看得见）。
  * 命名口径：真实附件按业务字段重命名、图片转单页 PDF、台账 Excel 实时导出（见 archive-naming.ts）。
  */
-export default function Archive() {
+export function Archive() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [detailKey, setDetailKey] = useState<string | null>(null);

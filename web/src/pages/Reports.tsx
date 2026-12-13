@@ -7,7 +7,7 @@ import { useDictStore } from '@/store/dict';
 import { chartPalette } from '@/theme';
 
 
-export default function Reports() {
+export function Reports() {
   const ensure = useDictStore((s) => s.ensure);
   const dictReady = useDictStore(
     (s) => !!(s.cache['contract_type'] && s.cache['invoice_type'] && s.cache['invoice_status'])

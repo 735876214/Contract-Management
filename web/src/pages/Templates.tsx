@@ -6,11 +6,11 @@ import type { ColumnsType } from 'antd/es/table';
 import { PlusOutlined, SearchOutlined, HistoryOutlined, ReloadOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
 import { templateApi } from '@/api/business';
 import { useTable } from '@/hooks/useTable';
-import DictSelect, { DictTag } from '@/components/DictSelect';
-import RichTextEditor from '@/components/RichTextEditor';
-import EmptyState from '@/components/EmptyState';
-import VersionHistoryModal from '@/components/templates/VersionHistoryModal';
-import Can from '@/components/Can';
+import { DictSelect, DictTag } from '@/components/DictSelect';
+import { RichTextEditor } from '@/components/RichTextEditor';
+import { EmptyState } from '@/components/EmptyState';
+import { VersionHistoryModal } from '@/components/templates/VersionHistoryModal';
+import { Can } from '@/components/Can';
 import { checkPlaceholders } from '@/utils/placeholderCheck';
 import { VARIABLE_GROUPS } from './Clauses';
 
@@ -26,7 +26,7 @@ interface ContractTemplateRow {
   createdAt?: string;
 }
 
-export default function Templates() {
+export function Templates() {
   const { loading, list, search, reload, pagination } = useTable<ContractTemplateRow>(
     // includeHistory 由 useTable 的 params 合并进 p（不要直接引用 `params`，那会变成自引用 → 隐式 any）
     (p: any) => templateApi.list({ ...p, includeHistory: p.includeHistory }),

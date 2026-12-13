@@ -55,7 +55,7 @@ export interface PreviewPublishModalProps {
   onExport?: () => void | Promise<void>;
 }
 
-export default function PreviewPublishModal({
+export function PreviewPublishModal({
   open,
   moduleType,
   taskId,

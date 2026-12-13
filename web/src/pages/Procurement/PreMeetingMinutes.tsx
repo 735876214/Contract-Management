@@ -6,12 +6,12 @@ import type { ColumnsType } from 'antd/es/table';
 import type { UploadFile } from 'antd/es/upload/interface';
 import { DeleteOutlined, ImportOutlined, PlusOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import http from '@/api/http';
+import { http } from '@/api/http';
 import { procurementTaskApi } from '@/api/modules';
 import { getProcurementVariableGroups } from '@/constants/procurementVariables';
-import RichTextEditor from '@/components/RichTextEditor';
+import { RichTextEditor } from '@/components/RichTextEditor';
 import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
-import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
+import { ProcurementStagePage } from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
 import { formatDayText, formatDayOrNull, formatDateTimeMinute } from '@/utils/date';
 
@@ -135,7 +135,7 @@ function Field({
   );
 }
 
-export default function PreMeetingMinutes() {
+export function PreMeetingMinutes() {
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [imgPreview, setImgPreview] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);

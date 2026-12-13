@@ -19,8 +19,8 @@ import { BarChartOutlined, DownloadOutlined, FileTextOutlined } from '@ant-desig
 import type { ColumnsType } from 'antd/es/table';
 import { aiApi, type AiScmProjectFacts, type AiScmResult, type AiScmSupplierFacts } from '@/api/modules';
 import { projectApi } from '@/api/business';
-import EmptyState from '@/components/EmptyState';
-import ReportMarkdown from '@/components/ReportMarkdown';
+import { EmptyState } from '@/components/EmptyState';
+import { ReportMarkdown } from '@/components/ReportMarkdown';
 import { MIME_DOCX, MIME_PDF, downloadBlob, fileNameFromDisposition } from '@/utils/reportExport';
 
 const { Text } = Typography;
@@ -35,7 +35,7 @@ const { Text } = Typography;
  * - 导出 Word/PDF 用的是**页面上的同一份 Markdown**，不重新生成——避免「预览一套、导出另一套」。
  * - 跨项目看数是敏感动作：后端要求跨项目权限（`dashboard:view`），只有一个项目权限时会被拒。
  */
-export default function ScmAnalysisPanel() {
+export function ScmAnalysisPanel() {
   const [projectIds, setProjectIds] = useState<string[]>([]);
   const [useAi, setUseAi] = useState(true);
   const [loading, setLoading] = useState(false);

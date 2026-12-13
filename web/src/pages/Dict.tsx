@@ -7,12 +7,12 @@ import { dictApi } from '@/api/dict';
 import { useDictStore } from '@/store/dict';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { usePermission } from '@/hooks/usePermission';
-import Can from '@/components/Can';
+import { Can } from '@/components/Can';
 import { TextArea } from '@/components/controls';
 
 const COLORS = ['blue', 'green', 'red', 'orange', 'gold', 'cyan', 'purple', 'magenta', 'volcano', 'geekblue', 'default'];
 
-export default function Dict() {
+export function Dict() {
   /** 字典写入：后端是 `dict:edit` **或** `system:config` 任一即可（OR 语义，见 dict.controller） */
   const canEdit = usePermission(['dict:edit', 'system:config']);
   const [types, setTypes] = useState<any[]>([]);

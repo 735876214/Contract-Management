@@ -17,7 +17,7 @@ interface Props {
 }
 
 /** 统一字典下拉组件：所有下拉选项均从字典表动态读取 */
-export default function DictSelect({
+export function DictSelect({
   typeCode,
   value,
   onChange,

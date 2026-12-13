@@ -97,4 +97,4 @@ export function stripApiBase(url: string): string {
   return result || url;
 }
 
-export default http;
+export { http };

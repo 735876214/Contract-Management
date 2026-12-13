@@ -87,4 +87,4 @@ function TabPickerModal({
     </Modal>
   );
 }
-export default TabPickerModal;
+export { TabPickerModal };

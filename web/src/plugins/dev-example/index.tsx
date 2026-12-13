@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Card, Descriptions, Space, Spin, Tag, Typography } from 'antd';
-import http from '@/api/http';
+import { http } from '@/api/http';
 
 const { Title, Text, Paragraph } = Typography;
 

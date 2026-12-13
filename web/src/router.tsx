@@ -2,56 +2,57 @@ import { lazy, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Navigate, RouteObject, useLocation } from 'react-router-dom';
 import { Spin } from 'antd';
-import BasicLayout from '@/layouts/BasicLayout';
-import RequirePermission from '@/components/RequirePermission';
+import { BasicLayout } from '@/layouts/BasicLayout';
+import { RequirePermission } from '@/components/RequirePermission';
 import { routePermissionCodes } from '@/constants/routePermissions';
 import { useAuthStore } from '@/store/auth';
-import Login from '@/pages/Login';
+import { Login } from '@/pages/Login';
 
 /**
  * 路由懒加载：所有业务页面按需加载，首屏只加载登录页 + 布局。
  * `vite.config.ts` 的 manualChunks（react / antd / echarts）负责公共依赖分包。
- * 具名导出的页面（`Settlements.SettlementLedgerPage`、`System.*`）需在此转成 default。
+ * 页面统一**具名导出**（第 23 轮：export 结构优化）；`React.lazy` 需要 default，故此处用
+ * `.then((m) => ({ default: m.X }))` 把具名导出转成 lazy 期望的 default 形状（含 `Settlements.SettlementLedgerPage`、`System.*`）。
  */
-const Dashboard = lazy(() => import('@/pages/Dashboard'));
-const Dict = lazy(() => import('@/pages/Dict'));
-const Projects = lazy(() => import('@/pages/Projects'));
-const Suppliers = lazy(() => import('@/pages/Suppliers'));
-const OtherProjects = lazy(() => import('@/pages/OtherProjects'));
-const Templates = lazy(() => import('@/pages/Templates'));
-const DailyReports = lazy(() => import('@/pages/DailyReports'));
-const ReceiptOrders = lazy(() => import('@/pages/ReceiptOrders'));
-const Materials = lazy(() => import('@/pages/Materials'));
-const ContractMaterials = lazy(() => import('@/pages/ContractMaterials'));
-const Payments = lazy(() => import('@/pages/Payments'));
-const PaymentProcedures = lazy(() => import('@/pages/PaymentProcedures'));
-const DocTemplates = lazy(() => import('@/pages/DocTemplates'));
-const FinalSettlements = lazy(() => import('@/pages/FinalSettlements'));
-const Invoices = lazy(() => import('@/pages/Invoices'));
-const Ledger = lazy(() => import('@/pages/Ledger'));
-const Repayments = lazy(() => import('@/pages/Repayments'));
-const FinanceFactoring = lazy(() => import('@/pages/FinanceFactoring'));
-const FinanceOverdue = lazy(() => import('@/pages/FinanceOverdue'));
-const LaborAuth = lazy(() => import('@/pages/LaborAuth'));
-const CostProfitLoss = lazy(() => import('@/pages/CostProfitLoss'));
-const CostLaborReceiving = lazy(() => import('@/pages/CostLaborReceiving'));
-const Archive = lazy(() => import('@/pages/Archive'));
-const Assets = lazy(() => import('@/pages/Assets'));
-const Messages = lazy(() => import('@/pages/Messages'));
-const AiAssistant = lazy(() => import('@/pages/AiAssistant'));
-const AnomalyPanel = lazy(() => import('@/pages/AnomalyPanel'));
-const QuoteAnomalyPanel = lazy(() => import('@/pages/QuoteAnomalyPanel'));
-const FulfillmentAnomalyPanel = lazy(() => import('@/pages/FulfillmentAnomalyPanel'));
-const ScmAnalysisPanel = lazy(() => import('@/pages/ScmAnalysisPanel'));
-const AiAnalytics = lazy(() => import('@/pages/AiAnalytics'));
-const AiSettings = lazy(() => import('@/pages/AiSettings'));
-const Reports = lazy(() => import('@/pages/Reports'));
-const PluginsPage = lazy(() => import('@/pages/Plugins'));
-const McpAuditPage = lazy(() => import('@/pages/McpAudit'));
-const Clauses = lazy(() => import('@/pages/Clauses'));
-const ContractDraft = lazy(() => import('@/pages/ContractDraft'));
-const ContractQuery = lazy(() => import('@/pages/ContractQuery'));
-const Settlements = lazy(() => import('@/pages/Settlements'));
+const Dashboard = lazy(() => import('@/pages/Dashboard').then((m) => ({ default: m.Dashboard })));
+const Dict = lazy(() => import('@/pages/Dict').then((m) => ({ default: m.Dict })));
+const Projects = lazy(() => import('@/pages/Projects').then((m) => ({ default: m.Projects })));
+const Suppliers = lazy(() => import('@/pages/Suppliers').then((m) => ({ default: m.Suppliers })));
+const OtherProjects = lazy(() => import('@/pages/OtherProjects').then((m) => ({ default: m.OtherProjects })));
+const Templates = lazy(() => import('@/pages/Templates').then((m) => ({ default: m.Templates })));
+const DailyReports = lazy(() => import('@/pages/DailyReports').then((m) => ({ default: m.DailyReports })));
+const ReceiptOrders = lazy(() => import('@/pages/ReceiptOrders').then((m) => ({ default: m.ReceiptOrders })));
+const Materials = lazy(() => import('@/pages/Materials').then((m) => ({ default: m.Materials })));
+const ContractMaterials = lazy(() => import('@/pages/ContractMaterials').then((m) => ({ default: m.ContractMaterials })));
+const Payments = lazy(() => import('@/pages/Payments').then((m) => ({ default: m.Payments })));
+const PaymentProcedures = lazy(() => import('@/pages/PaymentProcedures').then((m) => ({ default: m.PaymentProcedures })));
+const DocTemplates = lazy(() => import('@/pages/DocTemplates').then((m) => ({ default: m.DocTemplates })));
+const FinalSettlements = lazy(() => import('@/pages/FinalSettlements').then((m) => ({ default: m.FinalSettlements })));
+const Invoices = lazy(() => import('@/pages/Invoices').then((m) => ({ default: m.Invoices })));
+const Ledger = lazy(() => import('@/pages/Ledger').then((m) => ({ default: m.Ledger })));
+const Repayments = lazy(() => import('@/pages/Repayments').then((m) => ({ default: m.Repayments })));
+const FinanceFactoring = lazy(() => import('@/pages/FinanceFactoring').then((m) => ({ default: m.FinanceFactoring })));
+const FinanceOverdue = lazy(() => import('@/pages/FinanceOverdue').then((m) => ({ default: m.FinanceOverdue })));
+const LaborAuth = lazy(() => import('@/pages/LaborAuth').then((m) => ({ default: m.LaborAuth })));
+const CostProfitLoss = lazy(() => import('@/pages/CostProfitLoss').then((m) => ({ default: m.CostProfitLoss })));
+const CostLaborReceiving = lazy(() => import('@/pages/CostLaborReceiving').then((m) => ({ default: m.CostLaborReceiving })));
+const Archive = lazy(() => import('@/pages/Archive').then((m) => ({ default: m.Archive })));
+const Assets = lazy(() => import('@/pages/Assets').then((m) => ({ default: m.Assets })));
+const Messages = lazy(() => import('@/pages/Messages').then((m) => ({ default: m.Messages })));
+const AiAssistant = lazy(() => import('@/pages/AiAssistant').then((m) => ({ default: m.AiAssistant })));
+const AnomalyPanel = lazy(() => import('@/pages/AnomalyPanel').then((m) => ({ default: m.AnomalyPanel })));
+const QuoteAnomalyPanel = lazy(() => import('@/pages/QuoteAnomalyPanel').then((m) => ({ default: m.QuoteAnomalyPanel })));
+const FulfillmentAnomalyPanel = lazy(() => import('@/pages/FulfillmentAnomalyPanel').then((m) => ({ default: m.FulfillmentAnomalyPanel })));
+const ScmAnalysisPanel = lazy(() => import('@/pages/ScmAnalysisPanel').then((m) => ({ default: m.ScmAnalysisPanel })));
+const AiAnalytics = lazy(() => import('@/pages/AiAnalytics').then((m) => ({ default: m.AiAnalyticsPage })));
+const AiSettings = lazy(() => import('@/pages/AiSettings').then((m) => ({ default: m.AiSettings })));
+const Reports = lazy(() => import('@/pages/Reports').then((m) => ({ default: m.Reports })));
+const PluginsPage = lazy(() => import('@/pages/Plugins').then((m) => ({ default: m.PluginsPage })));
+const McpAuditPage = lazy(() => import('@/pages/McpAudit').then((m) => ({ default: m.McpAuditPage })));
+const Clauses = lazy(() => import('@/pages/Clauses').then((m) => ({ default: m.Clauses })));
+const ContractDraft = lazy(() => import('@/pages/ContractDraft').then((m) => ({ default: m.ContractDraft })));
+const ContractQuery = lazy(() => import('@/pages/ContractQuery').then((m) => ({ default: m.ContractQuery })));
+const Settlements = lazy(() => import('@/pages/Settlements').then((m) => ({ default: m.Settlements })));
 const SettlementLedgerPage = lazy(() =>
   import('@/pages/Settlements').then((m) => ({ default: m.SettlementLedgerPage })),
 );
@@ -60,14 +61,14 @@ const SystemRolesPage = lazy(() => import('@/pages/System').then((m) => ({ defau
 const SystemParamsPage = lazy(() => import('@/pages/System').then((m) => ({ default: m.SystemParamsPage })));
 const SystemLogsPage = lazy(() => import('@/pages/System').then((m) => ({ default: m.SystemLogsPage })));
 // 采购管理（批次一：采购模板 + 七个阶段模块）
-const ProcurementTemplates = lazy(() => import('@/pages/Procurement/Templates'));
-const ProcurementInitiate = lazy(() => import('@/pages/Procurement/Initiate'));
-const ProcurementPreMeetingMinutes = lazy(() => import('@/pages/Procurement/PreMeetingMinutes'));
-const ProcurementNotice = lazy(() => import('@/pages/Procurement/Notice'));
-const ProcurementDocument = lazy(() => import('@/pages/Procurement/Document'));
-const ProcurementResultReport = lazy(() => import('@/pages/Procurement/ResultReport'));
-const ProcurementPriceCompare = lazy(() => import('@/pages/Procurement/PriceCompare'));
-const ProcurementFrameworkExplanation = lazy(() => import('@/pages/Procurement/FrameworkExplanation'));
+const ProcurementTemplates = lazy(() => import('@/pages/Procurement/Templates').then((m) => ({ default: m.ProcurementTemplates })));
+const ProcurementInitiate = lazy(() => import('@/pages/Procurement/Initiate').then((m) => ({ default: m.Initiate })));
+const ProcurementPreMeetingMinutes = lazy(() => import('@/pages/Procurement/PreMeetingMinutes').then((m) => ({ default: m.PreMeetingMinutes })));
+const ProcurementNotice = lazy(() => import('@/pages/Procurement/Notice').then((m) => ({ default: m.Notice })));
+const ProcurementDocument = lazy(() => import('@/pages/Procurement/Document').then((m) => ({ default: m.Document })));
+const ProcurementResultReport = lazy(() => import('@/pages/Procurement/ResultReport').then((m) => ({ default: m.ResultReport })));
+const ProcurementPriceCompare = lazy(() => import('@/pages/Procurement/PriceCompare').then((m) => ({ default: m.PriceCompare })));
+const ProcurementFrameworkExplanation = lazy(() => import('@/pages/Procurement/FrameworkExplanation').then((m) => ({ default: m.FrameworkExplanation })));
 
 // 插件页面懒加载（构建期插件，页面在 web/src/plugins/<key>/index.tsx）
 // <plugin-lazy> 由 scripts/gen-plugins.mjs 生成，勿手改

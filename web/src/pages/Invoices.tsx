@@ -8,13 +8,13 @@ import dayjs from 'dayjs';
 import { type DictOption } from '@/api/dict';
 import { invoiceApi } from '@/api/modules';
 
-import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
-import DictSelect, { DictTag } from '@/components/DictSelect';
-import SettlementLinkSelect from '@/components/SettlementLinkSelect';
-import Uploader, { UploadFile } from '@/components/Uploader';
-import ImportButton from '@/components/ImportButton';
-import Can from '@/components/Can';
-import EditorTabPage from '@/components/editor/EditorTabPage';
+import { ModuleListPage, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
+import { DictSelect, DictTag } from '@/components/DictSelect';
+import { SettlementLinkSelect } from '@/components/SettlementLinkSelect';
+import { Uploader, UploadFile } from '@/components/Uploader';
+import { ImportButton } from '@/components/ImportButton';
+import { Can } from '@/components/Can';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { useContractOptions } from '@/hooks/useContractOptions';
 import { useDictOptions } from '@/hooks/useDictOptions';
@@ -36,7 +36,7 @@ const DEFAULT_RECOGNIZE_TAX_RATE_PCT = 13;
 const LIST_PATH = LIST_PATHS.invoice;
 
 /** 发票管理（问题四：统一标准列表页规约） */
-export default function Invoices() {
+export function Invoices() {
   const { options: contractOptions } = useContractOptions();
   /** 筛选用字典选项 */
   const dicts = useDictOptions(['goods_category', 'invoice_type', 'invoice_status', 'invoice_review_status']);

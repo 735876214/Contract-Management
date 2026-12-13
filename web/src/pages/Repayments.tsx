@@ -9,8 +9,8 @@ import { withToken } from '../utils/download';
 import { repaymentApi } from '@/api/modules';
 import { supplierApi } from '@/api/business';
 import { useTable } from '@/hooks/useTable';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import Can from '@/components/Can';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { Can } from '@/components/Can';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
 import { DateField, MoneyInput, TextArea } from '@/components/controls';
@@ -21,7 +21,7 @@ const fmtDate = (v: any) => (v ? String(v).slice(0, 10) : '-');
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`），见 `useEditorTab` 的注释 */
 const LIST_PATH = '/repayment';
 
-export default function Repayments() {
+export function Repayments() {
   const [suppliers, setSuppliers] = useState<any[]>([]);
   useEffect(() => {
     supplierApi.options().then((res: any) => setSuppliers(res || []));

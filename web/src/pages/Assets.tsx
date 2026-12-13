@@ -14,10 +14,10 @@ import { useTable } from '@/hooks/useTable';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { columnKeyOf, filterVisibleColumns, mobileHiddenColumns } from '@/utils/listColumns';
-import DictSelect, { DictTag } from '@/components/DictSelect';
-import ImportButton from '@/components/ImportButton';
-import Can from '@/components/Can';
-import EditorTabPage from '@/components/editor/EditorTabPage';
+import { DictSelect, DictTag } from '@/components/DictSelect';
+import { ImportButton } from '@/components/ImportButton';
+import { Can } from '@/components/Can';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
 import { DateField, MoneyInput, QtyInput, TextArea } from '@/components/controls';
 import { formatDayOrNull } from '@/utils/date';
 
@@ -45,7 +45,7 @@ const LIST_PATH = '/daily/asset';
  */
 const MOBILE_DEFAULT_KEYS = ['date', 'sourceCode', 'name', 'qty', 'totalAmount', 'op'];
 
-export default function Assets() {
+export function Assets() {
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [units, setUnits] = useState<any[]>([]);
 

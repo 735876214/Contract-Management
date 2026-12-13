@@ -14,7 +14,7 @@ interface Props {
   emptyHint?: string;
 }
 
-export default function DocVariablePanel({ groups, emptyHint }: Props) {
+export function DocVariablePanel({ groups, emptyHint }: Props) {
   const copy = async (key: string) => {
     const text = `{{${key}}}`;
     try {
