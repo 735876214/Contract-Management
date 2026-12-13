@@ -107,7 +107,14 @@ export const PLACEHOLDER_NAME = '_说明.txt';
 
 /** 占位说明文案（让包内目录结构与需求一致、空目录可见） */
 export function placeholderText(dir: string, label: string): string {
-  return `该目录（${dir}）由「${label}」提供数据。\r\n当前暂无文件：对应模块尚未录入数据或未上传附件。\r\n`;
+  return [
+    `目录：${dir}`,
+    `来源：${label}`,
+    '',
+    '当前该目录下暂无文件。可能原因：对应业务模块尚未录入数据，或尚未上传附件。',
+    '待该模块产生数据/附件后，重新执行「一键下载全部」即可在此目录看到对应文件。',
+    '',
+  ].join('\r\n');
 }
 
 /** 账期目录段：`2026.1` → `2026年1月`（需求举例 `月度结算单/2026年1月/…`） */
@@ -123,4 +130,54 @@ export function imagePdfName(
   parts: { supplier?: string | null; material?: string | null; period?: string | null; docName: string },
 ): string {
   return businessFileName(parts, true);
+}
+
+/** 归档清单/索引文件的固定名（放包根，便于一眼找到「包里都有什么」） */
+export const MANIFEST_NAME = '_归档清单.xlsx';
+
+/** 归档清单里的一行（纯模型；真正的 xlsx 写出在 archive.service） */
+export interface ArchiveManifestRow {
+  /** 序号（1 起） */
+  seq: number;
+  /** 包内目录（相对项目根，POSIX `/`；根级文件为空串） */
+  dir: string;
+  /** 文件名 */
+  fileName: string;
+  /** 来源业务模块（目录注册表 sourceModule） */
+  sourceModule: string;
+  /** 文件大小（字节；未知时为 null） */
+  size: number | null;
+}
+
+/** 从 ZIP 内相对路径拆出「目录 / 文件名」两段（POSIX `/`；无目录时 dir 为空串） */
+export function splitZipPath(zipPath: string): { dir: string; fileName: string } {
+  const p = String(zipPath || '');
+  const i = p.lastIndexOf('/');
+  if (i < 0) return { dir: '', fileName: p };
+  return { dir: p.slice(0, i), fileName: p.slice(i + 1) };
+}
+
+/**
+ * 由收集到的文件列表生成**归档清单行**（纯函数，便于单测）。
+ *
+ * @param files 收集结果（按打包顺序）
+ * @param root 项目根目录段（清单里把目录显示为「相对项目根」，不含项目名本身更易读；这里保留完整相对路径）
+ * @param dirModuleOf 目录段 → 来源模块标签（由目录注册表提供；命中不到时用空串）
+ * @param sizeOf 取文件大小（打包时已知；目录树场景未知则返回 null）
+ */
+export function buildManifestRows(
+  files: ReadonlyArray<{ zipPath: string; fileName: string }>,
+  dirModuleOf: (dir: string) => string,
+  sizeOf?: (zipPath: string) => number | null,
+): ArchiveManifestRow[] {
+  return files.map((f, idx) => {
+    const { dir, fileName } = splitZipPath(f.zipPath);
+    return {
+      seq: idx + 1,
+      dir,
+      fileName,
+      sourceModule: dirModuleOf(dir),
+      size: sizeOf ? sizeOf(f.zipPath) : null,
+    };
+  });
 }

@@ -114,6 +114,13 @@
 | **CSV 导出** | `contract-materials/export` 等 | `common/utils/csv.ts` | RFC4180 + **公式注入防护**（`= + - @ \t \r` 开头补 `'`） |
 | **合同 Word 导出** | `GET /contracts/:id/export-word` | **docxtemplater** | 模板 .docx + `{变量}` + `{#物料编码清单}` / `{#合同清单}` 行循环；草稿不可导出 |
 | **单据 / 报表导出** | `render/payment-procedure`（ExcelJS）、`POST /ai/report/export`（docx/pdf）、汇总 PDF | ExcelJS / `docx`(dolanmiu) / `pdf-lib` | AI 报告 docx 用 `htmlToDocxTemplate`（markdown→HTML→docx）；PDF 内嵌中文字体 |
+| **批量打包导出** | `GET /archive/download`（`scope=all` 或某分类 key） | **archiver 流式** + `modules/archive/*` | 项目资料按 13 类目录树打包一个 ZIP；图片转单页 PDF、台账 Excel 实时导出；**包根附 `_归档清单.xlsx` 索引**（第 23 轮：列目录/文件名/来源模块/大小 + 头部元数据：导出时间/文件总数/目录数/失败数） |
+
+### 4.1.1 多 sheet 工作簿结构（第 23 轮优化）
+多 sheet 导出（劳务「盘点/汇总/节超」三表、月度盈亏「封面/明细/汇总」三表、AI 经营分析工作簿）在**首张**放一页「目录 / 索引」（`common/utils/workbook-index.ts` 纯模型 + `workbook-index-render.ts` 写出）：
+- 头部元数据（项目 / 期间 / 数据行数等，空值自动跳过）；
+- 「序号 / 工作表 / 说明 / 数据行数」清单，一眼看清文件里有哪些表、各是什么；
+- 页脚口径说明。AI 经营分析工作簿以「经营总览」自然承担总览角色，不额外加目录页。
 
 ### 4.2 统一底座
 - **下载响应** `common/http/download.ts`：唯一出口。`Content-Disposition` 按 RFC 5987（`filename*=UTF-8''…` + ASCII 兜底），CRLF/引号全编码，**防响应头注入**；统一 MIME / Content-Length；`sendAttachmentHeaders` 供 archiver 流式场景。
@@ -251,7 +258,7 @@
 | `/finance/overdue-interests/export` | query `contractId`(可选) + 任意筛选 query | — | xlsx |
 | `/final-settlements/:id/export` | param `id` | `settlement:view` | xlsx |
 | `/analytics/:id/export` | param `id`、query `format` | — | 该分析记录导出 |
-| `/archive/download` | query `scope`(可选) | — | zip（归档下载，archiver 流式） |
+| `/archive/download` | query `scope`(可选) | — | zip（归档下载，archiver 流式；包根含 `_归档清单.xlsx` 索引） |
 
 > **合同 Word 导出**（特殊，见 §8.5）：`GET /contracts/:id/export-word`。
 

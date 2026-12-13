@@ -106,6 +106,12 @@ export default function Archive() {
           <div className="cms-hint" style={{ marginBottom: 12 }}>
             共 {data?.total ?? 0} 个文件 · 目录结构与需求归档格式一致（项目简称/业务类型/附件名称.扩展名）；
             台账 Excel 为导出时的最新数据，扫描件图片自动转为 PDF。
+            {data?.manifest?.name ? (
+              <>
+                {' '}
+                下载包内附 <b>{data.manifest.name}</b> 索引（列出每个文件的目录 / 名称 / 来源模块 / 大小）。
+              </>
+            ) : null}
           </div>
           <Tree
             treeData={treeData}
