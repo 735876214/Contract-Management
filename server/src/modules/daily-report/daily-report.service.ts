@@ -492,7 +492,7 @@ export class DailyReportService {
      * 而导出件第 1~2 行是 logo/标题、表头在第 3 行 —— 交给解析器自动探测表头行；
      * 若这里按模板口径写死 skip=[2]，导出件第 3 行的第一条真实数据会被当成示例行丢掉。
      */
-    const rows = await this.excel.parse(buffer);
+    const rows = await this.excel.parse(buffer, [], 1, meta?.fileName);
     const [yesNo, assetStatus, source, category, type, unit] = await Promise.all([
       this.dict.options('yes_no'), this.dict.options('asset_status'), this.dict.options('material_source'),
       this.dict.options('material_category'), this.dict.options('material_type'), this.dict.options('measurement_unit'),

@@ -16,6 +16,34 @@ export interface ImportRowError {
   row: number;
   field?: string;
   message: string;
+  /**
+   * 该行的**原始单元格值**（第 23 轮优化）：错误报告里附上，用户能一眼看出到底是
+   * 哪一列填错了、填成什么，而不用回表里逐行找行号。可选——历史调用方/单测不传也不受影响。
+   */
+  values?: Record<string, unknown>;
+}
+
+/** 把一行原始数据截断成可写进错误报告的安全对象：去掉换行、超长截断、深对象转 JSON 串 */
+export function snapshotRowValues(row: any): Record<string, unknown> | undefined {
+  if (!row || typeof row !== 'object') return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (v === null || v === undefined) {
+      out[k] = v ?? '';
+      continue;
+    }
+    if (typeof v === 'object') {
+      try {
+        out[k] = JSON.stringify(v);
+      } catch {
+        out[k] = '[对象]';
+      }
+      continue;
+    }
+    const s = String(v).replace(/[\r\n\t]+/g, ' ');
+    out[k] = s.length > 200 ? `${s.slice(0, 200)}…` : s;
+  }
+  return out;
 }
 
 export interface ImportOutcome {
@@ -78,7 +106,7 @@ export class ImportRunnerService {
         const plan = await opts.plan(row, { index, rowNo });
         if (plan !== null && plan !== undefined) plans.push(plan);
       } catch (e: any) {
-        errors.push({ row: rowNo, field: e?.field, message: e?.message || String(e) });
+        errors.push({ row: rowNo, field: e?.field, message: e?.message || String(e), values: snapshotRowValues(row) });
       }
       if (opts.onProgress) await opts.onProgress(index + 1, rows.length);
     }

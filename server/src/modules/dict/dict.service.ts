@@ -408,7 +408,7 @@ export class DictService {
     // 表头行探测：导出文件（logo 表头）表头在第 3 行、数据从第 4 行起，填写模板在第 1 行。
     // 固定按第 1 行解析时，「导出 → 原样导回」会把 logo 行当表头，静默解析出 0 行且不报错。
     const headerRowNo = await this.excel.detectHeaderRow(buffer, ['字典项编码', '字典项名称']);
-    const rows = await this.excel.parse(buffer, [], headerRowNo);
+    const rows = await this.excel.parse(buffer, [], headerRowNo, meta?.fileName);
     const type = await this.prisma.dictType.findUnique({ where: { code: typeCode } });
     if (!type) throw new NotFoundException(`字典类型 ${typeCode} 不存在`);
     const notDup = this.runner.batchDup();

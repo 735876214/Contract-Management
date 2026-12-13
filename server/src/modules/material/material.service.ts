@@ -338,7 +338,7 @@ export class MaterialService {
    * - 全部通过后在同一事务内写入
    */
   async importBases(buffer: Buffer, meta?: { fileName?: string; user?: any; validateOnly?: boolean }) {
-    const rows = await this.excel.parse(buffer, [2]);
+    const rows = await this.excel.parse(buffer, [2], 1, meta?.fileName);
     const notDup = this.runner.batchDup();
     return this.tasks.submit<any>({ module: 'material-base', moduleName: '物资基础库', fileName: meta?.fileName, userId: meta?.user?.userId, username: meta?.user?.username }, rows, {
       plan: async (r) => {
@@ -621,7 +621,7 @@ export class MaterialService {
    */
   async importRows(contractId: string, buffer: Buffer, meta?: { fileName?: string; user?: any; validateOnly?: boolean }, projectId?: string) {
     const contract = await this.assertContract(contractId, projectId);
-    const rows = await this.excel.parse(buffer, [2]); // 第 2 行为示例行
+    const rows = await this.excel.parse(buffer, [2], 1, meta?.fileName); // 第 2 行为示例行
     const maxSort = (await this.prisma.contractMaterial.aggregate({ where: { contractId }, _max: { sortOrder: true } }))._max.sortOrder || 0;
     const notDup = this.runner.batchDup();
     return this.tasks.submit<any>({ module: 'contract-material', moduleName: '合同物资清单', fileName: meta?.fileName, userId: meta?.user?.userId, username: meta?.user?.username }, rows, {

@@ -181,7 +181,7 @@ export class SubcontractorService {
   }
 
   async import(buffer: Buffer, projectId?: string, meta?: { fileName?: string; user?: any; validateOnly?: boolean }) {
-    const rows = await this.excel.parse(buffer, [2]);
+    const rows = await this.excel.parse(buffer, [2], 1, meta?.fileName);
     const owner = await this.ownerProjectId(projectId);
     const notDup = this.runner.batchDup();
     return this.tasks.submit<any>(

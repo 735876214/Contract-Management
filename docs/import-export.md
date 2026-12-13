@@ -72,9 +72,11 @@
 
 ### 2.2 解析与校验（`server/src/common/utils/`）
 - `import-parse.ts`：日期单元格（Excel 序列号 / `2026年1月31日` / `2026/1/31` / 非法日期回读比对）；字典名称/编码 → itemCode（非空未命中返回 `null` 交调用方报行级错误，不再静默写 NULL）。
+- `csv-parse.ts`（第 23 轮优化）：**CSV 导入解析**（RFC 4180 状态机：引号内逗号/换行、`""` 转义、CRLF/`\n`/`\r`、UTF-8 BOM 剥离、空行忽略）。`ExcelService.parse(buffer, skipRows, headerRowNo, fileName?)` 按扩展名或内容（非 zip 魔数）**自动分派** CSV 与 xlsx——导出 CSV → 改 → 导回 的闭环由此补齐，14 个导入域无需各自改即获 CSV 支持。
 - `helpers.ts: assertImportRows()`：单批上限 `IMPORT_MAX_ROWS = 5000`，超出 400 提示分批。
 - `upload-rules.ts: IMPORT_UPLOAD_OPTIONS`：导入 multer 限制 **10MB / 1 文件**（裸内存存储若无限会 OOM）。
 - `import-result.ts`：13 个 controller 的"没带文件"统一返回形状（**只去重、不统一形状**——形状是前端解析契约）。
+- 错误报告（`import-task.service.ts: writeErrorReport`）除「行号 / 错误字段 / 错误描述」外，**追加该行原始单元格值列**（第 23 轮优化），便于用户直接对照定位修正；同步导入的 `data.errors[]` 也带 `values`（新增可选字段，向后兼容）。
 
 ### 2.3 端点（14 个业务域，`import` + `import/validate` 成对）
 资产、合同、日报、字典、发票、物资基础库(`materials`)、合同物资清单(`contract-materials`)、其他项目、付款记录(`records`)、项目、结算台账(`ledger`)、分包商、供应商。
