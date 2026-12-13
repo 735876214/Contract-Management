@@ -28,7 +28,7 @@ function ResultRow({
 }
 
 /** 菜单搜索框（需求 5.2）：实时过滤、结果平铺、allowClear、折叠时由父级隐藏 */
-export default function SearchInput({ value, onChange, results, active, onSelect }: SearchInputProps) {
+export function SearchInput({ value, onChange, results, active, onSelect }: SearchInputProps) {
   return (
     <div className="sider-search">
       <Input.Search

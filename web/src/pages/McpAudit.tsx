@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Alert, Card, Col, Input, Row, Select, Space, Statistic, Table, Tag, Typography } from 'antd';
-import http from '@/api/http';
+import { http } from '@/api/http';
 import { formatDateTime } from '@/utils/money';
 
 const { Title, Text } = Typography;
@@ -34,7 +34,7 @@ interface CallRow {
  * 刻意**不**在这里重复维护「工具/资源/提示词清单」——权威定义在 `mcp/` 包里（`mcp/README.md`），
  * 再抄一份必然漂移；也刻意不提供开关，工具是否可用由 `mcp/src/server.ts` 与后端 RBAC 决定。
  */
-export default function McpAuditPage() {
+export function McpAuditPage() {
   const [overview, setOverview] = useState<any>(null);
   const [error, setError] = useState<string>('');
   const [calls, setCalls] = useState<CallRow[]>([]);

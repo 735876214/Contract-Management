@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Card, Pagination, Spin } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import EmptyState from '@/components/EmptyState';
+import { EmptyState } from '@/components/EmptyState';
 import { columnKeyOf } from '@/utils/listColumns';
 
 /**
@@ -48,7 +48,7 @@ function renderCell(column: any, row: any, index: number): ReactNode {
   return value == null || value === '' ? '-' : (value as ReactNode);
 }
 
-export default function MobileCardList<T extends Record<string, any>>({
+export function MobileCardList<T extends Record<string, any>>({
   rows,
   columns,
   rowKey = 'id',

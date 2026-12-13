@@ -5,7 +5,7 @@ import { useMenuData } from './hooks/useMenuData';
 import { useBreadcrumb } from './hooks/useBreadcrumb';
 
 /** 面包屑导航（需求 5.3）：内容区顶部，根据当前路由自动更新，除当前页外均可点击 */
-export default function BreadcrumbNav({ homeLabel = '工作台', homePath = '/dashboard' }: BreadcrumbNavProps) {
+export function BreadcrumbNav({ homeLabel = '工作台', homePath = '/dashboard' }: BreadcrumbNavProps) {
   const navigate = useNavigate();
   const { menu } = useMenuData();
   const items = useBreadcrumb(menu, homeLabel, homePath);

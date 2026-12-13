@@ -25,7 +25,7 @@ const SLOTS: { name: string; type: ClauseType; label: string; hint?: string }[] 
   { name: 'acceptanceClauseId', type: 'acceptance', label: '验收方式' },
 ];
 
-export default function ClauseSelectRow({ form, onAfterChange }: { form: any; onAfterChange?: () => void }) {
+export function ClauseSelectRow({ form, onAfterChange }: { form: any; onAfterChange?: () => void }) {
   const [clauses, setClauses] = useState<any[] | null>(null);
 
   useEffect(() => {

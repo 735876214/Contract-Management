@@ -7,9 +7,9 @@ import { otherProjectApi } from '@/api/business';
 import { useTable } from '@/hooks/useTable';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import ImportButton from '@/components/ImportButton';
-import Can from '@/components/Can';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { ImportButton } from '@/components/ImportButton';
+import { Can } from '@/components/Can';
 import { TextArea } from '@/components/controls';
 
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`），见 useEditorTab 注释 */
@@ -19,7 +19,7 @@ const LIST_PATH = '/base/other-project';
  * 其他项目库（2026-11-20 新增）：收领单「供应单位 / 领用单位」里「其他项目」这一类
  * 从原来的字典项升格为独立主数据，便于登记编码与备注、按项目隔离与导入导出。
  */
-export default function OtherProjects() {
+export function OtherProjects() {
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
     return <OtherProjectEditor seed={editorTab.seed} />;

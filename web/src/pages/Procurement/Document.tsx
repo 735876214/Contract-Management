@@ -10,9 +10,9 @@ import dayjs from 'dayjs';
 import { procurementTaskApi } from '@/api/modules';
 import { taskStatusLabel, taskTypeLabel } from '@/constants/procurementWorkflow';
 import { getProcurementVariableGroups } from '@/constants/procurementVariables';
-import RichTextEditor from '@/components/RichTextEditor';
+import { RichTextEditor } from '@/components/RichTextEditor';
 import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
-import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
+import { ProcurementStagePage } from '@/components/procurement/ProcurementStagePage';
 import { buildProcurementDoc, exportProcurementWord } from '@/utils/procurementExport';
 import { highlightPlaceholders } from '@/utils/docExport';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
@@ -134,7 +134,7 @@ function documentInitForm(d: DocumentDetail): DocumentForm {
   };
 }
 
-export default function Document() {
+export function Document() {
   const sf = useProcurementStageForm<DocumentDetail, DocumentForm>({
     moduleType: MODULE_TYPE,
     listPath: LIST_PATH,

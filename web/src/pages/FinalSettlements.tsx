@@ -10,7 +10,7 @@ import { finalSettlementApi } from '@/api/modules';
 import { fileApi } from '@/api/auth';
 
 import { DictTag } from '@/components/DictSelect';
-import Can from '@/components/Can';
+import { Can } from '@/components/Can';
 import { DateField, TextArea, MoneyInput } from '@/components/controls';
 
 const num = (v: any) => {
@@ -37,7 +37,7 @@ interface EditItem {
  *
  * ⚠️ 只有「待上传附件」状态可编辑明细（上传附件后即为已确认快照）。月度结算事后被改不会自动回写总结算单。
  */
-export default function FinalSettlements() {
+export function FinalSettlements() {
   const [form] = Form.useForm();
   const [list, setList] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);

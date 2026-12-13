@@ -11,12 +11,12 @@ import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { usePermission } from '@/hooks/usePermission';
 import { columnKeyOf, filterVisibleColumns, mobileHiddenColumns } from '@/utils/listColumns';
-import MobileCardList from '@/components/MobileCardList';
+import { MobileCardList } from '@/components/MobileCardList';
 import { toFileUrl, toStorageKey } from '@/utils/templateFile';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import Can from '@/components/Can';
-import TabPickerModal from './receiptOrders/TabPickerModal';
-import DETAIL_COLUMNS from './receiptOrders/detailColumns';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { Can } from '@/components/Can';
+import { TabPickerModal } from './receiptOrders/TabPickerModal';
+import { DETAIL_COLUMNS } from './receiptOrders/detailColumns';
 import { YES_NO, SUPPLIER_TABS, RECEIVING_TABS } from './receiptOrders/constants';
 
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`），见 `useEditorTab` 的注释 */
@@ -49,7 +49,7 @@ const nextKey = () => `tmp-${Date.now()}-${(rowSeq += 1)}`;
 
 // ==================== 主页面 ====================
 
-export default function ReceiptOrders() {
+export function ReceiptOrders() {
   // -------- 列表视图 --------
   const { loading, list, search, reload, pagination } = useTable<any>((p) => receiptOrderApi.list(p));
   const { ref: cqRef, size: containerSize } = useContainerWidth<HTMLDivElement>();

@@ -9,13 +9,13 @@ import { fileApi } from '@/api/auth';
 import { paymentApi } from '@/api/modules';
 import type { ColumnsType } from 'antd/es/table';
 import type { PaymentRecordRow } from '@/api/types/payment';
-import DictSelect from '@/components/DictSelect';
+import { DictSelect } from '@/components/DictSelect';
 
-import ModuleListPage, { type ModuleListFilterField } from '@/components/procurement/ModuleListPage';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import ImportButton from '@/components/ImportButton';
+import { ModuleListPage, type ModuleListFilterField } from '@/components/procurement/ModuleListPage';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { ImportButton } from '@/components/ImportButton';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
-import Can from '@/components/Can';
+import { Can } from '@/components/Can';
 import dayjs from 'dayjs';
 import { DateField, MoneyInput, TextArea } from '@/components/controls';
 
@@ -28,7 +28,7 @@ import { DateField, MoneyInput, TextArea } from '@/components/controls';
  */
 const LIST_PATH = '/settlement/payment';
 
-export default function Payments() {
+export function Payments() {
   const { options: contractOptions } = useContractOptions();
 
   const editorTab = useEditorTab(LIST_PATH);

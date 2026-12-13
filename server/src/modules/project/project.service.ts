@@ -249,7 +249,7 @@ export class ProjectService {
 
   /** 项目信息导入（需求 2.1）：两阶段校验 + 事务写入，全成功或全失败 */
   async importProjects(buffer: Buffer, meta?: { fileName?: string; user?: any; validateOnly?: boolean }) {
-    const rows = await this.excel.parse(buffer, [2]); // 第 2 行为填写模板示例行
+    const rows = await this.excel.parse(buffer, [2], 1, meta?.fileName); // 第 2 行为填写模板示例行
     const [industry, status] = await Promise.all([
       this.dict.options('industry_type'), this.dict.options('project_status'),
     ]);

@@ -72,9 +72,11 @@
 
 ### 2.2 解析与校验（`server/src/common/utils/`）
 - `import-parse.ts`：日期单元格（Excel 序列号 / `2026年1月31日` / `2026/1/31` / 非法日期回读比对）；字典名称/编码 → itemCode（非空未命中返回 `null` 交调用方报行级错误，不再静默写 NULL）。
+- `csv-parse.ts`（第 23 轮优化）：**CSV 导入解析**（RFC 4180 状态机：引号内逗号/换行、`""` 转义、CRLF/`\n`/`\r`、UTF-8 BOM 剥离、空行忽略）。`ExcelService.parse(buffer, skipRows, headerRowNo, fileName?)` 按扩展名或内容（非 zip 魔数）**自动分派** CSV 与 xlsx——导出 CSV → 改 → 导回 的闭环由此补齐，14 个导入域无需各自改即获 CSV 支持。
 - `helpers.ts: assertImportRows()`：单批上限 `IMPORT_MAX_ROWS = 5000`，超出 400 提示分批。
 - `upload-rules.ts: IMPORT_UPLOAD_OPTIONS`：导入 multer 限制 **10MB / 1 文件**（裸内存存储若无限会 OOM）。
 - `import-result.ts`：13 个 controller 的"没带文件"统一返回形状（**只去重、不统一形状**——形状是前端解析契约）。
+- 错误报告（`import-task.service.ts: writeErrorReport`）除「行号 / 错误字段 / 错误描述」外，**追加该行原始单元格值列**（第 23 轮优化），便于用户直接对照定位修正；同步导入的 `data.errors[]` 也带 `values`（新增可选字段，向后兼容）。
 
 ### 2.3 端点（14 个业务域，`import` + `import/validate` 成对）
 资产、合同、日报、字典、发票、物资基础库(`materials`)、合同物资清单(`contract-materials`)、其他项目、付款记录(`records`)、项目、结算台账(`ledger`)、分包商、供应商。
@@ -112,6 +114,13 @@
 | **CSV 导出** | `contract-materials/export` 等 | `common/utils/csv.ts` | RFC4180 + **公式注入防护**（`= + - @ \t \r` 开头补 `'`） |
 | **合同 Word 导出** | `GET /contracts/:id/export-word` | **docxtemplater** | 模板 .docx + `{变量}` + `{#物料编码清单}` / `{#合同清单}` 行循环；草稿不可导出 |
 | **单据 / 报表导出** | `render/payment-procedure`（ExcelJS）、`POST /ai/report/export`（docx/pdf）、汇总 PDF | ExcelJS / `docx`(dolanmiu) / `pdf-lib` | AI 报告 docx 用 `htmlToDocxTemplate`（markdown→HTML→docx）；PDF 内嵌中文字体 |
+| **批量打包导出** | `GET /archive/download`（`scope=all` 或某分类 key） | **archiver 流式** + `modules/archive/*` | 项目资料按 13 类目录树打包一个 ZIP；图片转单页 PDF、台账 Excel 实时导出；**包根附 `_归档清单.xlsx` 索引**（第 23 轮：列目录/文件名/来源模块/大小 + 头部元数据：导出时间/文件总数/目录数/失败数） |
+
+### 4.1.1 多 sheet 工作簿结构（第 23 轮优化）
+多 sheet 导出（劳务「盘点/汇总/节超」三表、月度盈亏「封面/明细/汇总」三表、AI 经营分析工作簿）在**首张**放一页「目录 / 索引」（`common/utils/workbook-index.ts` 纯模型 + `workbook-index-render.ts` 写出）：
+- 头部元数据（项目 / 期间 / 数据行数等，空值自动跳过）；
+- 「序号 / 工作表 / 说明 / 数据行数」清单，一眼看清文件里有哪些表、各是什么；
+- 页脚口径说明。AI 经营分析工作簿以「经营总览」自然承担总览角色，不额外加目录页。
 
 ### 4.2 统一底座
 - **下载响应** `common/http/download.ts`：唯一出口。`Content-Disposition` 按 RFC 5987（`filename*=UTF-8''…` + ASCII 兜底），CRLF/引号全编码，**防响应头注入**；统一 MIME / Content-Length；`sendAttachmentHeaders` 供 archiver 流式场景。
@@ -249,7 +258,7 @@
 | `/finance/overdue-interests/export` | query `contractId`(可选) + 任意筛选 query | — | xlsx |
 | `/final-settlements/:id/export` | param `id` | `settlement:view` | xlsx |
 | `/analytics/:id/export` | param `id`、query `format` | — | 该分析记录导出 |
-| `/archive/download` | query `scope`(可选) | — | zip（归档下载，archiver 流式） |
+| `/archive/download` | query `scope`(可选) | — | zip（归档下载，archiver 流式；包根含 `_归档清单.xlsx` 索引） |
 
 > **合同 Word 导出**（特殊，见 §8.5）：`GET /contracts/:id/export-word`。
 

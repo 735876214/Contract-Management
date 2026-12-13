@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Drawer, Layout } from 'antd';
 import { MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
 import { useLocation, useNavigate } from 'react-router-dom';
-import Logo from './Logo';
-import SearchInput from './SearchInput';
-import RecursiveMenu from './RecursiveMenu';
-import MenuLoader from './MenuLoader';
+import { Logo } from './Logo';
+import { SearchInput } from './SearchInput';
+import { RecursiveMenu } from './RecursiveMenu';
+import { MenuLoader } from './MenuLoader';
 import type { AppSiderProps, MenuItem } from './types';
 import { useMenuSearch } from './hooks/useMenuSearch';
 import { useResponsive } from '@/hooks/useResponsive';
@@ -32,7 +32,7 @@ const SIDER_BG = 'var(--cms-surface-dark)';
  *
  * 断点唯一来源：`@/hooks/useResponsive`（勿在本组件内使用 window.innerWidth）。
  */
-export default function AppSider({
+export function AppSider({
   collapsed: controlledCollapsed,
   onCollapsedChange,
   defaultCollapsed,
@@ -182,7 +182,7 @@ export default function AppSider({
   );
 }
 
-export { default as BreadcrumbNav } from './BreadcrumbNav';
+export { BreadcrumbNav } from './BreadcrumbNav';
 export { renderIcon } from './utils/iconHelper';
 export { MENU_CONFIG } from './menuConfig';
 export type { AppSiderProps, MenuItem, BreadcrumbItem } from './types';

@@ -18,7 +18,7 @@ const { Text, Paragraph } = Typography;
  * 之所以不做「上传即入库」：抽取准确率再高也是概率事件，错一个账号或金额就是台账脏数据，
  * 而且这类错误事后极难发现——宁可让人多点两下。
  */
-export default function AiRegisterPanel() {
+export function AiRegisterPanel() {
   const [parsing, setParsing] = useState(false);
   const [result, setResult] = useState<AiRegisterParseResult | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});

@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException , Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import * as ExcelJS from 'exceljs';
 import { sendAttachmentHeaders } from '../../common/http/download';
 // archiver v8 是纯 ESM 包（无 default 导出）；编译产物是 CJS，经 interop 后命名导出仍可用
 import { ZipArchive as Archiver } from 'archiver';
@@ -33,7 +34,9 @@ import { LaborReceivingService } from '../cost';
 import { periodKeyOf, startDayOf } from '../../domain/settlement-period';
 import {
   type ArchiveFile,
+  MANIFEST_NAME,
   PLACEHOLDER_NAME,
+  buildManifestRows,
   businessFileName,
   businessFileNameKeepExt,
   dedupePath,
@@ -95,7 +98,13 @@ export class ArchiveService {
         items: items.map((f) => ({ fileName: f.fileName, zipPath: f.zipPath })),
       };
     });
-    return { projectRoot: projectRootOf(project.nameAbbr, project.name), total: files.length, groups };
+    return {
+      projectRoot: projectRootOf(project.nameAbbr, project.name),
+      total: files.length,
+      groups,
+      // 每次打包都会在包根附一份归档清单（第 23 轮优化）：前端据此提示「包内含索引」
+      manifest: { name: MANIFEST_NAME, note: '包根附带，列出每个文件的目录/名称/来源模块/大小' },
+    };
   }
 
   /** 打包下载；`scope=all` 或某分类 key */
@@ -125,13 +134,17 @@ export class ArchiveService {
 
     const presentPaths: string[] = [];
     const failedFiles: string[] = [];
+    /** 包内文件大小（字节），用于归档清单；目录树/Excel 生成件与真实附件都在此累计 */
+    const sizeByPath = new Map<string, number>();
     for (const f of files) {
       if (f.buffer) {
         archive.append(f.buffer, { name: f.zipPath });
+        sizeByPath.set(f.zipPath, f.buffer.length);
       } else if (f.storageKey) {
         try {
           const content = f.isImage ? await this.imageToPdf(f.storageKey) : await this.storage.read(f.storageKey);
           archive.append(content, { name: f.zipPath });
+          sizeByPath.set(f.zipPath, Buffer.isBuffer(content) ? content.length : 0);
         } catch (e: any) {
           // 单个附件读取失败（文件被清理/格式不支持）→ 放入说明占位，不中断整个归档导出
           failedFiles.push(f.zipPath);
@@ -163,7 +176,110 @@ export class ArchiveService {
       }
     }
 
+    // 归档清单（第 23 轮优化）：包根放一份 `_归档清单.xlsx`，一眼看清「包里有什么、来自哪个模块、多大」，
+    // 并按目录汇总计数，避免用户逐目录点开翻找。基于**实际入包**的文件（files）生成。
+    try {
+      const manifestBuf = await this.buildManifest({
+        projectName: project.name || root,
+        root,
+        scopeLabel,
+        files,
+        sizeByPath,
+        failedFiles,
+      });
+      archive.append(manifestBuf, { name: `${root}/${MANIFEST_NAME}` });
+    } catch (e: any) {
+      // 清单生成失败不能阻断整包下载（用户至少还能拿到附件本身）
+      this.logger.warn('[归档] 归档清单生成失败（不影响附件打包）:', e?.message || e);
+    }
+
     await archive.finalize();
+  }
+
+  /**
+   * 生成归档清单 xlsx：头部元数据（项目名 / 导出时间 / 文件总数 / 目录数 / 失败数）+ 明细表（序号/目录/文件名/来源模块/大小）。
+   * 纯格式化 + ExcelJS 写出，读的是下载时真实入包的文件列表。
+   */
+  private async buildManifest(input: {
+    projectName: string;
+    root: string;
+    scopeLabel: string;
+    files: ArchiveFile[];
+    sizeByPath: Map<string, number>;
+    failedFiles: string[];
+  }): Promise<Buffer> {
+    const { projectName, scopeLabel, files, sizeByPath, failedFiles } = input;
+    const rows = buildManifestRows(
+      files,
+      (dir) => this.sourceModuleOfDir(dir),
+      (zipPath) => sizeByPath.get(zipPath) ?? null,
+    );
+    // 目录汇总（按出现顺序）
+    const dirSet = new Set(rows.map((r) => r.dir));
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('归档清单');
+
+    ws.columns = [
+      { width: 8 }, // 序号
+      { width: 42 }, // 目录
+      { width: 46 }, // 文件名
+      { width: 22 }, // 来源模块
+      { width: 14 }, // 大小
+    ];
+    const title = ws.getCell('A1');
+    title.value = `${projectName} · 归档清单（${scopeLabel}）`;
+    title.font = { bold: true, size: 14 };
+    ws.mergeCells('A1:E1');
+    ws.getRow(1).height = 24;
+
+    const meta: Array<[string, string]> = [
+      ['导出时间', new Date().toLocaleString('zh-CN', { hour12: false })],
+      ['文件总数', String(rows.length)],
+      ['目录数', String(dirSet.size)],
+      ['未能打包的文件', failedFiles.length ? `${failedFiles.length} 个（已在对应目录放 .说明.txt）` : '无'],
+    ];
+    let mr = 2;
+    for (const [k, v] of meta) {
+      ws.getCell(mr, 1).value = k;
+      ws.getCell(mr, 1).font = { bold: true };
+      ws.mergeCells(mr, 1, mr, 2);
+      ws.getCell(mr, 3).value = v;
+      ws.mergeCells(mr, 3, mr, 5);
+      mr += 1;
+    }
+    mr += 1; // 空一行
+
+    const header = ['序号', '目录', '文件名', '来源模块', '大小'];
+    const headerRow = ws.getRow(mr);
+    headerRow.values = header;
+    headerRow.font = { bold: true };
+    headerRow.alignment = { horizontal: 'center', vertical: 'middle' };
+    headerRow.eachCell((c) => {
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F0F0' } };
+      c.border = {
+        top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' },
+      };
+    });
+    ws.views = [{ state: 'frozen', ySplit: mr }];
+    mr += 1;
+    for (const r of rows) {
+      ws.getRow(mr).values = [r.seq, r.dir || '（包根）', r.fileName, r.sourceModule || '-', r.size == null ? '-' : r.size];
+      mr += 1;
+    }
+    const buf = await wb.xlsx.writeBuffer();
+    return Buffer.from(buf);
+  }
+
+  /** 目录段 → 来源业务模块（按注册表最长前缀匹配；子目录 `5.物资结算/月度结算单/2026年1月` 也能命中分类） */
+  private sourceModuleOfDir(dir: string): string {
+    const d = String(dir || '');
+    let best: { dir: string; sourceModule: string } | undefined;
+    for (const c of ARCHIVE_CATEGORIES) {
+      if (d === c.dir || d.startsWith(`${c.dir}/`)) {
+        if (!best || c.dir.length > best.dir.length) best = c;
+      }
+    }
+    return best?.sourceModule ?? '';
   }
 
   /** 收集全部（Excel 动态生成 + 真实附件收集），注册表顺序即目录顺序 */

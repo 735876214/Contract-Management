@@ -16,7 +16,7 @@ import { PAYMENT_MODE_OPTIONS, CUSTOM_PAYMENT_MODE } from '@/constants/paymentMo
  *
  * 自己按 `contractId` 取数（`GET /finance/contract-params/:id`），不依赖调用方传参。
  */
-export default function ContractFundParams({
+export function ContractFundParams({
   contractId,
   variant = 'card',
   hidePaymentMode = false,

@@ -22,7 +22,7 @@ import { renderIcon } from '@/components/Sider/utils/iconHelper';
  * - `Popconfirm` / `Dropdown` 等浮层在切页前会因失焦自行关闭；
  * - `RichTextEditor` 的全屏层已 portal 到 `body`（`containerQuery.spec.mts` 有锁），全屏时同样遮住标签栏。
  */
-export default function TagsView() {
+export function TagsView() {
   const navigate = useNavigate();
   const { isMobile } = useResponsive();
   const tabs = useTabsStore((s) => s.tabs);

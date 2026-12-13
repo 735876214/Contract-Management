@@ -229,6 +229,9 @@ if (process.argv.includes('--self-test')) runSelfTest();
 const COMMON_UTILS_ALLOWLIST = new Set([
   'assert-permission.ts',
   'csv.ts',
+  // CSV 导入解析（第 23 轮）：RFC 4180 状态机，零依赖纯函数，与导出侧 csv.ts 配套；
+  // 被 ExcelService.parse 与 `.mts` 单测共同消费，属通用件。
+  'csv-parse.ts',
   'doc-vars.ts',
   // Word 导出链的通用件（docxtemplater/docx 迁移配套，零业务口径）：
   // - docx-template-render.ts：docxtemplater 渲染器（把变量填进 .docx 模板的 {占位符}）；
@@ -259,6 +262,10 @@ const COMMON_UTILS_ALLOWLIST = new Set([
   'storage-keys.ts',
   'storage-url.ts',
   'upload-rules.ts',
+  // 多 sheet 工作簿「目录 / 索引」页（第 23 轮）：纯模型 + ExcelJS 渲染，零业务口径，
+  // 被劳务三表、盈亏三表等导出共用；模型可被 `.mts` 单测直接加载，属通用件。
+  'workbook-index.ts',
+  'workbook-index-render.ts',
 ]);
 
 let root;

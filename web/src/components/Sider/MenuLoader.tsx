@@ -12,7 +12,7 @@ import { useMenuData } from './hooks/useMenuData';
  * - 接口返回空数据：「暂无菜单数据」占位
  * - 加载成功：render-prop 向外抛出菜单数据，并通过 onMenu 同步给父组件（供高亮/展开/搜索使用）
  */
-export default function MenuLoader({ children, onMenu }: MenuLoaderProps) {
+export function MenuLoader({ children, onMenu }: MenuLoaderProps) {
   const { menu, loading, error, isFallback, reload } = useMenuData();
 
   useEffect(() => {

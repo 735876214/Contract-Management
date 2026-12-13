@@ -3,8 +3,8 @@ import { Layout, Dropdown, Space, Badge, Button, Avatar, Spin, Tooltip, Typograp
 import { MenuFoldOutlined, MenuUnfoldOutlined, BellOutlined, UserOutlined, LogoutOutlined } from '@ant-design/icons';
 import { useLocation, useNavigate, useOutlet } from 'react-router-dom';
 import { useAuthStore } from '@/store/auth';
-import ProjectSwitch from '@/components/ProjectSwitch';
-import AppSider, { BreadcrumbNav } from '@/components/Sider';
+import { ProjectSwitch } from '@/components/ProjectSwitch';
+import { AppSider, BreadcrumbNav } from '@/components/Sider';
 import { STORAGE_KEYS, readLocal } from '@/components/Sider/utils/storage';
 import { useMenuData } from '@/components/Sider/hooks/useMenuData';
 import { findMenuChain } from '@/components/Sider/utils/menuHelper';
@@ -13,7 +13,7 @@ import { notificationApi } from '@/api/modules';
 import { useTabsStore } from '@/store/tabs';
 import { cacheKeyOf, editorIdOf, tabKeyOf, HOME_TAB_KEY } from '@/utils/tabs';
 import { TabScopeProvider, type TabScope } from './tabScope';
-import TagsView from './TagsView';
+import { TagsView } from './TagsView';
 
 const { Header, Content } = Layout;
 
@@ -54,7 +54,7 @@ function useRemindChartsOnActivate(activeToken: number) {
  *
  * 断点唯一来源：`@/hooks/useResponsive`（勿用 window.innerWidth）。
  */
-export default function BasicLayout() {
+export function BasicLayout() {
   const { isMobile } = useResponsive();
   // 初始值取侧栏持久化偏好（此前固定 false，使 Sider 的 localStorage 持久化形同虚设）
   const [collapsed, setCollapsed] = useState<boolean>(() => readLocal<boolean>(STORAGE_KEYS.collapsed, false));

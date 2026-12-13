@@ -342,13 +342,29 @@ export class ImportTaskService implements OnModuleInit {
   private async writeErrorReport(taskId: string, errors: ImportRowError[]): Promise<string> {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('错误明细');
+    /**
+     * 列结构（第 23 轮优化）：前三列保持原顺序（前端/用户已习惯），其后追加**原始行值**列——
+     * 取所有错误行出现过的数据列并集，按首次出现顺序排，便于用户直接对照「哪一列填了什么」。
+     * 老数据/无 values 的错误行只在原生三列上有值，原始值列留空。
+     */
+    const valueKeys: string[] = [];
+    for (const e of errors) {
+      for (const k of Object.keys(e.values || {})) if (!valueKeys.includes(k)) valueKeys.push(k);
+    }
     ws.columns = [
       { header: '行号', key: 'row', width: 10 },
       { header: '错误字段', key: 'field', width: 24 },
       { header: '错误描述', key: 'message', width: 70 },
+      ...valueKeys.map((k) => ({ header: k, key: `v_${k}`, width: Math.min(28, Math.max(12, String(k).length * 2 + 4)) })),
     ];
-    errors.forEach((e) => ws.addRow({ row: e.row, field: e.field || '', message: e.message }));
+    errors.forEach((e) => {
+      const rec: any = { row: e.row, field: e.field || '', message: e.message };
+      for (const k of valueKeys) rec[`v_${k}`] = e.values ? (e.values[k] as any) ?? '' : '';
+      ws.addRow(rec);
+    });
     ws.getRow(1).font = { bold: true };
+    ws.getRow(1).alignment = { vertical: 'middle', wrapText: true };
+    ws.views = [{ state: 'frozen', xSplit: 0, ySplit: 1 }];
     const buf = await wb.xlsx.writeBuffer();
     const saved = await this.storage.save(Buffer.from(buf), {
       sub: 'import-errors',

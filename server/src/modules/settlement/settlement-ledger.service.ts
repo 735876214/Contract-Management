@@ -886,7 +886,7 @@ export class SettlementLedgerService {
 
   /** 结算台账导入（需求 2.1）：两阶段校验 + 事务写入，全成功或全失败 */
   async importLedger(buffer: Buffer, projectId: string, meta?: { fileName?: string; user?: any; validateOnly?: boolean; mode?: string }) {
-    const rows = await this.excel.parse(buffer, [2]); // 第 2 行为填写模板示例行
+    const rows = await this.excel.parse(buffer, [2], 1, meta?.fileName); // 第 2 行为填写模板示例行
     /** 覆盖模式（第 22 轮审计 P1-1）：默认「只新增不覆盖」，导出→改→导回时用 upsert 才更新已有行 */
     const upsert = String(meta?.mode ?? '').toLowerCase() === 'upsert';
     const notDup = this.runner.batchDup();

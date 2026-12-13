@@ -20,7 +20,7 @@ import { formatAmount } from '@/utils/money';
  *   合同税率变化时所有行立即同步并重算，无需保存；后端保存时同样以合同税率为准
  * - 含税单价与暂定含税合价实时自动计算
  */
-export default function ContractItemTab({
+export function ContractItemTab({
   contractId,
   contractTaxPct,
   onDirty,

@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
-import ErrorBoundary from './components/ErrorBoundary';
+import { App } from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import 'antd/dist/reset.css';
 import './index.css';
 // 组件级 Container Queries：**必须排在 index.css 之后**（同特异度规则靠顺序压过基线），

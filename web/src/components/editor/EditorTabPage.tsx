@@ -42,7 +42,7 @@ export interface EditorTabPageProps {
   closeOnSave?: boolean;
 }
 
-export default function EditorTabPage({
+export function EditorTabPage({
   listPath,
   title,
   titleExtra,

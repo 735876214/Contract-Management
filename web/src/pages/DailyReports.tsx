@@ -11,7 +11,7 @@ import { useTable } from '@/hooks/useTable';
 import { useTabRefresh } from '@/hooks/useTabs';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { columnKeyOf, filterVisibleColumns, mobileHiddenColumns } from '@/utils/listColumns';
-import DictSelect, { DictTag } from '@/components/DictSelect';
+import { DictSelect, DictTag } from '@/components/DictSelect';
 
 type Kind = 'text' | 'number' | 'formatMoney' | 'date' | 'dict' | 'contractSelect' | 'supplierSelect' | 'unit';
 
@@ -104,7 +104,7 @@ async function loadUnitDict(): Promise<{ value: string; label: string }[]> {
  * **所有数据来自收领单推送**，本页无新增/修改/删除/导入/现场确认入口，只保留查询与**导出**。
  * （确认状态由收领单推送侧直接置「已确认」，结算闸门仍读该状态；后端接口保留，仅前端收口。）
  */
-export default function DailyReports() {
+export function DailyReports() {
   const { contracts } = useContractOptions();
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [unitDict, setUnitDict] = useState<{ value: string; label: string }[]>(unitDictCache || []);

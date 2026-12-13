@@ -489,7 +489,7 @@ export const TotalListEditorContent = forwardRef<TotalListContentRef, TotalListE
 );
 
 /** 总采购清单查看（问题三补充：任务列表入口 → 只读居中弹窗，非侧边抽屉） */
-export default function TotalListEditor({
+export function TotalListEditor({
   task,
   open,
   onClose,

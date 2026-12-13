@@ -11,7 +11,7 @@ import { archiveApi } from '@/api/modules';
  * 文件数来自 `GET /archive/entries`；空目录在 ZIP 里有 `_说明.txt` 占位（目录看得见）。
  * 命名口径：真实附件按业务字段重命名、图片转单页 PDF、台账 Excel 实时导出（见 archive-naming.ts）。
  */
-export default function Archive() {
+export function Archive() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [detailKey, setDetailKey] = useState<string | null>(null);
@@ -106,6 +106,12 @@ export default function Archive() {
           <div className="cms-hint" style={{ marginBottom: 12 }}>
             共 {data?.total ?? 0} 个文件 · 目录结构与需求归档格式一致（项目简称/业务类型/附件名称.扩展名）；
             台账 Excel 为导出时的最新数据，扫描件图片自动转为 PDF。
+            {data?.manifest?.name ? (
+              <>
+                {' '}
+                下载包内附 <b>{data.manifest.name}</b> 索引（列出每个文件的目录 / 名称 / 来源模块 / 大小）。
+              </>
+            ) : null}
           </div>
           <Tree
             treeData={treeData}

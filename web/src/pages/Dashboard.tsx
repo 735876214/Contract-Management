@@ -11,12 +11,12 @@ import { chartPalette } from '@/theme';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { useTabRefresh } from '@/hooks/useTabs';
 import { LIST_PATHS } from '@/constants/listPaths';
-import EmptyState from '@/components/EmptyState';
+import { EmptyState } from '@/components/EmptyState';
 import { TodoCard, DashboardNoticeModal } from './dashboardTodo';
 
 /** 金额展示：未填显示 `-`（原实现 `(v || 0)` 会把「未填」显示成 `¥0`，与台账三态契约相反） */
 
-export default function Dashboard() {
+export function Dashboard() {
   const navigate = useNavigate();
   const [overview, setOverview] = useState<any>({});
   const [trend, setTrend] = useState<any[]>([]);

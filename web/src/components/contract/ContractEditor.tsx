@@ -3,9 +3,9 @@ import { Alert, Button, Card, Col, Descriptions, Form, Input, InputNumber, Modal
 import { message } from '@/utils/antdStatic';
 import dayjs from 'dayjs';
 import { contractApi, materialApi, projectApi, supplierApi, templateApi } from '@/api/business';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import DictSelect from '@/components/DictSelect';
-import Uploader, { UploadFile } from '@/components/Uploader';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { DictSelect } from '@/components/DictSelect';
+import { Uploader, UploadFile } from '@/components/Uploader';
 import { PAYMENT_MODE_OPTIONS, CUSTOM_PAYMENT_MODE } from '@/constants/paymentModes';
 import { LIST_PATHS } from '@/constants/listPaths';
 import { useEditorTab } from '@/hooks/useTabs';
@@ -30,7 +30,7 @@ const CLAUSE_FIELDS: { type: string; field: string }[] = [
   { type: 'acceptance', field: 'acceptanceClauseId' },
 ];
 
-export default function ContractEditor({ seed }: { seed: unknown }) {
+export function ContractEditor({ seed }: { seed: unknown }) {
   const editorTab = useEditorTab(LIST_PATHS.contractLedger);
   const [form] = Form.useForm();
   const [extForm] = Form.useForm();

@@ -69,7 +69,7 @@ const BLOCK_STYLES = [
  * 字体/字号、字体颜色/背景色、预置样式、表格、分页符、撤销/重做、清除格式、
  * 插入变量（分类+搜索）、查找替换、全屏。
  */
-export default function RichTextEditor({
+export function RichTextEditor({
   value,
   onChange,
   variables = [],

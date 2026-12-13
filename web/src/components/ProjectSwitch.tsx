@@ -8,7 +8,7 @@ import { useResponsive } from '@/hooks/useResponsive';
  *   消息/用户菜单挤出屏幕；
  * - 顶栏是**深墨面**，故加 `cms-header-select` 类由 index.css 重配深色样式（DESIGN.md §6）。
  */
-export default function ProjectSwitch() {
+export function ProjectSwitch() {
   const projects = useAuthStore((s) => s.projects);
   const currentProjectId = useAuthStore((s) => s.currentProjectId);
   const setCurrentProject = useAuthStore((s) => s.setCurrentProject);

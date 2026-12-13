@@ -7,12 +7,12 @@ import { message, modal } from '@/utils/antdStatic';
 import { PlusOutlined, ExportOutlined, SwapOutlined, ArrowUpOutlined, ArrowDownOutlined } from '@ant-design/icons';
 import { contractMaterialApi, materialApi } from '@/api/modules';
 import { supplierApi } from '@/api/business';
-import ImportButton from '@/components/ImportButton';
-import Can from '@/components/Can';
-import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
+import { ImportButton } from '@/components/ImportButton';
+import { Can } from '@/components/Can';
+import { ModuleListPage, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
-import EditorTabPage from '@/components/editor/EditorTabPage';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
 import { LIST_PATHS } from '@/constants/listPaths';
 import { calcPriceWithTax, calcTotalWithTax } from '@cms/calc/amounts';
 import { QtyInput, TextArea } from '@/components/controls';
@@ -30,7 +30,7 @@ const fmtNum = (v: any, digits = 4) => formatNumber(v, digits);
  * - 工具栏：按合同查看/维护切换 + 导入/导出/派生/添加（单合同维度操作需先选中合同）
  * - 行操作：更多 → 上移/下移/编辑/删除（单合同视图可用）
  */
-export default function ContractMaterials() {
+export function ContractMaterials() {
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
     return <MaterialRowEditor seed={editorTab.seed} />;

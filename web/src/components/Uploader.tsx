@@ -17,7 +17,7 @@ interface Props {
 }
 
 /** 附件上传（合同附件、银行回单、发票影像等） */
-export default function Uploader({ value = [], onChange, max = 5 }: Props) {
+export function Uploader({ value = [], onChange, max = 5 }: Props) {
   const [loading, setLoading] = useState(false);
 
   const customRequest = async ({ file, onSuccess, onError }: any) => {

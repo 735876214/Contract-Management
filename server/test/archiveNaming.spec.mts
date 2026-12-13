@@ -2,7 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ARCHIVE_CATEGORIES } from '../src/constants/archiveCategories.ts';
 import {
+  MANIFEST_NAME,
   PLACEHOLDER_NAME,
+  buildManifestRows,
   businessFileName,
   businessFileNameKeepExt,
   dedupePath,
@@ -13,6 +15,7 @@ import {
   placeholderText,
   projectRootOf,
   sanitizeSegment,
+  splitZipPath,
 } from '../src/modules/archive/archive-naming.ts';
 
 /**
@@ -103,5 +106,47 @@ describe('归档注册表（业务确认的目录口径）', () => {
   it('key 不重复、dir 不重复（重复会让 ZIP 里两类混进同一目录）', () => {
     assert.equal(new Set(ARCHIVE_CATEGORIES.map((c) => c.key)).size, ARCHIVE_CATEGORIES.length);
     assert.equal(new Set(ARCHIVE_CATEGORIES.map((c) => c.dir)).size, ARCHIVE_CATEGORIES.length);
+  });
+});
+
+describe('归档清单（第 23 轮优化：包根 _归档清单.xlsx 的纯模型）', () => {
+  it('splitZipPath 拆出目录与文件名（含/不含子目录）', () => {
+    assert.deepEqual(splitZipPath('项目/8.发票台账/发票台账.xlsx'), {
+      dir: '项目/8.发票台账',
+      fileName: '发票台账.xlsx',
+    });
+    assert.deepEqual(splitZipPath('_归档清单.xlsx'), { dir: '', fileName: '_归档清单.xlsx' });
+  });
+
+  it('清单固定名与占位名不冲突', () => {
+    assert.equal(MANIFEST_NAME, '_归档清单.xlsx');
+    assert.notEqual(MANIFEST_NAME, PLACEHOLDER_NAME);
+  });
+
+  it('buildManifestRows：序号 1 起、目录/文件名拆分、来源模块回填、大小按选择器', () => {
+    const files = [
+      { zipPath: '项目/1.合同台账及扫描件/合同台账.xlsx', fileName: '合同台账.xlsx' },
+      { zipPath: '项目/8.发票台账/高邑潜玛-安全物资-2026.1-发票汇总.pdf', fileName: '发票.pdf' },
+    ];
+    const dirModuleOf = (dir: string) => (dir.includes('1.合同台账') ? '合同管理' : dir.includes('8.发票台账') ? '发票管理' : '');
+    const sizeOf = (p: string) => (p.endsWith('.xlsx') ? 1024 : null);
+    const rows = buildManifestRows(files, dirModuleOf, sizeOf);
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows[0], {
+      seq: 1,
+      dir: '项目/1.合同台账及扫描件',
+      fileName: '合同台账.xlsx',
+      sourceModule: '合同管理',
+      size: 1024,
+    });
+    assert.equal(rows[1].seq, 2);
+    assert.equal(rows[1].sourceModule, '发票管理');
+    assert.equal(rows[1].size, null);
+  });
+
+  it('buildManifestRows：不传 sizeOf 时 size 全为 null', () => {
+    const rows = buildManifestRows([{ zipPath: '项目/a/b.txt', fileName: 'b.txt' }], () => '');
+    assert.equal(rows[0].size, null);
+    assert.equal(rows[0].sourceModule, '');
   });
 });

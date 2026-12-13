@@ -8,9 +8,9 @@ import { dictApi } from '@/api/dict';
 import { useTable } from '@/hooks/useTable';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import ImportButton from '@/components/ImportButton';
-import Can from '@/components/Can';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { ImportButton } from '@/components/ImportButton';
+import { Can } from '@/components/Can';
 import { TextArea } from '@/components/controls';
 
 const YES_NO = [
@@ -21,7 +21,7 @@ const YES_NO = [
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`） */
 const LIST_PATH = '/base/material';
 
-export default function Materials() {
+export function Materials() {
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
     return <MaterialEditor seed={editorTab.seed} />;

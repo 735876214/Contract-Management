@@ -213,6 +213,27 @@ export class MonthlyProfitLossService {
 
     const wb = new ExcelJS.Workbook();
 
+    // ---- Sheet0 目录（第 23 轮优化）：三表工作簿开头放索引页（必须最先 addWorksheet） ----
+    const { buildWorkbookIndex } = await import('../../common/utils/workbook-index');
+    const { renderIndexSheet } = await import('../../common/utils/workbook-index-render');
+    renderIndexSheet(
+      wb,
+      buildWorkbookIndex({
+        title: `降本、创效、主材盈亏分析表 · 目录（${project?.name ?? ''}｜${periodLabelText}）`,
+        meta: [
+          { label: '项目', value: project?.name },
+          { label: '结算期', value: periodLabelText },
+          { label: '物资明细行数', value: String(details.length) },
+        ],
+        entries: [
+          { name: '封面', desc: '单据封面（公司/项目/期间/负责人）' },
+          { name: '明细表', desc: '逐物资、按劳务队分组的进出场/设计/实耗/节超明细', rowCount: details.length },
+          { name: '汇总表', desc: '按材料跨劳务队加权汇总', rowCount: details.length },
+        ],
+        footer: '本工作簿由「成本管理 · 盈亏分析」生成；金额为系统导出时最新数据。',
+      }),
+    );
+
     // ---- Sheet1 封面 ----
     const cover = wb.addWorksheet('封面');
     cover.columns = [{ width: 60 }];

@@ -37,4 +37,3 @@ export function useResponsive(): Responsive {
   return { isMobile, isTablet, isDesktop, screens: screens as Responsive['screens'] };
 }
 
-export default useResponsive;

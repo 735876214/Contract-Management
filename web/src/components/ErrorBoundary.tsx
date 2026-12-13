@@ -6,7 +6,7 @@ interface State {
 }
 
 /** 全局错误边界：捕获渲染期异常，避免整页白屏/崩溃 */
-export default class ErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
+export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
   state: State = { error: null };
 
   static getDerivedStateFromError(error: Error): State {

@@ -122,7 +122,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（141 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（143 个 spec，无 DB，**CI 门禁**） |
 | server | `npm run test:int` | **DB 集成测试**（49 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
@@ -210,7 +210,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
   | `test/tabsStore.spec.mts` | **多页签导航纯逻辑**（`web/src/utils/tabs.ts`）：编辑器标签键与列表键**必须不同**（两者是独立页面实例）· `tabKeyOf` 只认 `editor` 参数并把噪声参数归一（否则会开出重复标签）· 重复打开**不得重置 version**（重置会让页面反复重挂载、页面状态缓存静默失效）· 关闭当前标签的落点顺序（右邻 → 左邻 → 首页）· 超出上限时**只淘汰非编辑器标签**（编辑到一半的页面被淘汰 = 无声的数据丢失）· 持久化**跳过编辑器标签**且能容忍各种脏数据 |
   | `test/clauseSelection.spec.mts` | **条款选择规则锁**（业务口径 2026-10-16：条款只在「合同条款」维护，采购发起第三步/合同起草只做选择）：四个槽位 ↔ 四种条款类型**一一对应**，且与前端条款库页的类型下拉（`web/src/constants/clauseTypes.ts`）逐条一致 · 快照规则：`techQuality` = 技术条款正文 +（选了质量条款时）质量条款正文（换行拼接），`acceptanceMethod`/`paymentMethod` 各取自己的条款正文 · 槽位显式传 `null` = 清除 → 快照**一并清空**（否则界面看着没选、模板变量却还有值）· 全清空归 `null` 不归空串（保持"未填"语义）· 条款不存在 / 类型放错槽位 → 走调用方的 400 |
   | `test/dashboardTodo.spec.mts` | **「我的待办」分类的前后端镜像锁**（业务口径 2026-10-16：为每个模块都预留一个待办位置，0 条的分类 Tab 也常驻）：`server/src/constants/todoCategories.ts` ↔ `web/src/constants/dashboardTodoTabs.ts` 的 key/label **逐条一致且顺序相同** · 每分类必须声明权限码（决定对哪些用户可见）· 下发上限合理 · key 不重复 |
-  | `test/archiveNaming.spec.mts` | **项目资料归档命名规则锁**（附件需求 2026-10-17）：目录清单 = 业务确认的 13 类（key/dir 不重复；**无** 4.收领单台账、**无** 12.采购文件）· 项目根 = `nameAbbr` 回退 `name`、非法字符清洗 · 收领单/发票 = `供应商-物资-结算账期-单据名.pdf`（**图片统一转单页 PDF**，扩展名固定 .pdf）· 账期目录 `2026.1 → 2026年1月` · 重名追加 (2)(3) 保留扩展名 · 空目录占位 `_说明.txt` 文案 |
+  | `test/archiveNaming.spec.mts` | **项目资料归档命名规则锁**（附件需求 2026-10-17）：目录清单 = 业务确认的 13 类（key/dir 不重复；**无** 4.收领单台账、**无** 12.采购文件）· 项目根 = `nameAbbr` 回退 `name`、非法字符清洗 · 收领单/发票 = `供应商-物资-结算账期-单据名.pdf`（**图片统一转单页 PDF**，扩展名固定 .pdf）· 账期目录 `2026.1 → 2026年1月` · 重名追加 (2)(3) 保留扩展名 · 空目录占位 `_说明.txt` 文案 · **归档清单（第 23 轮）**：`splitZipPath` 拆目录/文件名、`MANIFEST_NAME` 固定名、`buildManifestRows` 序号/目录/来源模块/大小回填（大小选择器可选） |
   | `test/storageKeys.spec.mts` | 存储键纯逻辑（相对键规范化 / 越权路径 `..`·绝对路径拦截 / 绝对路径与对外 URL） |
   | `test/storageUrl.spec.mts` | **文件引用归一化**：相对键 / `/api/files/...` / 完整 URL / 双前缀 → 相对键；绝对路径与 `..` 保留以交给安全校验 |
   | `test/storageAudit.spec.mts` | **本地文件审计（只读）**：missing / orphans / duplicates / invalid 分类与计数；空引用跳过；文件键归一 |
@@ -280,6 +280,8 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | `test/contractDecimals.spec.mts` | **合同金额 JSON 口径单一实现**（2026-11-24 收口）：`Decimal` 原样下发的 string → number（与台账同口径）· `null` 保持 `null`（未填 ≠ 0）· 只转已知金额/比率列（`formData` 这类 JSON 文本不许误转）· `ext` 两个比例列同口径 · 幂等 |
 | `test/commonGuards.spec.ts` | **导入解析 / 附件地址 / 结算状态三个守卫**（2026-10-20 第 8、9 轮审计）：`parseImportDate` 认 `2026年1月31日`、`2026/1/31`、Excel 序列号（45000 → 2023-03-15），识破 `2026-02-30`，空值给 null 而不是 1970 · `pickDictCode` 非空未命中返回 null 由调用方报行级错误（不能静默写 NULL） · `isSafeFileUrl` 只放行站内 `/...` 与 http(s)，`javascript:`/`data:`/`//host` 一律拒 · `assertSettlementProgress` 只允许沿链路前进，回退必须走驳回 |
 | `test/csvExport.spec.ts` | **导出防护与字段长度兜底**（2026-10-21 第 16、19 轮审计）：`csvCell` 给以 `= + - @` 开头的值补单引号（Excel 打开 CSV 会把 `=cmd|'/c calc'!A1` 当公式执行），负数与小数保留为数字、按 RFC 4180 包裹引号换行 · `pickFields` 超 10 万 字符的字符串抛 400（Prisma 的 String 是 text，无 DTO 时能塞进几 MB） |
+| `test/csvParse.spec.ts` | **CSV 导入解析（第 23 轮优化：补齐「导出 CSV → 改 → 导回」闭环）**：`parseCsv` 按 RFC 4180 切分（引号内逗号/换行、`""` 转义、CRLF/`\n`/`\r`、UTF-8 BOM 剥离、末尾/纯空行忽略、行内空字段不丢位）· `ExcelService.parse` 对 CSV 按扩展名或内容（非 zip 魔数）**自动分派**到轻量解析器（喂 CSV 不再被 ExcelJS 当 zip 报错）· CSV 表头 `*` 前缀同 xlsx 口径去掉、表头行自动探测（导出件 logo 头占 1~2 行）、示例行 `skipRowNumbers` 可跳过 · 错误报告原始行值快照 `snapshotRowValues`（去换行/超长截断/对象转 JSON/空值归空串） |
+| `test/workbookIndex.spec.mts` | **多 sheet 工作簿「目录 / 索引」页模型（第 23 轮优化）**：目录页固定名 `目录` · `buildWorkbookIndex` 过滤 meta 空值（未填期间不产生空行）、过滤无 name 的 entry、`title` 空回退「目录」、`footer` 空串归一 undefined、meta/entries 缺省不报错 |
   | `test/settlementPeriod.spec.mts` | **月度结算期纯函数**（业务口径 2026-10-16）：期 = 起始日 → 下月同日的前一日 · 自动生成结算抓的是**上一期**（业务原例：起始日 1 日、10/2 运行 → 抓 9/1–9/30）· 起始日 26 时**期跨自然月**（标签取期末所在月）· 起始日 29/30/31 在小月取月末 · `periodKeyOf` 判「同一结算期」（发票/收领单归属结算单就用它；起始日 1 日时与自然月等价）· `periodMonthKey` 容错解析「结算账期」自由文本 |
   | `test/settlementFromDaily.spec.mts` | **总日报 → 结算明细带出**（业务口径 2026-10-18：有总日报才有结算单、明细从日报带出且可改）：同物资多行按数量**加权平均**单价 · 金额按与 `normalizeItem()` **同一公式**重算（表头金额 = Σ 明细合价）· 缺 `materialBaseId` 的行计入 `skippedRows` 并带出名称（不静默丢）· 无单价 → 合价 `null`、金额按 0；显式 0 仍是 0 · 负数（退货/调出）参与聚合并按净额冲减；净 0 分组计入 `skippedNetZeroRowCount` |
   | `test/settlementFromReceipts.spec.mts` | **收领单 → 结算明细带出**（业务口径 2026-11-21：挂上收领单就能落明细，不再只有自动生成才带得出）：**明细优先**（数量取 

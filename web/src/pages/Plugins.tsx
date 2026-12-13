@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Card, Space, Table, Tag, Typography } from 'antd';
 import { AppstoreOutlined } from '@ant-design/icons';
-import http from '@/api/http';
+import { http } from '@/api/http';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -38,7 +38,7 @@ function disabledReason(row: PluginRow): string {
  * 页面只做两件事：证明「哪些插件被装配进来了」，以及「没生效的那个为什么没生效」。
  * 刻意不提供启停按钮——构建期插件的启停需要重启，给它一个看起来很能热切的开关只会制造误判。
  */
-export default function PluginsPage() {
+export function PluginsPage() {
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string>('');
 

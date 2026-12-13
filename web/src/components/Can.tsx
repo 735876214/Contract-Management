@@ -19,7 +19,7 @@ interface CanProps {
  * - 超管恒放行（由 `usePermission` 负责）。
  * - 需要同时用权限做**逻辑判断**（disabled、三元、菜单项）时，仍用 `usePermission` 判断，不要硬塞进本组件。
  */
-export default function Can({ code, fallback = null, children }: CanProps) {
+export function Can({ code, fallback = null, children }: CanProps) {
   const allowed = usePermission(code);
   return <>{allowed ? children : fallback}</>;
 }

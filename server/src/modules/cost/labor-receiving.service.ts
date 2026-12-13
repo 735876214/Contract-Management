@@ -384,6 +384,29 @@ export class LaborReceivingService {
 
     const wb = new ExcelJS.Workbook();
 
+    // ---- Sheet0 目录（第 23 轮优化）：三表工作簿开头放索引页，先算好各表名再写目录页（必须最先 addWorksheet） ----
+    const { buildWorkbookIndex } = await import('../../common/utils/workbook-index');
+    const { renderIndexSheet } = await import('../../common/utils/workbook-index-render');
+    renderIndexSheet(
+      wb,
+      buildWorkbookIndex({
+        title: `分包单位领用汇总表 · 目录（${doc.subcontractorName || '-'}｜${periodLabelText}）`,
+        meta: [
+          { label: '项目', value: project?.name },
+          { label: '劳务队', value: doc.subcontractorName },
+          { label: '劳务合同', value: doc.contractName },
+          { label: '结算期', value: periodLabelText },
+          { label: '物资行数', value: String(rows.length) },
+        ],
+        entries: [
+          { name: '月度库存盘点表', desc: '劳务队本月库存实盘数量（CSCEC-SW-B40807）', rowCount: rows.length },
+          { name: '领用物资月度汇总表', desc: '本期领用/退库/净领数量（CSCEC-SW-B40805）', rowCount: rows.length },
+          { name: '甲供材节超分析表', desc: '设计量/损耗/实耗/节超与结算扣款（图三）', rowCount: rows.length },
+        ],
+        footer: '本工作簿由「成本管理 · 分包单位领用汇总」生成；表格为系统导出时最新数据。',
+      }),
+    );
+
     // ---- Sheet1 图四：劳务队月度库存盘点表 ----
     const ws1 = wb.addWorksheet('月度库存盘点表');
     ws1.mergeCells('A1:D1');

@@ -10,10 +10,10 @@ import { paymentProcedureApi, docTemplateApi } from '@/api/modules';
 import type { ColumnsType } from 'antd/es/table';
 import type { PaymentProcedureRow } from '@/api/types/payment';
 
-import ModuleListPage, { type ModuleListFilterField } from '@/components/procurement/ModuleListPage';
-import EditorTabPage from '@/components/editor/EditorTabPage';
+import { ModuleListPage, type ModuleListFilterField } from '@/components/procurement/ModuleListPage';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
-import Can from '@/components/Can';
+import { Can } from '@/components/Can';
 import { DateField, TextArea } from '@/components/controls';
 import { formatDayOrNull } from '@/utils/date';
 
@@ -29,7 +29,7 @@ import { formatDayOrNull } from '@/utils/date';
  */
 const LIST_PATH = '/settlement/payment-procedure';
 
-export default function PaymentProcedures() {
+export function PaymentProcedures() {
   const { options: contractOptions } = useContractOptions();
 
   const editorTab = useEditorTab(LIST_PATH);

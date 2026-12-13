@@ -8,7 +8,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { DeleteOutlined, PlusOutlined, EyeOutlined, SendOutlined, SaveOutlined } from '@ant-design/icons';
 import { contractApi, templateApi } from '@/api/business';
 import { dailyApi } from '@/api/modules';
-import RichTextEditor from '@/components/RichTextEditor';
+import { RichTextEditor } from '@/components/RichTextEditor';
 import { amountToChineseCapital } from '@cms/calc/money';
 import { calcPriceWithTax, calcTotalWithTax } from '@cms/calc/amounts';
 import { DictTag } from '@/components/DictSelect';
@@ -133,7 +133,7 @@ function update<T, K extends keyof T>(rows: T[], setter: (v: T[]) => void, i: nu
   setter(next);
 }
 
-export default function SupplementDraft({ parent, open, onClose, onDone }: Props) {
+export function SupplementDraft({ parent, open, onClose, onDone }: Props) {
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [contractId, setContractId] = useState<string | null>(null);

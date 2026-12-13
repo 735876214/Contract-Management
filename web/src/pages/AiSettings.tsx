@@ -33,7 +33,7 @@ const SOURCE_COLOR: Record<string, string> = {
  * 2. 留空 = 不修改：密钥框是密码框且不回填，所以「空着保存」不能把已存的密钥清掉，
  *    清除要显式点「清除密钥」。
  */
-export default function AiSettings() {
+export function AiSettings() {
   const [view, setView] = useState<AiSettingView | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);

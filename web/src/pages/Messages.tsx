@@ -12,7 +12,7 @@ const READ_OPTIONS = [
   { value: 'true', label: '已读' },
 ];
 
-export default function Messages() {
+export function Messages() {
   const { loading, list, pagination, search, reload } = useTable<any>((p) => notificationApi.list(p));
   const [queryForm] = Form.useForm();
 

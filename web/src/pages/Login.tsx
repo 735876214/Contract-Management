@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/auth';
 import { useTabsStore } from '@/store/tabs';
 
-export default function Login() {
+export function Login() {
   const [loading, setLoading] = useState(false);
   const login = useAuthStore((s) => s.login);
   const loadProfile = useAuthStore((s) => s.loadProfile);

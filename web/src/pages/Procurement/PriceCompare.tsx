@@ -4,9 +4,9 @@ import type { ColumnsType } from 'antd/es/table';
 import { procurementTaskApi } from '@/api/modules';
 import { taskStatusLabel, taskTypeLabel } from '@/constants/procurementWorkflow';
 import { getProcurementVariableGroups } from '@/constants/procurementVariables';
-import RichTextEditor from '@/components/RichTextEditor';
+import { RichTextEditor } from '@/components/RichTextEditor';
 import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
-import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
+import { ProcurementStagePage } from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
 import { formatDateTimeMinute } from '@/utils/date';
 
@@ -75,7 +75,7 @@ interface PriceDetail {
 
 const EMPTY_FORM: PriceForm = { pricingMethod: '', benefitAnalysis: '' };
 
-export default function PriceCompare() {
+export function PriceCompare() {
   const [rows, setRows] = useState<KeyedRow[]>([]);
 
   const sf = useProcurementStageForm<PriceDetail, PriceForm>({

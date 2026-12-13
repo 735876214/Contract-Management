@@ -4,7 +4,7 @@ import { message } from '@/utils/antdStatic';
 import { DownloadOutlined, FilePdfOutlined, FileTextOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { aiApi, type AiReportDelta, type AiReportResult } from '@/api/modules';
-import ReportMarkdown from '@/components/ReportMarkdown';
+import { ReportMarkdown } from '@/components/ReportMarkdown';
 import { MIME_DOCX, MIME_PDF, downloadBlob, fileNameFromDisposition } from '@/utils/reportExport';
 
 const { Text, Paragraph } = Typography;
@@ -33,7 +33,7 @@ const KIND_OPTIONS: { label: string; value: ReportKind }[] = [
  * 生成后会把材料里对不上的数字单独列出来（`unknownNumbers`）——
  * 汇报材料是给领导看的，编一个数字比写得平淡严重得多，所以宁可把风险摆到明面上。
  */
-export default function AiReportPanel() {
+export function AiReportPanel() {
   const [kind, setKind] = useState<ReportKind>('monthly');
   const [range, setRange] = useState<[Dayjs, Dayjs]>([dayjs().startOf('month'), dayjs()]);
   const [extra, setExtra] = useState('');

@@ -8,9 +8,9 @@ import { useTable } from '@/hooks/useTable';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import ImportButton from '@/components/ImportButton';
-import Can from '@/components/Can';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { ImportButton } from '@/components/ImportButton';
+import { Can } from '@/components/Can';
 import { TextArea } from '@/components/controls';
 
 const FIELDS = [
@@ -30,7 +30,7 @@ const FIELDS = [
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`），见 useEditorTab 注释 */
 const LIST_PATH = '/base/supplier';
 
-export default function Suppliers() {
+export function Suppliers() {
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
     return <SupplierEditor seed={editorTab.seed} />;

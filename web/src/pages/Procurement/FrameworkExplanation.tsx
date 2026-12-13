@@ -5,10 +5,10 @@ import { message } from '@/utils/antdStatic';
 import type { ColumnsType } from 'antd/es/table';
 import type { UploadFile } from 'antd/es/upload/interface';
 import { DeleteOutlined, FileWordOutlined, PlusOutlined } from '@ant-design/icons';
-import http from '@/api/http';
+import { http } from '@/api/http';
 import { procurementTaskApi } from '@/api/modules';
 import type { ModuleListFilterField, ModuleListRow } from '@/components/procurement/ModuleListPage';
-import ProcurementStagePage from '@/components/procurement/ProcurementStagePage';
+import { ProcurementStagePage } from '@/components/procurement/ProcurementStagePage';
 import { useProcurementStageForm } from '@/hooks/useProcurementStageForm';
 
 /** 列表与编辑器是同一路由的两种形态（`?editor=<taskId>`），见 `useEditorTab` 的注释 */
@@ -93,7 +93,7 @@ const EMPTY_FORM: ExplanationForm = {
   referenceSuppliers: [],
 };
 
-export default function FrameworkExplanation() {
+export function FrameworkExplanation() {
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   /** 从采购价格对比表导入「价格对比表」明细 */
   const [importing, setImporting] = useState(false);

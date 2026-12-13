@@ -8,9 +8,9 @@ import { contractApi, supplierApi } from '@/api/business';
 import type { ContractArchiveCheckResult } from '@/api/types/contract';
 import { usePermission } from '@/hooks/usePermission';
 import { DictTag } from '@/components/DictSelect';
-import SupplementDraft from '@/components/contract/SupplementDraft';
+import { SupplementDraft } from '@/components/contract/SupplementDraft';
 import { withToken } from '../utils/download';
-import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
+import { ModuleListPage, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { DateField, TextArea } from '@/components/controls';
 import { formatDayText } from '@/utils/date';
@@ -35,7 +35,7 @@ const MAX_SIZE = 20 * 1024 * 1024;
  * - 需求 2.2：导出 Word 仅草稿中不可用，待签章/已签章均可导出
  * - 需求 2.3：签章时选择的签订日期覆盖合同主表签订日期
  */
-export default function ContractQuery() {
+export function ContractQuery() {
   // 原 `const [, setRows] = useState<any[]>([])` 是只写不读的死状态（setRows 仅在 fetcher 里调用、
   // 值从不被读），重构遗留已删除（2026-12-05 代码质量审查 P1-3）。
   const [suppliers, setSuppliers] = useState<any[]>([]);

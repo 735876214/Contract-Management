@@ -7,7 +7,7 @@ import { dashboardApi } from '@/api/modules';
 import { useAuthStore } from '@/store/auth';
 import { useTabActivate } from '@/hooks/useTabs';
 import { DASHBOARD_TODO_TABS } from '@/constants/dashboardTodoTabs';
-import EmptyState from '@/components/EmptyState';
+import { EmptyState } from '@/components/EmptyState';
 import { formatDayText } from '@/utils/date';
 
 /* ==================== 我的待办（业务口径 2026-10-16） ==================== */

@@ -1488,7 +1488,7 @@ export class ContractService {
    * 先全量校验（必填 + 合同编号唯一 + 供应商关联），任一失败不写库；全部通过后在事务内写入
    */
   async import(buffer: Buffer, projectId: string, user: any, fileName?: string, validateOnly?: boolean) {
-    const rows = await this.excel.parse(buffer, [2]);
+    const rows = await this.excel.parse(buffer, [2], 1, fileName);
     /**
      * 字典值解析（第 22 轮审计 P2-9）：原来填错/填了已停用的选项就**静默写 NULL**，
      * 合同入库后「合同类型」是空的却提示导入成功。现在带列名报错，并把可选值列出来。

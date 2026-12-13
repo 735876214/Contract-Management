@@ -12,7 +12,7 @@ import { settlementApi } from '@/api/modules';
  * ⚠️ 必须先选合同：结算单以「合同 + 月份」归属，没有合同就列不出候选，
  * 故未选合同时**禁用**并提示（而不是给一个空列表让人以为"该合同没有结算单"）。
  */
-export default function SettlementLinkSelect({
+export function SettlementLinkSelect({
   contractId,
   value,
   onChange,

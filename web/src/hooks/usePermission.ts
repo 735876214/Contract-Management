@@ -27,4 +27,3 @@ export function usePermission(codes?: string | string[] | null): boolean {
   return isSuperAdmin || valid.some((code) => permissions.includes(code));
 }
 
-export default usePermission;

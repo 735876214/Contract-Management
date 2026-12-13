@@ -3,8 +3,8 @@ import { formatMoney, formatDateTime } from '@/utils/money';
 import { Button, Descriptions, Empty, Form, Input, Modal, Space, Spin, Table, Tabs, Tag } from 'antd';
 import { message } from '@/utils/antdStatic';
 import { contractApi } from '@/api/business';
-import Can from '@/components/Can';
-import DictSelect, { DictTag } from '@/components/DictSelect';
+import { Can } from '@/components/Can';
+import { DictSelect, DictTag } from '@/components/DictSelect';
 import { usePermission } from '@/hooks/usePermission';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { DateField, TextArea } from '@/components/controls';
@@ -25,7 +25,7 @@ export interface ContractDetailModalProps {
   onChanged?: () => void;
 }
 
-export default function ContractDetailModal({ contractId, onClose, onChanged }: ContractDetailModalProps) {
+export function ContractDetailModal({ contractId, onClose, onChanged }: ContractDetailModalProps) {
   const open = !!contractId;
   const [detail, setDetail] = useState<any>(null);
   const [changes, setChanges] = useState<any[]>([]);

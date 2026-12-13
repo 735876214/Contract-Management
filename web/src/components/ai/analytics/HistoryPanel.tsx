@@ -10,7 +10,7 @@ import {
   type AiAnalyticsRecordSummary,
 } from '@/api/modules';
 import { formatDateTimeMinute } from '@/utils/date';
-import ReportMarkdown from '@/components/ReportMarkdown';
+import { ReportMarkdown } from '@/components/ReportMarkdown';
 import { useAuthStore } from '@/store/auth';
 import { MIME_DOCX, MIME_PDF, MIME_XLSX, downloadBlob, fileNameFromDisposition } from '@/utils/reportExport';
 import { COMPARE_LABEL, SCOPE_LABEL } from './constants';
@@ -25,7 +25,7 @@ export interface HistoryPanelProps {
 }
 
 /** 历史页签：本人全部（跨项目可见）；`projectId` 可选筛选；超管可看全部（由后端 all=1 决定）。 */
-export default function HistoryPanel({ projects, refreshKey }: HistoryPanelProps) {
+export function HistoryPanel({ projects, refreshKey }: HistoryPanelProps) {
   const isSuperAdmin = useAuthStore((s) => !!s.user?.isSuperAdmin);
   const [allUsers, setAllUsers] = useState(false);
   const [keyword, setKeyword] = useState('');

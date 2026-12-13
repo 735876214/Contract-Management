@@ -2,6 +2,19 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import { StyledExcelService } from './styled-excel.service';
 import { sanitizeSheetName } from '../utils/excel-sheet';
+import { parseCsv } from '../utils/csv-parse';
+
+/** 按文件名/魔数判断是不是 CSV 文本（用于把 CSV 导入分派到轻量解析器） */
+function looksLikeCsv(buffer: Buffer, fileName?: string): boolean {
+  if (/\.[tc]sv$/i.test(String(fileName ?? '').trim())) return true;
+  // 没有文件名时看内容：xlsx 是 zip（魔数 PK\x03\x04）；CSV 是纯文本，前几字节不会是 PK
+  if (buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b) return false;
+  if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) return false; // UTF-16 BE
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) return false; // UTF-16 LE
+  // 含 NUL 字节基本不是文本 CSV（可能是误传的二进制）
+  for (let i = 0; i < Math.min(buffer.length, 512); i++) if (buffer[i] === 0) return false;
+  return true;
+}
 
 export interface ExcelColumn {
   header: string;
@@ -41,7 +54,60 @@ export class ExcelService {
    * @param headerRowNo 表头所在行号（1 基）。导出的文件带 logo 表头，表头在第 3 行，
    *   用 `detectHeaderRow()` 探测后传入；默认 1（填写模板的口径）
    */
-  async parse(buffer: Buffer, skipRowNumbers: number[] = [], headerRowNo = 1): Promise<any[]> {
+  async parse(buffer: Buffer, skipRowNumbers: number[] = [], headerRowNo = 1, fileName?: string): Promise<any[]> {
+    // CSV 导入分派（第 23 轮优化）：导出侧有 CSV 出口，「导出→改→导回」需能被解析。
+    // 走轻量状态机而非 ExcelJS（ExcelJS 只认 xlsx/zip，喂 CSV 直接抛错）。
+    if (looksLikeCsv(buffer, fileName)) return this.parseCsvRows(buffer, skipRowNumbers, headerRowNo);
+    return this.parseXlsxRows(buffer, skipRowNumbers, headerRowNo);
+  }
+
+  /** CSV → 对象数组：二维数组按「表头行 + 跳过行 + 空值行」口径转成与 xlsx 一致的形状 */
+  private parseCsvRows(buffer: Buffer, skipRowNumbers: number[], preferredHeader: number): any[] {
+    const text = buffer.toString('utf8');
+    const matrix = parseCsv(text);
+    if (!matrix.length) return [];
+    const skip = new Set(skipRowNumbers);
+    // 表头选择与 xlsx 同口径：优先用调用方给的行；该行像表头（≥2 个不同非空列）才采纳，
+    // 否则在前 6 行里挑「不同非空文本」最多的一行（兼容「导出件 logo 头占 1~2 行」的布局）
+    const distinctFilled = (rowIdx: number): number => {
+      const set = new Set<string>();
+      for (const cell of matrix[rowIdx] || []) {
+        const t = String(cell ?? '').trim().replace(/^\*/, '');
+        if (t) set.add(t);
+      }
+      return set.size;
+    };
+    let headerIdx = preferredHeader - 1;
+    if ((matrix[headerIdx] ? distinctFilled(headerIdx) : 0) < 2) {
+      let best = headerIdx;
+      let bestN = headerIdx >= 0 && headerIdx < matrix.length ? distinctFilled(headerIdx) : 0;
+      for (let r = 0; r < Math.min(6, matrix.length); r++) {
+        const n = distinctFilled(r);
+        if (n > bestN) {
+          bestN = n;
+          best = r;
+        }
+      }
+      if (bestN >= 2) headerIdx = best;
+    }
+    if (headerIdx < 0) headerIdx = 0;
+    const headers = (matrix[headerIdx] || []).map((h) => String(h ?? '').trim().replace(/^\*/, ''));
+    const rows: any[] = [];
+    for (let r = headerIdx + 1; r < matrix.length; r++) {
+      const rowNo = r + 1; // 1 基行号，与 xlsx 口径一致
+      if (skip.has(rowNo)) continue;
+      const obj: any = {};
+      headers.forEach((h, i) => {
+        if (!h) return; // 空表头列跳过（不左移，与 xlsx 的按列号对齐一致）
+        const raw = matrix[r][i];
+        obj[h] = raw === undefined || raw === '' ? null : raw;
+      });
+      if (Object.values(obj).some((v) => v !== null && v !== undefined && v !== '')) rows.push(obj);
+    }
+    return rows;
+  }
+
+  private async parseXlsxRows(buffer: Buffer, skipRowNumbers: number[], headerRowNo: number): Promise<any[]> {
     const skip = new Set(skipRowNumbers);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buffer as any);

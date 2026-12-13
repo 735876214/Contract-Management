@@ -11,8 +11,8 @@ import { fileApi } from '@/api/auth';
 import { useTable } from '@/hooks/useTable';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import Can from '@/components/Can';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { Can } from '@/components/Can';
 import { formatDateTimeMinute } from '@/utils/date';
 
 /** 列表与「新增/编辑」是同一路由的两种形态（`?editor=new|<id>`） */
@@ -71,7 +71,7 @@ function LetterPreviewModal({
   );
 }
 
-export default function LaborAuth() {
+export function LaborAuth() {
   const editorTab = useEditorTab(LIST_PATH);
   if (editorTab.isEditor) {
     return <LaborAuthEditor seed={editorTab.seed} />;

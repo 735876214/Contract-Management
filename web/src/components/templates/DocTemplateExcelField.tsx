@@ -24,7 +24,7 @@ interface Props {
 
 const MAX_SIZE = 20 * 1024 * 1024;
 
-export default function DocTemplateExcelField({ value, onChange }: Props) {
+export function DocTemplateExcelField({ value, onChange }: Props) {
   const [uploading, setUploading] = useState(false);
   const file = value || null;
 

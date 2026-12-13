@@ -8,11 +8,11 @@ import { PlusOutlined, ExportOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { financeApi } from '@/api/modules';
 
-import ModuleListPage, { type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
-import EditorTabPage from '@/components/editor/EditorTabPage';
-import ContractFundParams from '@/components/finance/ContractFundParams';
+import { ModuleListPage, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
+import { EditorTabPage } from '@/components/editor/EditorTabPage';
+import { ContractFundParams } from '@/components/finance/ContractFundParams';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
-import Can from '@/components/Can';
+import { Can } from '@/components/Can';
 import { DateField, MoneyInput, TextArea } from '@/components/controls';
 import { formatDayText, formatMonthOrNull } from '@/utils/date';
 
@@ -32,7 +32,7 @@ const dateStr = (v: any) => (formatDayText(v));
  */
 const LIST_PATH = '/settlement/factoring';
 
-export default function FinanceFactoring() {
+export function FinanceFactoring() {
   const { options: contractOptions } = useContractOptions();
 
   const editorTab = useEditorTab(LIST_PATH);

@@ -18,8 +18,8 @@ import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { useListColumns } from '@/hooks/useListColumns';
 import { usePermission } from '@/hooks/usePermission';
 import { columnKeyOf, filterVisibleColumns } from '@/utils/listColumns';
-import EmptyState from '@/components/EmptyState';
-import MobileCardList from '@/components/MobileCardList';
+import { EmptyState } from '@/components/EmptyState';
+import { MobileCardList } from '@/components/MobileCardList';
 import { formatDateTimeMinute } from '@/utils/date';
 
 /**
@@ -209,7 +209,7 @@ const PER_ROW_MAX = 4;
 /** 由每行字段数推出 `Col flex`（用 CSS 值而不是 AntD 断点 prop：断点 prop 是视口驱动的） */
 const filterColFlexOf = (perRow: number) => `0 0 ${(100 / perRow).toFixed(4)}%`;
 
-export default function ModuleListPage<TRow extends ModuleListRowLike = ModuleListRow>({
+export function ModuleListPage<TRow extends ModuleListRowLike = ModuleListRow>({
   moduleKey,
   mode = 'module',
   fetcher,
