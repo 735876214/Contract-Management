@@ -19,8 +19,6 @@
  * 只会让两个页面对同一个项目给出不同数字。全景就是**累计至今**，`asOf` 写明基准日。
  */
 
-import type { Cents } from '../../ai-core/common/money.ts';
-
 /** 事实包基准日（`YYYY-MM-DD`，由上层注入，规则层不读系统时钟） */
 export interface ScmRows {
   projects: ScmProjectRow[];
@@ -173,10 +171,3 @@ export const DEFAULT_SCM_TOLERANCES: ScmTolerances = {
   topSuppliers: 5,
 };
 
-/** 金额（分）→ 保留两位小数的「元」数值。仅用于**输出事实包**，计算全程仍是整数分 */
-export function centsToYuanNumber(cents: Cents): number {
-  const neg = cents < 0n;
-  const abs = neg ? -cents : cents;
-  const scaled = Number(abs) / 100;
-  return neg ? -scaled : scaled;
-}

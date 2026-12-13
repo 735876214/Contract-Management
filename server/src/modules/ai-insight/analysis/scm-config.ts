@@ -23,15 +23,6 @@ export const SCM_PARAM_KEYS = {
 /** 一次请求的键清单（service 批量 `sysParam.get`，避免 N 次来回） */
 export const SCM_PARAM_KEY_LIST = Object.values(SCM_PARAM_KEYS);
 
-/** 默认值（可直接抄进 SysParam 管理界面） */
-export const SCM_PARAM_DEFAULTS: Record<string, string> = {
-  [SCM_PARAM_KEYS.enabled]: '1',
-  [SCM_PARAM_KEYS.narrative]: '1',
-  [SCM_PARAM_KEYS.topSharePct]: '50',
-  [SCM_PARAM_KEYS.invoiceGapPct]: '20',
-  [SCM_PARAM_KEYS.topSuppliers]: '5',
-};
-
 export interface ScmConfig {
   /** 总开关：关闭时接口只回 `enabled:false`，不查库不算 */
   enabled: boolean;
@@ -110,13 +101,3 @@ export function scmToleranceText(tol: ScmTolerances): string {
   ].join('；');
 }
 
-/** 供面板/文档直读的默认值列表（与 `SysParam` 管理界面字段一一对应） */
-export function scmParamHints(): Array<{ key: string; def: string; note: string }> {
-  return [
-    { key: SCM_PARAM_KEYS.enabled, def: '1', note: '总开关，0 关闭后接口只回 enabled:false' },
-    { key: SCM_PARAM_KEYS.narrative, def: '1', note: '0 = 不调模型，只出确定性汇总' },
-    { key: SCM_PARAM_KEYS.topSharePct, def: '50', note: '单一供应商签约额占比超过多少个百分点算过度集中' },
-    { key: SCM_PARAM_KEYS.invoiceGapPct, def: '20', note: '开票落后结算多少个百分点算票款脱节' },
-    { key: SCM_PARAM_KEYS.topSuppliers, def: '5', note: '供应商集中度榜取前几名（1–20）' },
-  ];
-}
