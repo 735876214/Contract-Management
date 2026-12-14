@@ -8,7 +8,7 @@
 > **实现状态（P1/P2 已完成）**：Rust 源码在 `rust/cms-calc`、`rust/cms-csv`；wasm 产物入库于
 > `packages/calc/wasm/{calc,csv,calc-node,csv-node}`（`node rust/build-wasm.mjs` 重建）；server 侧开关层
 > `server/src/common/calc/{calc-engine,csv-engine}.ts`（`CMS_CALC_ENGINE` / `CMS_IMPORT_CSV_ENGINE`，默认 ts、失败回退）；
-> 差分门禁 `server/test/calcFnMap.spec.ts`（清单 117 条 golden，ts/wasm/expected 三方严格相等）；
+> 差分门禁 `server/test/calcFnMap.spec.ts`（清单 128 条 golden，ts/wasm/expected 三方严格相等）；
 > web 侧可选加载器 `web/src/utils/calcWasm.ts`（`VITE_CALC_ENGINE=wasm` 启用，默认 ts）。判定与边界签名以 §10 为准。
 
 ---
@@ -387,7 +387,7 @@ server 有 tsc/ts-node/`.mts` 三种消费、web 有 vite。§3.2 的「启动�
 - **结构**：`functions[]`（每个 `{fn, file, module, crate, migrated, ts_sig, rust_sig, semantics, risk?, cases[{args,expected,note?}]}`）
   + `not_migrated[]`（含理由）+ `summary`（三档汇总）+ `p2_order`（建议落地顺序）。
 - **用例即 golden**：`cases` 里的 `expected` **已用 TS 真实现逐条跑过**（执行 `packages/calc/*.js` 与 `csv-parse.ts`
-  → **117 条全部一致，0 失败**：数值 108 + CSV 9）。因此它可直接当「TS 金标准」，WASM 实现须逐条 `Object.is`/深比较对齐。
+  → **128 条全部一致，0 失败**：数值 119（含 finiteOr 11）+ CSV 9）。因此它可直接当「TS 金标准」，WASM 实现须逐条 `Object.is`/深比较对齐。
 - **校验脚本约定**（供 CI 复用）：解析 JSON → 对每个 `migrated` 函数用 `module` 定位实现 → 逐 `case` 调 `impl[fn](...args)`
   与 `expected` 比对；再对源码 `export` 做覆盖差集（确保无遗漏声明）。建议落到 `server/test/calcFnMap.spec.ts`。
 - **维护规则**：`@cms/calc/src` 增删导出时，必须同步本 JSON（与 `docStats`、`docs/development.md §5` 同级别维护），
@@ -397,7 +397,8 @@ server 有 tsc/ts-node/`.mts` 三种消费、web 有 vite。§3.2 的「启动�
 
 ## 11. 全量灰度落地记录（2026-12-14）
 
-18 个已迁移函数（`rust/calc-fn-map.json` 的 `migrate_calc`）的**业务调用点已全量切到 `calc-engine`**：
+已迁入 `calc-engine` 的 19 个函数（`rust/calc-fn-map.json` 的 `migrate_calc` 共 20 项，其中 `numOrNull`
+是 `num` 的别名 —— `calcFnMap.spec` 的 `engineFn` 特判借用 `engine.num`）的**业务调用点已全量切到 `calc-engine`**：
 `server/src` 下所有 `@cms/calc{,/money,/numeric,/amounts,/rate,/procurement}` 的 import 均按函数改名分流——
 已迁移函数 → `server/src/common/calc/calc-engine.ts`（默认 `ts`，`CMS_CALC_ENGINE=wasm` 可切）；
 未迁移函数（`time` / `aggregate` / `format` / `procurement-status` 等，见 §10.7–10.10）继续走 `@cms/calc`。
@@ -407,6 +408,9 @@ server 有 tsc/ts-node/`.mts` 三种消费、web 有 vite。§3.2 的「启动�
   ESM（Node 原生类型擦除的 `.mts` spec，无 `require`）用 `createRequire` 按 cwd 解析同一路径。
   此前 ESM 环境下只会静默回退 `ts`（`require is not defined`）。现在 `CMS_CALC_ENGINE=wasm npm test`
   **1601 项全过且 0 条回退警告**（全量测试真跑在 wasm 引擎上）。
+  ⚠️ 该版用「相对本文件 4 层」的路径，只在 ts-node 源码树下成立；**nest build 产物（dist）下会多一层
+  `dist/src` → 找不到 → 静默回退 ts**。已改为从 `@cms/calc` 的解析结果反推 `packages/calc` 根
+  （`require.resolve('@cms/calc')` / `createRequire`），见 §11.3。
 - **新增差分断言**：`server/test/calcFnMap.spec.ts` 「全量灰度：更多业务纯函数 ts vs wasm 输出一致」5 条
   （contract-chain / asset-flow / contract-fulfillment / amount-alert / ledger-derived）——双引擎 `deepEqual`。
   该 spec 现 48 条断言；`npm test` 总 1606。
@@ -415,7 +419,7 @@ server 有 tsc/ts-node/`.mts` 三种消费、web 有 vite。§3.2 的「启动�
 
 ### 11.1 web 侧 calcWasm 接线（同日）
 
-- `web/src/utils/calcWasm.ts` 从 3 个包装补齐到 18 个已迁移函数（签名与 server `calc-engine` 一一对应；
+- `web/src/utils/calcWasm.ts` 从 3 个包装补齐到 19 个已迁移函数（签名与 server `calc-engine` 的导出对齐：18 个迁移函数 + `numOrNull` 别名；server 侧另有 `finiteOr`、web 未用）；
   默认 `ts` 时直接委托 `@cms/calc`，`VITE_CALC_ENGINE=wasm` 才走 wasm 包装）。
 - web 侧 8 个文件的已迁移函数 import 改为 `utils/calcWasm.ts`（`ContractItemTab` / `SupplementDraft` /
   `ContractMaterials` / `ReceiptOrders` / `Settlements` / `preMeetingMinutes` / `procurementPriceCompare` /
@@ -437,3 +441,32 @@ server 有 tsc/ts-node/`.mts` 三种消费、web 有 vite。§3.2 的「启动�
   `round2(1.005)=1.01`、`amountToChineseCapital('0.5')='伍角'`、`calcAmount('1.005','3',2)=3.02`、`calcIncomeWan('10000','3')=3`；
 - 默认 ts 构建：`__CMS_CALC_ENGINE__` 为空、`calc-wasm` 资源 0 条（零开销、行为未变）。
 - 未做：登录后带数据的页面（需 PostgreSQL，本机 Docker 未启）——仅登录页真渲染核对。
+
+### 11.3 24h 审计发现与修复（2026-12-14 晚）
+
+对 24h 内提交（#71–#74）的审计发现并修了 4 条：
+
+1. **【主要】dist（nest build 产物）下 `CMS_CALC_ENGINE=wasm` 加载不到 wasm，静默回退 ts。**
+   旧 `wasm-load.ts` 的 CJS 分支 `require('../../../../packages/calc/wasm/...')` 只在 ts-node 源码树下成立
+   （`server/src/common/calc` 上 4 层 = 仓库根）；nest build 后是 `server/dist/src/common/calc`，上 4 层
+   到 `server/` → `server/packages/...` 不存在（Docker 里 `/app/server/packages` 也不存在）→ 加载失败
+   只打一条 warn 后回退 ts → **生产 `CMS_CALC_ENGINE=wasm` 实际等于没开**。
+   修法：`wasm-load.ts` 改为从 `@cms/calc` 的解析结果反推 `packages/calc` 根
+   （CJS：`require.resolve('@cms/calc')`；ESM：`createRequire(cwd 的 package.json)` 同法），
+   接口 `loadWasmNodeModule(pkgRelPath)` 改为传「相对 packages/calc」的路径（`wasm/calc-node/cms_calc.js`）。
+   同时把 ESM 分支的 cwd 假设去掉（改用 `calcDirVia` 的候选锚点）；CI 的 server job 在 build 后新增一步
+   「`CMS_CALC_ENGINE=wasm node -e require('./dist/src/common/calc/calc-engine.js').activeEngine() === 'wasm'`」
+   的回归锁（`npm test` 走 ts-node、看不到 dist，所以只能放 build 之后）。
+2. **`finiteOr` 走 wasm 但无 golden 覆盖**：`calc-engine` 导出 `finiteOr`（wasm 走 `calc_finite_or`）、
+   `overdue-calculator.ts` 已在用；但 `rust/calc-fn-map.json` 的 `migrate_calc` 里没有它（在 `not_migrated`），
+   `calcFnMap.spec.ts` 的 golden 也没覆盖。→ 把 `finiteOr` 补进 `functions`（`migrated: true`，11 条 cases）
+   并从 `not_migrated` / `keep_ts` 移除；`migrate_calc` 19 → 20（含 `numOrNull` 别名）、calc-engine 导出 19 个
+   （18 + finiteOr）；`calcFnMap.spec` 48 → 50 条（ts / wasm 各多 1 条 finiteOr）。
+3. **文档计数对齐**：§11 原写「18 个已迁移函数（migrate_calc）」≠ `migrate_calc` 19 项（多了 `numOrNull` 别名，
+   calc-engine 未单独导出它、spec 的 `engineFn` 特判借 `engine.num`）→ 已改为「已迁入 calc-engine 的 19 个函数
+   （migrate_calc 20 项，numOrNull 是 num 的别名）」；§11.1 web 侧 18 → 19（18 迁移函数 + numOrNull 别名）。
+4. **`wasm-load.ts` 的 ESM 分支依赖 cwd 名**：旧 `path.basename(process.cwd()) === 'server'` 一遇到别的工作目录
+   就找不到。→ 改为候选锚点：cwd 的 package.json、cwd/server 的 package.json，找到能解析 `@cms/calc` 的为准。
+
+验证：server build ✅ · lint ✅ · `npm test`（1623 + 2 = 1625）✅ · `CMS_CALC_ENGINE=wasm npm test` ✅ ·
+dist 下 `activeEngine()==='wasm'` ✅ · 5 个 checker ✅ · `npm run test:int` ✅。
