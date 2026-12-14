@@ -20,7 +20,7 @@
  * 保持纯函数（零第三方依赖）；相对 import 须带 `.ts` 后缀（2026-10-17 解除零依赖限制，见 .claude/rules/testing.md）。
  */
 
-import { round2, round4 } from '@cms/calc/money';
+import { round2, round4 } from '../../common/calc/calc-engine.ts';
 import { finiteOr } from '@cms/calc/numeric';
 
 /** 阈值（倍数）。恰好等于阈值**不**预警，必须严格大于 */

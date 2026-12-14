@@ -1,9 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException , Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { num } from '@cms/calc/numeric';
+import { num, amountToChineseCapital } from '../../common/calc/calc-engine.ts';
 import { fmtDate } from '@cms/calc/time';
 import { paginate, buildResult, assertVersion } from '../../common/utils/helpers';
-import { amountToChineseCapital } from '@cms/calc/money';
 import { pickFields } from '../../common/pick-fields';
 import { StorageService } from '../../common/services/storage.service';
 import { projectScopedSub } from '../../common/utils/storage-keys';

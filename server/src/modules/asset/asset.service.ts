@@ -1,12 +1,11 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { num } from '@cms/calc/numeric';
+import { num, round2 } from '../../common/calc/calc-engine.ts';
 import { localDayKey } from '@cms/calc/time';
 import { assertInProject, assertVersion, versionedUpdate } from '../../common/utils/helpers';
 import { trimOrNull } from '../../common/services/import-row-kit';
 import { listQuery } from '../../common/services/list-query.service';
 import { pagedAll } from '../../common/utils/paged';
-import { round2 } from '@cms/calc/money';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';
 import { pickFields } from '../../common/pick-fields';

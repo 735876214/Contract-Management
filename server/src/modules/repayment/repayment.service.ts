@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { num } from '@cms/calc/numeric';
+import { num } from '../../common/calc/calc-engine.ts';
 import { toDate, localDayKey } from '@cms/calc/time';
 import { assertVersion, versionedUpdate, findOrFail } from '../../common/utils/helpers';
 import { listQuery } from '../../common/services/list-query.service';

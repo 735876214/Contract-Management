@@ -6,8 +6,7 @@
  * 纯函数（零依赖，仅用 `money.ts`），由 `server/test/assetFlow.spec.mts` 锁定。
  */
 
-import { round2, round4 } from '@cms/calc/money';
-import { num } from '@cms/calc/numeric';
+import { round2, round4, num } from '../common/calc/calc-engine.ts';
 
 export const ASSET_FLOW_DIRECTION = {
   IN: 'IN',

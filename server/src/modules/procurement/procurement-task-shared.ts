@@ -1,7 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { round2 } from '@cms/calc/money';
-import { mulDecimal, sumRounded } from '@cms/calc/amounts';
+import { round2, mulDecimal, sumRounded } from '../../common/calc/calc-engine.ts';
 import { projectWhere } from '../../common/utils/project-scope';
 import {
   NOTICE,

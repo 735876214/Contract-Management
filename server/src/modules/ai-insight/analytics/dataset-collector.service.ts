@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { round2, round4 } from '@cms/calc/money';
-import { num } from '@cms/calc/numeric';
+import { round2, round4, num } from '../../../common/calc/calc-engine.ts';
 import { sumAmounts } from '@cms/calc';
 import { resolveChainAmounts } from '../../../domain/contract-chain.ts';
 import {

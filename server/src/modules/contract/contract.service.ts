@@ -4,10 +4,9 @@ import * as path from 'node:path';
 import { PrismaClient } from '@prisma/client';
 
 import { checkFileUrl } from '../../common/utils/safe-url';
-import { num } from '@cms/calc/numeric';
+import { num, round2 } from '../../common/calc/calc-engine.ts';
 import { fmtDate, startOfDay, endOfDay } from '@cms/calc/time';
 import { paginate, buildResult, assertVersion, versionedUpdate } from '../../common/utils/helpers';
-import { round2 } from '@cms/calc/money';
 import { projectWhere } from '../../common/utils/project-scope';
 import { checkContractAmount } from '../../domain/contract-amount';
 import { pickFields } from '../../common/pick-fields';

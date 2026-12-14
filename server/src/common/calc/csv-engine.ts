@@ -7,6 +7,7 @@
  * 正确性由 `server/test/calcFnMap.spec.ts` 的 parseCsv 9 条 golden 锁定。
  */
 import { parseCsv as tsParseCsv } from '../utils/csv-parse.ts';
+import { loadWasmNodeModule } from './wasm-load.ts';
 import type { CsvWasm } from './wasm-types.ts';
 
 let _engine: 'ts' | 'wasm' = process.env.CMS_IMPORT_CSV_ENGINE === 'wasm' ? 'wasm' : 'ts';
@@ -18,7 +19,7 @@ function tryLoad(): void {
   _ready = true;
   if (_engine !== 'wasm') return;
   try {
-    _wasm = require('../../../../packages/calc/wasm/csv-node/cms_csv.js') as CsvWasm;
+    _wasm = loadWasmNodeModule('../../../../packages/calc/wasm/csv-node/cms_csv.js') as CsvWasm;
   } catch (e) {
     console.warn('[csv-engine] WASM 加载失败，回退 ts：' + (e as Error).message);
     _engine = 'ts';

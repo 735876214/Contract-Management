@@ -1,4 +1,4 @@
-import { num } from '@cms/calc/numeric';
+import { num } from '../../common/calc/calc-engine.ts';
 
 /**
  * **合同接口的金额 JSON 口径：一律 number**（2026-11-24 收口）。

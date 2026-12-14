@@ -1,9 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { num } from '@cms/calc/numeric';
+import { num, round2 } from '../../common/calc/calc-engine.ts';
 import { assertInProject, assertVersion, buildResult, paginate, versionedUpdate } from '../../common/utils/helpers';
 import { pickFields } from '../../common/pick-fields';
-import { round2 } from '@cms/calc/money';
 import { LABOR_RECEIVING_DOC_STATUS } from '../../constants/statuses';
 import {
   averageUnitPrice,

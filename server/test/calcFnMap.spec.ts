@@ -145,3 +145,78 @@ describe('灰度业务路径双引擎一致（settlement-from-daily / overdue-ca
     assert.equal(wasmOut.stats.totalInterest, 82);
   });
 });
+
+/**
+ * 全量灰度：整仓 `@cms/calc` 的已迁移函数（18 个）已全部改走 calc-engine，
+ * 这里抽查几条**纯函数**业务路径（domain / dashboard / ledger），断言 ts vs wasm 输出 deepEqual。
+ * 注意：这些模块的 import 已指向 calc-engine；`__resetEngine` 切换模块级单例即对它们生效。
+ */
+describe('全量灰度：更多业务纯函数 ts vs wasm 输出一致', () => {
+  async function diff<T>(fn: (mod: T) => unknown, modPath: string): Promise<unknown> {
+    const mod = (await import(modPath)) as T;
+    engine.__resetEngine('ts');
+    const tsOut = fn(mod);
+    engine.__resetEngine('wasm');
+    const wasmOut = fn(mod);
+    engine.__resetEngine('ts');
+    assert.deepEqual(wasmOut, tsOut);
+    return tsOut;
+  }
+
+  it('domain/contract-chain：resolveChainAmounts 合同链金额', async () => {
+    const rows = [
+      { id: 'M', parentContractId: null, amount: 100000, changeAmount: null },
+      { id: 'S1', parentContractId: 'M', amount: 20000, changeAmount: 20000 },
+      { id: 'S2', parentContractId: 'M', amount: 8000, changeAmount: -5000 },
+      { id: 'G1', parentContractId: 'S1', amount: 999, changeAmount: 999 },
+    ];
+    const out = await diff(
+      (m: { resolveChainAmounts: (r: unknown, id: string) => { currentAmount: number | null } }) =>
+        m.resolveChainAmounts(rows, 'M'),
+      '../src/domain/contract-chain.ts',
+    );
+    assert.equal((out as { currentAmount: number | null }).currentAmount, 115000);
+  });
+
+  it('domain/asset-flow：summarizeAssetFlow 物资进出场汇总', async () => {
+    const rows = [
+      { sourceCode: 'PURCHASE', qty: 10, totalAmount: 1000 },
+      { sourceCode: 'TRANSFER_IN', qty: 5, totalAmount: 500 },
+      { sourceCode: 'TRANSFER_OUT', qty: 3, totalAmount: 300 },
+      { sourceCode: 'DISPOSE_SALE', qty: 2, totalAmount: 200 },
+      { sourceCode: 'TRANSFER_IN_FEE', qty: null, totalAmount: 88 },
+      { sourceCode: 'MAINTENANCE', qty: null, totalAmount: 12 },
+      { sourceCode: 'LEGACY_X', qty: 1, totalAmount: 9 },
+    ];
+    const out = await diff((m: { summarizeAssetFlow: (r: unknown) => { inQty: number } }) =>
+      m.summarizeAssetFlow(rows), '../src/domain/asset-flow.ts');
+    assert.equal((out as { inQty: number }).inQty, 15);
+  });
+
+  it('domain/contract-fulfillment：deriveContractFulfillment 履约比例', async () => {
+    const base = {
+      currentAmount: 1000, orderedQty: 100, receivedQty: 40,
+      settledAmount: 300, paidAmount: 200, invoicedAmount: 150,
+    };
+    const out = await diff((m: { deriveContractFulfillment: (i: unknown) => { receivedRatio: number } }) =>
+      m.deriveContractFulfillment(base), '../src/domain/contract-fulfillment.ts');
+    assert.equal((out as { receivedRatio: number }).receivedRatio, 0.4);
+  });
+
+  it('dashboard/amount-alert：evaluateAmountAlert 金额预警', async () => {
+    const base = { mainAmount: 1_000_000, supplementTotal: 0, currentAmount: 1_000_000 };
+    const out = await diff((m: { evaluateAmountAlert: (i: unknown) => { settledRatioPct: number | null } }) =>
+      m.evaluateAmountAlert({ ...base, settledTotal: 700_000 }), '../src/modules/dashboard/amount-alert.ts');
+    assert.equal((out as { settledRatioPct: number | null }).settledRatioPct, 70);
+  });
+
+  it('ledger/ledger-derived：deriveLedgerAmounts 台账派生金额', async () => {
+    const input = {
+      amount: null, cumSettleAmount: 10000, cumPaidAmount: 0,
+      auditedSettleAmount: 10000, payRatio: 1,
+    };
+    const out = await diff((m: { deriveLedgerAmounts: (i: unknown) => { debt100: number } }) =>
+      m.deriveLedgerAmounts(input), '../src/modules/ledger/ledger-derived.ts');
+    assert.equal((out as { debt100: number }).debt100, 10000);
+  });
+});

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { num } from '@cms/calc/numeric';
+import { num, calcAmount, taxAmountDiff } from '../../common/calc/calc-engine.ts';
 import { toDate, localDayKey } from '@cms/calc/time';
 import { assertVersion, versionedUpdate, findOrFail } from '../../common/utils/helpers';
 import { listQuery } from '../../common/services/list-query.service';
@@ -18,7 +18,6 @@ import { SettlementService } from '../settlement';
 import { ProjectScopeService } from '../../common/services/project-scope.service';
 import { periodMonthKey } from '../../domain/settlement-period';
 import { parseImportDate, pickDictCode } from '../../common/utils/import-parse';
-import { calcAmount, taxAmountDiff } from '@cms/calc/amounts';
 import { isFilledNumber } from '../ledger';
 import { keywordWhere } from '../../common/utils/list-where';
 

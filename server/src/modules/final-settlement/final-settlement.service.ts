@@ -11,12 +11,11 @@ export interface UpdateItemsBody {
   version?: number;
 }
 import { PrismaClient } from '@prisma/client';
-import { num } from '@cms/calc/numeric';
+import { num, round2 } from '../../common/calc/calc-engine.ts';
 import { localDayKey } from '@cms/calc/time';
 import { assertVersion, versionedUpdate } from '../../common/utils/helpers';
 import { listQuery } from '../../common/services/list-query.service';
 import { notDraft } from '../../constants/statuses';
-import { round2 } from '@cms/calc/money';
 import { pickFields } from '../../common/pick-fields';
 import { DictService } from '../dict';
 import { ContractService, setContractExecStatus } from '../contract';
