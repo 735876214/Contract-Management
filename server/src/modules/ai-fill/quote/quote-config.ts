@@ -27,19 +27,6 @@ export const QUOTE_PARAM_KEYS = {
 /** 一次查询的键清单（service 用它批量 `sysParam.get`，避免 N 次来回） */
 export const QUOTE_PARAM_KEY_LIST = Object.values(QUOTE_PARAM_KEYS);
 
-/** 默认值（写进 SysParam 管理界面时可直接抄） */
-export const QUOTE_PARAM_DEFAULTS: Record<string, string> = {
-  [QUOTE_PARAM_KEYS.enabled]: '1',
-  [QUOTE_PARAM_KEYS.narrative]: '1',
-  [QUOTE_PARAM_KEYS.amountTolerance]: '1',
-  [QUOTE_PARAM_KEYS.dropPct]: '20',
-  [QUOTE_PARAM_KEYS.spreadPct]: '3',
-  [QUOTE_PARAM_KEYS.underBudgetPct]: '70',
-  [QUOTE_PARAM_KEYS.priceDevPct]: '15',
-  [QUOTE_PARAM_KEYS.taxRateToleranceBp]: '30',
-  [QUOTE_PARAM_KEYS.minBidders]: '3',
-};
-
 export interface QuoteConfig {
   /** 总开关：关闭时接口只回 `enabled:false`，不查库不算 */
   enabled: boolean;

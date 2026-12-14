@@ -1,0 +1,446 @@
+{
+  "$schema": "内部约定（非标准 JSON Schema）：@cms/calc 导出函数 → Rust 模块 迁移映射。供 P1/P2 差分测试驱动。",
+  "version": "1.0.0",
+  "generatedFor": "docs/rust-wasm-migration-plan.md §10",
+  "conventions": {
+    "crate_calc": "cms-calc",
+    "crate_csv": "cms-csv",
+    "scalar": "f64",
+    "decimal_exact": "入参 &str（十进制字符串）/ 出参 String（十进制）或 f64，内部 i128 尾数",
+    "option_map": "Rust Option<f64> 经 TS 薄层映射 JS null；NaN 视为 null",
+    "array": "Float64Array 跨边界",
+    "default_engine": "CMS_CALC_ENGINE=ts（默认），wasm 加载失败自动回退 ts"
+  },
+  "summary": {
+    "migrate_calc": [
+      "round", "round2", "round4", "amountToChineseCapital",
+      "num", "numOrNull",
+      "mulDecimal", "calcAmount", "calcPriceWithTax", "calcTotalWithTax", "taxAmountDiff", "sumRounded",
+      "ratio", "calcRateNullable",
+      "isYesFlag", "calcIncomeWan", "calcCostWan", "calcBenefitWan", "calcBenefitRate"
+    ],
+    "migrate_csv": ["parseCsv"],
+    "keep_ts": [
+      "finiteOr", "sum",
+      "fmtAmount", "fmtQty", "fmtRate", "fmtWan",
+      "toDate", "formatDay", "localDayKey", "startOfDay", "endOfDay", "nextDayStart",
+      "monthKey", "yearOf", "parseMonthKey", "periodMonthKey", "compareMonthKey", "fmtDate",
+      "canonicalMonthKey", "sortMonthKeys", "groupSumByMonth", "cumulativeSumByMonth", "groupSumByYear",
+      "monthSequence", "sumAmounts", "settlementAmountOf", "auditedAmountOf", "submittedAmountOf", "sumRoundedAmounts",
+      "defaultFinalPrice", "lowestPriceSuppliers", "deriveCostRow", "summarizeCost", "costRowsFromTotalList",
+      "PROCUREMENT_TASK_TYPES", "isProcurementTaskType", "PROCUREMENT_TASK_STATUSES", "PROCUREMENT_TASK_STATUS_LABELS"
+    ]
+  },
+  "functions": [
+    {
+      "fn": "round",
+      "file": "money.ts",
+      "module": "money",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "round(n: number|null|undefined, digits=2): number|null",
+      "rust_sig": "money::round(n: Option<f64>, digits: u32) -> Option<f64>",
+      "semantics": "字符串位移法模拟 Excel ROUND：Number(`${abs}e${d}`) → Math.round → e-${d} 移回；按符号取整保证 round(-x)===-round(x)（半值远离零）；digits 夹到 0..10；null/undefined/±Inf/NaN → null。禁止改回 Math.round((n+EPSILON)*p)/p。",
+      "risk": "R1",
+      "cases": [
+        { "args": [8.165, 2], "expected": 8.17, "note": "旧实现给 8.16" },
+        { "args": [1234567.005, 2], "expected": 1234567.01, "note": "旧实现丢 1 分" },
+        { "args": [-1.005, 2], "expected": -1.01 },
+        { "args": [-2.5, 0], "expected": -3 },
+        { "args": [2.5, 0], "expected": 3 },
+        { "args": [99.995, 2], "expected": 100.0 },
+        { "args": [0.005, 2], "expected": 0.01 },
+        { "args": [0, 2], "expected": 0 },
+        { "args": [-0.0, 2], "expected": 0, "note": "实跑：neg=n<0 对 -0 为 false，返回 +0" },
+        { "args": [5e-324, 2], "expected": 5e-324, "note": "实跑：次正规最小正数原样返回（位移不改变其值）" },
+        { "args": [1e308, 2], "expected": 1e308, "note": "极大值不溢出，原样" },
+        { "args": [null, 2], "expected": null },
+        { "args": [null, 2], "expected": null, "note": "undefined 同理" },
+        { "args": [null, 2], "expected": null, "note": "NaN 同理" },
+        { "args": [null, 2], "expected": null, "note": "+Inf/ -Inf 同理" },
+        { "args": [1.2345, -1], "expected": 1.0, "note": "digits 下夹 0" },
+        { "args": [1.2345, 99], "expected": 1.2345, "note": "digits 上夹 10" }
+      ]
+    },
+    {
+      "fn": "round2",
+      "file": "money.ts",
+      "module": "money",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "round2(n: number|null|undefined): number",
+      "rust_sig": "money::round2(n: Option<f64>) -> f64",
+      "semantics": "= round(n,2) ?? 0，null 折 0。",
+      "cases": [
+        { "args": [0.30000000000000004], "expected": 0.3, "note": "0.1+0.2 的 double 值" },
+        { "args": [1234.5678], "expected": 1234.57 },
+        { "args": [0], "expected": 0 },
+        { "args": [null], "expected": 0 },
+        { "args": [999999999999.99], "expected": 999999999999.99, "note": "~1e12 逐分精确" }
+      ]
+    },
+    {
+      "fn": "round4",
+      "file": "money.ts",
+      "module": "money",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "round4(n: number|null|undefined): number",
+      "rust_sig": "money::round4(n: Option<f64>) -> f64",
+      "semantics": "= round(n,4) ?? 0。",
+      "cases": [
+        { "args": [0.00005], "expected": 0.0001 },
+        { "args": [999999999.9999], "expected": 999999999.9999 },
+        { "args": [null], "expected": 0 }
+      ]
+    },
+    {
+      "fn": "amountToChineseCapital",
+      "file": "money.ts",
+      "module": "money",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "amountToChineseCapital(input: number|string|null|undefined): string",
+      "rust_sig": "money::amount_to_chinese_capital(input: &str) -> String",
+      "semantics": "先 round(n,2)；0→'零元整'；4 位分组 sectionToChinese + 跨组补零（out && (needZero || section<1000) 补'零'）；Number(String(n)+'e2') 取角分；负号'负'前置。",
+      "risk": "跨组补零为最易错点",
+      "cases": [
+        { "args": [0], "expected": "零元整" },
+        { "args": [1286000], "expected": "壹佰贰拾捌万陆仟元整" },
+        { "args": [1234.56], "expected": "壹仟贰佰叁拾肆元伍角陆分" },
+        { "args": [-1.01], "expected": "负壹元零壹分" },
+        { "args": [8.165], "expected": "捌元壹角柒分", "note": "半值→8.17" },
+        { "args": [100005], "expected": "壹拾万零伍元整", "note": "跨组补零" },
+        { "args": [100000001], "expected": "壹亿零壹元整", "note": "跨组补零" },
+        { "args": ["100.5"], "expected": "壹佰元伍角整" },
+        { "args": ["NaN"], "expected": "零元整", "note": "非有限兜底" },
+        { "args": [0.5], "expected": "伍角", "note": "实跑：intPart===0 分支只输出角分，不加'零元'" },
+        { "args": [0.05], "expected": "伍分", "note": "实跑：纯分，无'零元'" },
+        { "args": [10.1], "expected": "壹拾元壹角整", "note": "整角" }
+      ]
+    },
+    {
+      "fn": "num",
+      "file": "numeric.ts",
+      "module": "numeric",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "num(v: unknown): number|null",
+      "rust_sig": "numeric::num(v: Option<f64>) -> Option<f64>",
+      "semantics": "null/undefined/'' → null；否则 Number(v)，Number.isFinite 才返回，否则 null。注意 Number('  ')===0（有空格不拦），Number('0x10')===16，Number('1_000')===NaN。",
+      "risk": "R2（JS Number ≠ Rust parse）",
+      "cases": [
+        { "args": [""], "expected": null },
+        { "args": ["   "], "expected": 0, "note": "Number('  ')=0，不拦" },
+        { "args": ["0x10"], "expected": 16 },
+        { "args": ["1_000"], "expected": null, "note": "Number→NaN" },
+        { "args": ["abc"], "expected": null },
+        { "args": ["Infinity"], "expected": null },
+        { "args": ["1234.56"], "expected": 1234.56 },
+        { "args": [null], "expected": null }
+      ]
+    },
+    {
+      "fn": "numOrNull",
+      "file": "numeric.ts",
+      "module": "numeric",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "const numOrNull = num",
+      "rust_sig": "numeric::num（别名）",
+      "semantics": "num 的语义别名（取不到就是没有，不是 0）。",
+      "aliases": ["num"],
+      "cases": []
+    },
+    {
+      "fn": "mulDecimal",
+      "file": "amounts.ts",
+      "module": "amounts",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "mulDecimal(a: unknown, b: unknown, digits=2): number|null",
+      "rust_sig": "amounts::mul_decimal(a: &str, b: &str, digits: u32) -> Option<String>",
+      "semantics": "decimalOf 归一 number/string/科学计数/负号 → {sign,mantissa:bigint,scale}；BigInt 尾数相乘；totalScale=scaleA+scaleB 还原十进制串；末步 round(Number(s), d)。任一非法→null；product===0→0。",
+      "risk": "R4（金额严格相等）；i128 溢出量级（>10^38）业务不可达",
+      "cases": [
+        { "args": ["1.005", 3, 2], "expected": 3.02, "note": "Excel 口径，非 double 3.01" },
+        { "args": [0.1, 0.2, 2], "expected": 0.02 },
+        { "args": ["1234567.005", 3, 2], "expected": 3703701.02 },
+        { "args": ["-1.005", 3, 2], "expected": -3.02 },
+        { "args": ["2.675", 1, 2], "expected": 2.68 },
+        { "args": ["0.0001", "0.0001", 8], "expected": 0.00000001 },
+        { "args": ["1e-7", 2, 8], "expected": 0.0000002 },
+        { "args": [null, 3], "expected": null },
+        { "args": ["abc", 3], "expected": null },
+        { "args": [0, 3.5, 2], "expected": 0 },
+        { "args": ["-2", "-3", 2], "expected": 6 }
+      ]
+    },
+    {
+      "fn": "calcAmount",
+      "file": "amounts.ts",
+      "module": "amounts",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "calcAmount(price: unknown, qty: unknown, digits=2): number",
+      "rust_sig": "amounts::calc_amount(price: &str, qty: &str, digits: u32) -> f64",
+      "semantics": "合价 = 单价 × 数量，= mulDecimal ... ?? 0（null 折 0）。",
+      "cases": [
+        { "args": ["10", 3], "expected": 30 },
+        { "args": [3.015, 1], "expected": 3.02 },
+        { "args": ["1.005", 3], "expected": 3.02 },
+        { "args": [1.005, 3], "expected": 3.02 }
+      ]
+    },
+    {
+      "fn": "calcPriceWithTax",
+      "file": "amounts.ts",
+      "module": "amounts",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "calcPriceWithTax(priceBeforeTax: unknown, taxPct: unknown, digits=4): number|null",
+      "rust_sig": "amounts::calc_price_with_tax(price: &str, tax_pct: &str, digits: u32) -> Option<f64>",
+      "semantics": "含税单价 = 税前 × (1 + pct/100)，税率单轨百分数（13=13%）；任一入参 num===null → null。",
+      "cases": [
+        { "args": [10, 13], "expected": 11.3 },
+        { "args": [100, 13], "expected": 113 },
+        { "args": [100, 9], "expected": 109 },
+        { "args": [10, null], "expected": null }
+      ]
+    },
+    {
+      "fn": "calcTotalWithTax",
+      "file": "amounts.ts",
+      "module": "amounts",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "calcTotalWithTax(priceWithTax: unknown, qty: unknown, digits=4): number|null",
+      "rust_sig": "amounts::calc_total_with_tax(price: &str, qty: &str, digits: u32) -> Option<f64>",
+      "semantics": "含税合价 = 含税单价 × 数量；任一入参 null → null。",
+      "cases": [
+        { "args": [11.3, 3], "expected": 33.9 },
+        { "args": [11.3, 3, 2], "expected": 33.9 },
+        { "args": [null, 3], "expected": null }
+      ]
+    },
+    {
+      "fn": "taxAmountDiff",
+      "file": "amounts.ts",
+      "module": "amounts",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "taxAmountDiff(beforeTax, taxPct, withTax, digits=2): number|null",
+      "rust_sig": "amounts::tax_amount_diff(before: &str, tax_pct: &str, with_tax: &str, digits: u32) -> Option<f64>",
+      "semantics": "差额 = round(withTax - mulDecimal(before, 1+pct/100, digits), digits)；任一入参（含税率/含税）为 null → null（无法判定，不当作错）。",
+      "risk": "R4（1 分容差边界，严格相等）",
+      "cases": [
+        { "args": [1229305, 13, 1389114.65], "expected": 0 },
+        { "args": [56000, 9, 61040], "expected": 0 },
+        { "args": [1000, 0, 1000], "expected": 0 },
+        { "args": [661846.13, 13, 748485.12], "expected": 598.99 },
+        { "args": [1000, 13, 1120], "expected": -10 },
+        { "args": [1000, null, 1130], "expected": null },
+        { "args": [1000, 13, null], "expected": null },
+        { "args": [null, 13, 1130], "expected": null },
+        { "args": [1000, "", ""], "expected": null },
+        { "args": [8.165, 0, 8.16], "expected": -0.01, "note": "半值边界" },
+        { "args": [1234.567, 13, 1395.06], "expected": 0 }
+      ]
+    },
+    {
+      "fn": "sumRounded",
+      "file": "amounts.ts",
+      "module": "amounts",
+      "crate": "cms-calc",
+      "migrated": true,
+      "migrated_optional": true,
+      "ts_sig": "sumRounded(values: Array<number|null|undefined>, digits=2): number",
+      "rust_sig": "amounts::sum_rounded(values: &[f64], digits: u32) -> f64",
+      "semantics": "逐项累加并在每一步舍入 round(acc + (v??0), digits)，避免浮点尾差累积；起点 0。",
+      "cases": [
+        { "args": [[0.1, 0.2, 0.3], 2], "expected": 0.6 },
+        { "args": [[1, null, 2], 2], "expected": 3, "note": "null 折 0" }
+      ]
+    },
+    {
+      "fn": "ratio",
+      "file": "rate.ts",
+      "module": "rate",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "ratio(numerator: unknown, denominator: unknown): number",
+      "rust_sig": "rate::ratio(n: Option<f64>, d: Option<f64>) -> f64",
+      "semantics": "占比(%) = numerator/denominator × 100，round2；分母为 0/无效(num 为 null 或 0) → 0。",
+      "cases": [
+        { "args": [0, 5], "expected": 0 },
+        { "args": [100, 0], "expected": 0 },
+        { "args": [50, 200], "expected": 25 },
+        { "args": [null, 100], "expected": 0 }
+      ]
+    },
+    {
+      "fn": "calcRateNullable",
+      "file": "rate.ts",
+      "module": "rate",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "calcRateNullable(base: unknown, deal: unknown): number|null",
+      "rust_sig": "rate::calc_rate_nullable(base: Option<f64>, deal: Option<f64>) -> Option<f64>",
+      "semantics": "差额比率(%) = (base - deal)/base × 100，round2；base 为 null 或 0 或 deal 为 null → null（不可计算）。",
+      "cases": [
+        { "args": [0, 5], "expected": null, "note": "与 ratio 语义相反" },
+        { "args": [100, 80], "expected": 20 },
+        { "args": [null, 80], "expected": null },
+        { "args": [100, null], "expected": null }
+      ]
+    },
+    {
+      "fn": "isYesFlag",
+      "file": "procurement.ts",
+      "module": "procurement",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "isYesFlag(v: unknown): boolean",
+      "rust_sig": "procurement::is_yes_flag(s: &str) -> bool",
+      "semantics": "String(v ?? '').trim().toUpperCase() ∈ {是, Y, YES, TRUE, 1}。",
+      "cases": [
+        { "args": ["是"], "expected": true },
+        { "args": ["Y"], "expected": true },
+        { "args": ["yes"], "expected": true },
+        { "args": ["TRUE"], "expected": true },
+        { "args": ["1"], "expected": true },
+        { "args": ["  1 "], "expected": true },
+        { "args": ["否"], "expected": false },
+        { "args": [""], "expected": false },
+        { "args": [null], "expected": false }
+      ]
+    },
+    {
+      "fn": "calcIncomeWan",
+      "file": "procurement.ts",
+      "module": "procurement",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "calcIncomeWan(incomePrice: unknown, qty: unknown): number",
+      "rust_sig": "procurement::calc_income_wan(price: &str, qty: &str) -> f64",
+      "semantics": "元→万元 = mulDecimal(price, qty, 2) ?? 0，再 round2(yuan/10000) ?? 0。",
+      "cases": [
+        { "args": [100, 10], "expected": 0.1 },
+        { "args": [1.005, 3], "expected": 0, "note": "实跑：3.02/10000=0.000302，round2 抹成 0" },
+        { "args": [1234.56, 7], "expected": 0.86 }
+      ]
+    },
+    {
+      "fn": "calcCostWan",
+      "file": "procurement.ts",
+      "module": "procurement",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "calcCostWan(planPrice: unknown, qty: unknown): number",
+      "rust_sig": "procurement::calc_cost_wan(price: &str, qty: &str) -> f64",
+      "semantics": "同 calcIncomeWan（控制价 × 数量 ÷ 10000）。",
+      "cases": [
+        { "args": [100, 10], "expected": 0.1 },
+        { "args": [1234.56, 7], "expected": 0.86 }
+      ]
+    },
+    {
+      "fn": "calcBenefitWan",
+      "file": "procurement.ts",
+      "module": "procurement",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "calcBenefitWan(income: unknown, cost: unknown): number",
+      "rust_sig": "procurement::calc_benefit_wan(i: Option<f64>, c: Option<f64>) -> f64",
+      "semantics": "预计效益额(万元) = round2((num(income) ?? 0) - (num(cost) ?? 0)) ?? 0。",
+      "cases": [
+        { "args": [10, 8], "expected": 2 },
+        { "args": [8, 10], "expected": -2 },
+        { "args": [null, null], "expected": 0 }
+      ]
+    },
+    {
+      "fn": "calcBenefitRate",
+      "file": "procurement.ts",
+      "module": "procurement",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "calcBenefitRate(income: unknown, benefit: unknown): number",
+      "rust_sig": "procurement::calc_benefit_rate(i: Option<f64>, b: Option<f64>) -> f64",
+      "semantics": "效益率(%) = round2((num(benefit) ?? 0)/income × 100) ?? 0；income === 0 → 0。",
+      "cases": [
+        { "args": [0, 50], "expected": 0 },
+        { "args": [100, 20], "expected": 20 },
+        { "args": [50, 10], "expected": 20 }
+      ]
+    },
+    {
+      "fn": "parseCsv",
+      "file": "server/src/common/utils/csv-parse.ts",
+      "module": "csv",
+      "crate": "cms-csv",
+      "migrated": true,
+      "ts_sig": "parseCsv(text: string): string[][]",
+      "rust_sig": "csv::parse_csv(text: &str) -> Vec<Vec<String>>",
+      "semantics": "RFC4180 状态机逐字符扫描（JS 按 UTF-16 码元）：引号内可含逗号/换行；'' 转义为字面双引号；行分隔兼容 \\r\\n/\\n/\\r；剥 UTF-8 BOM；末尾空行忽略；字段内换行不算行结束；过滤完全空白行。",
+      "risk": "R3（UTF-16 码元 vs UTF-8 字节；BOM/中文/emoji）",
+      "cases": [
+        { "args": ["a,b,c\r\n1,2,3"], "expected": [["a", "b", "c"], ["1", "2", "3"]] },
+        { "args": ["名称,备注\r\n\"甲,乙\",正常"], "expected": [["名称", "备注"], ["甲,乙", "正常"]] },
+        { "args": ["a,b\r\n\"第一行\n第二行\",x"], "expected": [["a", "b"], ["第一行\n第二行", "x"]] },
+        { "args": ["\"他说\"\"行\"\"\""], "expected": [["他说\"行\""]] },
+        { "args": ["\uFEFF字典项编码,字典项名称\r\nA01,甲"], "expected": [["字典项编码", "字典项名称"], ["A01", "甲"]] },
+        { "args": ["a\nb"], "expected": [["a"], ["b"]] },
+        { "args": ["a\rb"], "expected": [["a"], ["b"]] },
+        { "args": ["a,b\r\n\r\n1,2\r\n\r\n"], "expected": [["a", "b"], ["1", "2"]] },
+        { "args": ["a,,c"], "expected": [["a", "", "c"]] }
+      ]
+    }
+  ],
+  "not_migrated": [
+    { "fn": "finiteOr", "file": "numeric.ts", "reason": "= num ?? fallback；虽纯函数但仅薄包装 num，价值低；如需可随 num 一起迁" },
+    { "fn": "sum", "file": "numeric.ts", "reason": "带回调 pick，不可跨 WASM 边界" },
+    { "fn": "fmtAmount", "file": "format.ts", "reason": "展示层，依赖 toLocaleString('zh-CN')，locale 差异无移植价值" },
+    { "fn": "fmtQty", "file": "format.ts", "reason": "展示层 String(n)" },
+    { "fn": "fmtRate", "file": "format.ts", "reason": "展示层 toFixed + locale" },
+    { "fn": "fmtWan", "file": "format.ts", "reason": "= fmtAmount 别名" },
+    { "fn": "toDate", "file": "time.ts", "reason": "依赖 JS Date" },
+    { "fn": "formatDay", "file": "time.ts", "reason": "本地时区 + Date" },
+    { "fn": "localDayKey", "file": "time.ts", "reason": "本地时区 + Date" },
+    { "fn": "startOfDay", "file": "time.ts", "reason": "本地零点 + Date" },
+    { "fn": "endOfDay", "file": "time.ts", "reason": "本地末日 + Date" },
+    { "fn": "nextDayStart", "file": "time.ts", "reason": "Date 进位" },
+    { "fn": "monthKey", "file": "time.ts", "reason": "本地时区取年月" },
+    { "fn": "yearOf", "file": "time.ts", "reason": "本地时区取年" },
+    { "fn": "parseMonthKey", "file": "time.ts", "reason": "纯字符串理论可迁，但聚合依赖、迁了反裂口径，统一留 TS" },
+    { "fn": "periodMonthKey", "file": "time.ts", "reason": "同上" },
+    { "fn": "compareMonthKey", "file": "time.ts", "reason": "同上" },
+    { "fn": "fmtDate", "file": "time.ts", "reason": "= formatDay 别名" },
+    { "fn": "canonicalMonthKey", "file": "aggregate.ts", "reason": "依赖 time 本地时区" },
+    { "fn": "sortMonthKeys", "file": "aggregate.ts", "reason": "依赖 compareMonthKey" },
+    { "fn": "groupSumByMonth", "file": "aggregate.ts", "reason": "带 monthOf/amountOf 回调，仅内层 round/num 可换 wasm" },
+    { "fn": "cumulativeSumByMonth", "file": "aggregate.ts", "reason": "同上（半迁移：内层 round 可换）" },
+    { "fn": "groupSumByYear", "file": "aggregate.ts", "reason": "同上" },
+    { "fn": "monthSequence", "file": "aggregate.ts", "reason": "依赖 new Date 本地" },
+    { "fn": "sumAmounts", "file": "aggregate.ts", "reason": "带 amountOf 回调，仅内层 round 可换" },
+    { "fn": "settlementAmountOf", "file": "aggregate.ts", "reason": "对象 shape + ?? 语义（空串≠缺失）" },
+    { "fn": "auditedAmountOf", "file": "aggregate.ts", "reason": "settlementAmountOf 别名" },
+    { "fn": "submittedAmountOf", "file": "aggregate.ts", "reason": "settlementAmountOf 别名" },
+    { "fn": "sumRoundedAmounts", "file": "aggregate.ts", "reason": "= sumAmounts 别名" },
+    { "fn": "defaultFinalPrice", "file": "procurement.ts", "reason": "对象 shape；若迁可拆 3 标量参数（passedFirst,first,second）" },
+    { "fn": "lowestPriceSuppliers", "file": "procurement.ts", "reason": "数组/对象 shape" },
+    { "fn": "deriveCostRow", "file": "procurement.ts", "reason": "对象 shape" },
+    { "fn": "summarizeCost", "file": "procurement.ts", "reason": "数组/对象 shape + 汇总顺序敏感" },
+    { "fn": "costRowsFromTotalList", "file": "procurement.ts", "reason": "数组 map" },
+    { "fn": "PROCUREMENT_TASK_TYPES", "file": "procurement-status.ts", "reason": "纯常量" },
+    { "fn": "isProcurementTaskType", "file": "procurement-status.ts", "reason": "纯类型守卫" },
+    { "fn": "PROCUREMENT_TASK_STATUSES", "file": "procurement-status.ts", "reason": "纯常量" },
+    { "fn": "PROCUREMENT_TASK_STATUS_LABELS", "file": "procurement-status.ts", "reason": "纯常量映射" }
+  ],
+  "p2_order": [
+    "round", "round2", "round4", "num", "mulDecimal",
+    "calcAmount", "calcPriceWithTax", "calcTotalWithTax", "taxAmountDiff",
+    "ratio", "calcRateNullable", "isYesFlag", "calcIncomeWan", "calcCostWan",
+    "calcBenefitWan", "calcBenefitRate", "amountToChineseCapital"
+  ]
+}

@@ -26,13 +26,6 @@ export function isMilestoneOverdue(m: MilestoneLike, now: Date = new Date()): bo
   return plan.getTime() < startOfToday(now).getTime();
 }
 
-/** 展示层状态映射（前端 Timeline 颜色；语义色名，不写死 hex） */
-export const MILESTONE_STATUS_COLORS: Record<string, string> = {
-  [MILESTONE_STATUS.PENDING]: 'blue',
-  [MILESTONE_STATUS.DONE]: 'green',
-  [MILESTONE_STATUS.SKIPPED]: 'default',
-};
-
 /** 状态展示名 */
 export const MILESTONE_STATUS_LABELS: Record<string, string> = {
   [MILESTONE_STATUS.PENDING]: '未完成',

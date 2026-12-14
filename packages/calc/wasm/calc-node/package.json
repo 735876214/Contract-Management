@@ -1,0 +1,12 @@
+{
+  "name": "cms-calc",
+  "description": "CMS 数值/金额核（@cms/calc 纯函数子集），编译为 WASM",
+  "version": "0.1.0",
+  "files": [
+    "cms_calc_bg.wasm",
+    "cms_calc.js",
+    "cms_calc.d.ts"
+  ],
+  "main": "cms_calc.js",
+  "types": "cms_calc.d.ts"
+}

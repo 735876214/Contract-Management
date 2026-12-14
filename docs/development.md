@@ -122,7 +122,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（143 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（144 个 spec，无 DB，**CI 门禁**） |
 | server | `npm run test:int` | **DB 集成测试**（49 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
@@ -281,6 +281,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | `test/commonGuards.spec.ts` | **导入解析 / 附件地址 / 结算状态三个守卫**（2026-10-20 第 8、9 轮审计）：`parseImportDate` 认 `2026年1月31日`、`2026/1/31`、Excel 序列号（45000 → 2023-03-15），识破 `2026-02-30`，空值给 null 而不是 1970 · `pickDictCode` 非空未命中返回 null 由调用方报行级错误（不能静默写 NULL） · `isSafeFileUrl` 只放行站内 `/...` 与 http(s)，`javascript:`/`data:`/`//host` 一律拒 · `assertSettlementProgress` 只允许沿链路前进，回退必须走驳回 |
 | `test/csvExport.spec.ts` | **导出防护与字段长度兜底**（2026-10-21 第 16、19 轮审计）：`csvCell` 给以 `= + - @` 开头的值补单引号（Excel 打开 CSV 会把 `=cmd|'/c calc'!A1` 当公式执行），负数与小数保留为数字、按 RFC 4180 包裹引号换行 · `pickFields` 超 10 万 字符的字符串抛 400（Prisma 的 String 是 text，无 DTO 时能塞进几 MB） |
 | `test/csvParse.spec.ts` | **CSV 导入解析（第 23 轮优化：补齐「导出 CSV → 改 → 导回」闭环）**：`parseCsv` 按 RFC 4180 切分（引号内逗号/换行、`""` 转义、CRLF/`\n`/`\r`、UTF-8 BOM 剥离、末尾/纯空行忽略、行内空字段不丢位）· `ExcelService.parse` 对 CSV 按扩展名或内容（非 zip 魔数）**自动分派**到轻量解析器（喂 CSV 不再被 ExcelJS 当 zip 报错）· CSV 表头 `*` 前缀同 xlsx 口径去掉、表头行自动探测（导出件 logo 头占 1~2 行）、示例行 `skipRowNumbers` 可跳过 · 错误报告原始行值快照 `snapshotRowValues`（去换行/超长截断/对象转 JSON/空值归空串） |
+| `test/calcFnMap.spec.ts` | **Rust/WASM 计算引擎差分等价锁**（Rust/WASM 试点）：读 `rust/calc-fn-map.json` 的 117 条 golden，对 `ts` 引擎（`@cms/calc`）与 `wasm` 引擎（`packages/calc/wasm/*` 经 `server/src/common/calc/calc-engine.ts`、`csv-engine.ts`）**逐条严格相等**（金额 `Object.is` 含 `-0`）· 覆盖 money/amounts/rate/numeric/procurement 纯标量与 parseCsv · 断言 wasm 引擎**真能启用**（防静默回退掩盖产物缺失）· `CMS_CALC_ENGINE`/`CMS_IMPORT_CSV_ENGINE` 开关两侧各自对齐清单 expected |
 | `test/workbookIndex.spec.mts` | **多 sheet 工作簿「目录 / 索引」页模型（第 23 轮优化）**：目录页固定名 `目录` · `buildWorkbookIndex` 过滤 meta 空值（未填期间不产生空行）、过滤无 name 的 entry、`title` 空回退「目录」、`footer` 空串归一 undefined、meta/entries 缺省不报错 |
   | `test/settlementPeriod.spec.mts` | **月度结算期纯函数**（业务口径 2026-10-16）：期 = 起始日 → 下月同日的前一日 · 自动生成结算抓的是**上一期**（业务原例：起始日 1 日、10/2 运行 → 抓 9/1–9/30）· 起始日 26 时**期跨自然月**（标签取期末所在月）· 起始日 29/30/31 在小月取月末 · `periodKeyOf` 判「同一结算期」（发票/收领单归属结算单就用它；起始日 1 日时与自然月等价）· `periodMonthKey` 容错解析「结算账期」自由文本 |
   | `test/settlementFromDaily.spec.mts` | **总日报 → 结算明细带出**（业务口径 2026-10-18：有总日报才有结算单、明细从日报带出且可改）：同物资多行按数量**加权平均**单价 · 金额按与 `normalizeItem()` **同一公式**重算（表头金额 = Σ 明细合价）· 缺 `materialBaseId` 的行计入 `skippedRows` 并带出名称（不静默丢）· 无单价 → 合价 `null`、金额按 0；显式 0 仍是 0 · 负数（退货/调出）参与聚合并按净额冲减；净 0 分组计入 `skippedNetZeroRowCount` |

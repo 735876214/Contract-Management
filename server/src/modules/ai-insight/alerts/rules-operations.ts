@@ -25,13 +25,6 @@ export const OPS_ALERT_CODES = {
 } as const;
 export type OpsAlertCode = (typeof OPS_ALERT_CODES)[keyof typeof OPS_ALERT_CODES];
 
-export const OPS_ALERT_LABELS: Record<OpsAlertCode, string> = {
-  OPS_CONTRACT_NO_SETTLEMENT: '签约久未结算',
-  OPS_SETTLED_NO_INVOICE: '已结算久未开票',
-  OPS_NEGATIVE_MARGIN: '毛利率为负',
-  OPS_SUPPLIER_CONCENTRATION: '供应商过度集中',
-};
-
 export const OPS_ALERT_LEVEL = { HIGH: 'HIGH', MEDIUM: 'MEDIUM' } as const;
 export type OpsAlertLevel = (typeof OPS_ALERT_LEVEL)[keyof typeof OPS_ALERT_LEVEL];
 
