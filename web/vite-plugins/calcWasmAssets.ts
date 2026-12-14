@@ -1,0 +1,49 @@
+/**
+ * vite 插件：把 `packages/calc/wasm/calc/`（`--target web` 产物）作为静态资源暴露在
+ * `/calc-wasm/calc/*`，供 `web/src/utils/calcWasm.ts` 运行时 fetch + initSync。
+ *
+ * 为什么不把文件复制进 `web/public/`：那是 180KB 的**双份产物**，改 Rust 要记着同步两份。
+ * 这里只在 dev 中间件读源目录（同一份），build 时把文件 emit 进 dist（不重复入库）。
+ *
+ * 用法（vite.config.ts）：`plugins: [react(), calcWasmAssets()]`。
+ * 默认零影响：`VITE_CALC_ENGINE` 不是 wasm 时 `calcWasm.ts` 连 fetch 都不发（本插件只多了一个 URL 路由）。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Plugin } from 'vite';
+
+const WASM_DIR = path.resolve(__dirname, '..', '..', 'packages', 'calc', 'wasm', 'calc');
+const PREFIX = '/calc-wasm/calc/';
+
+export function calcWasmAssets(): Plugin {
+  return {
+    name: 'cms-calc-wasm-assets',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = (req.url || '').split('?')[0];
+        if (!url.startsWith(PREFIX)) return next();
+        const name = path.basename(url);
+        const file = path.join(WASM_DIR, name);
+        if (!name || !fs.existsSync(file)) return next();
+        const type =
+          name.endsWith('.wasm')
+            ? 'application/wasm'
+            : name.endsWith('.js')
+              ? 'text/javascript'
+              : 'application/octet-stream';
+        res.setHeader('Content-Type', type);
+        fs.createReadStream(file).pipe(res);
+      });
+    },
+    generateBundle() {
+      // 只有 `VITE_CALC_ENGINE=wasm` 的构建才把 wasm 产物放进 dist（ts 默认构建零额外体积）。
+      if (process.env.VITE_CALC_ENGINE !== 'wasm') return;
+      if (!fs.existsSync(WASM_DIR)) return;
+      for (const name of ['cms_calc.js', 'cms_calc_bg.wasm']) {
+        const file = path.join(WASM_DIR, name);
+        if (!fs.existsSync(file)) continue;
+        this.emitFile({ type: 'asset', fileName: `calc-wasm/calc/${name}`, source: fs.readFileSync(file) });
+      }
+    },
+  };
+}

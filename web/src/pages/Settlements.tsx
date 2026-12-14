@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useContractOptions } from '@/hooks/useContractOptions';
 import { useDictOptions } from '@/hooks/useDictOptions';
 import { withToken } from '../utils/download';
-import { calcPriceWithTax, calcTotalWithTax, sumRounded } from '@cms/calc/amounts';
+import { calcPriceWithTax, calcTotalWithTax, sumRounded } from '../utils/calcWasm.ts';
 import { Alert, Button, Card, Form, Input, Select, Space, Row, Col, InputNumber, Table, Tag } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
 import { PlusOutlined, ExportOutlined, RollbackOutlined, ThunderboltOutlined } from '@ant-design/icons';

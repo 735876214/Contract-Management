@@ -14,7 +14,7 @@ import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { usePermission } from '@/hooks/usePermission';
 import { EditorTabPage } from '@/components/editor/EditorTabPage';
 import { LIST_PATHS } from '@/constants/listPaths';
-import { calcPriceWithTax, calcTotalWithTax } from '@cms/calc/amounts';
+import { calcPriceWithTax, calcTotalWithTax } from '../utils/calcWasm.ts';
 import { QtyInput, TextArea } from '@/components/controls';
 
 /** 列表与「添加/编辑清单行」是同一路由的两种形态（`?editor=new|<id>`） */

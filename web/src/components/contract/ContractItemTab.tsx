@@ -4,10 +4,7 @@ import { message } from '@/utils/antdStatic';
 import { DeleteOutlined, SaveOutlined, PlusOutlined } from '@ant-design/icons';
 import { contractApi } from '@/api/business';
 import { dictApi } from '@/api/dict';
-import {
-  calcPriceWithTax,
-  calcTotalWithTax as calcTotal,
-} from '@cms/calc/amounts';
+import { calcPriceWithTax, calcTotalWithTax as calcTotal } from '../../utils/calcWasm.ts';
 import { formatAmount } from '@/utils/money';
 
 /** 含税单价/含税合价统一走共享原语（4 位精度），不再本地复制公式 */

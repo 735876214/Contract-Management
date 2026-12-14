@@ -412,3 +412,28 @@ server 有 tsc/ts-node/`.mts` 三种消费、web 有 vite。§3.2 的「启动�
   该 spec 现 48 条断言；`npm test` 总 1606。
 - **验证**：server build ✅ / server lint ✅ / `check-module-boundaries` ✅ / `check-import-integrity` ✅ /
   `check-body-whitelist` ✅ / `check-query-limits` ✅ / `check-tx-boundaries` ✅。
+
+### 11.1 web 侧 calcWasm 接线（同日）
+
+- `web/src/utils/calcWasm.ts` 从 3 个包装补齐到 18 个已迁移函数（签名与 server `calc-engine` 一一对应；
+  默认 `ts` 时直接委托 `@cms/calc`，`VITE_CALC_ENGINE=wasm` 才走 wasm 包装）。
+- web 侧 8 个文件的已迁移函数 import 改为 `utils/calcWasm.ts`（`ContractItemTab` / `SupplementDraft` /
+  `ContractMaterials` / `ReceiptOrders` / `Settlements` / `preMeetingMinutes` / `procurementPriceCompare` /
+  `procurementResultReport`）；`time` / `format` / `procurement` 对象 shape / `procurement-status` 继续 `@cms/calc`。
+- **vite 插件 `web/vite-plugins/calcWasmAssets.ts`**：把 `packages/calc/wasm/calc/`（`--target web`）
+  暴露成 `/calc-wasm/calc/*`（dev 中间件读同一份源；build 时 `emitFile` 到 `dist/calc-wasm/calc/`）——
+  不把 180KB 产物复制进 `web/public/`（不重复入库）。**只有 `VITE_CALC_ENGINE=wasm` 的构建才 emit**。
+- `web/src/main.tsx`：`bootstrap()` 里 `activeEngine()==='wasm'` 时先 `await ensureCalcWasm()` 再 render；
+  默认 ts 直接 render（零开销）。`ensureCalcWasm()` 成功后设 `globalThis.__CMS_CALC_ENGINE__='wasm'`（核对用）。
+
+### 11.2 web 运行时 wasm 真渲染核对（headless Edge CDP，2026-12-14）
+
+`VITE_CALC_ENGINE=wasm npm run build` → `web/dist` 静态服务 `http://127.0.0.1:4173` → headless Edge（--remote-debugging-port=9333）：
+
+- `performance` 里两条 `calc-wasm` 资源都 200：`calc-wasm/calc/cms_calc.js`、`cms_calc_bg.wasm`；
+- `globalThis.__CMS_CALC_ENGINE__ === 'wasm'`（wasm 引擎真的启用），页面跳 `/login` 渲染正常（截图核对）、
+  console 无 `[calcWasm] WASM 加载失败` / 无 exception；
+- 页面内 `import('/calc-wasm/calc/cms_calc.js')` + `initSync` 后数值对齐 golden：`round2(8.165)=8.17`、
+  `round2(1.005)=1.01`、`amountToChineseCapital('0.5')='伍角'`、`calcAmount('1.005','3',2)=3.02`、`calcIncomeWan('10000','3')=3`；
+- 默认 ts 构建：`__CMS_CALC_ENGINE__` 为空、`calc-wasm` 资源 0 条（零开销、行为未变）。
+- 未做：登录后带数据的页面（需 PostgreSQL，本机 Docker 未启）——仅登录页真渲染核对。
