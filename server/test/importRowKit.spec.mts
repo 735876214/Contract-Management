@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { dictResolver } from '../src/common/services/import-row-kit.ts';
+import { dictResolver, dictCodeOf, strictRowParsers } from '../src/common/services/import-row-kit.ts';
 
 /**
  * 共享导入工具 kit 的并发/生命周期锁（2026-12 审计）。
@@ -77,5 +77,65 @@ describe('dictResolver 并发去重与 TTL', () => {
     r.clear();
     await r.resolve('T', 'n', '名');
     assert.equal(calls, 2);
+  });
+});
+
+/**
+ * 字典编码助手收敛（源码减少臃肿 · db-dup）。
+ *
+ * 曾分散在 asset / payment / project 的宽松 codeOf 与 daily-report / invoice 的严格 codeOf：
+ * 前者不 trim、不报错（命中 itemName 或 itemCode → itemCode，未命中 null），后者 trim 后严格
+ * 匹配、非空未命中抛带列名的错。收敛后两套口径都要与原来逐字一致。
+ */
+describe('dictCodeOf 宽松版：不 trim、未命中返回 null', () => {
+  const items = [
+    { itemName: '银行转账', itemCode: 'BANK' },
+    { itemName: '现金', itemCode: 'CASH' },
+    { itemName: '空码', itemCode: '' },
+  ];
+
+  it('按 itemName / itemCode 命中返回 itemCode', () => {
+    assert.equal(dictCodeOf(items, '银行转账'), 'BANK');
+    assert.equal(dictCodeOf(items, 'BANK'), 'BANK');
+  });
+
+  it('未命中 / 空值返回 null（不抛错）', () => {
+    assert.equal(dictCodeOf(items, '不存在'), null);
+    assert.equal(dictCodeOf(items, ''), null);
+    assert.equal(dictCodeOf(items, null), null);
+    assert.equal(dictCodeOf(items, undefined), null);
+  });
+
+  it('不 trim：前后带空格的不会被当成命中', () => {
+    assert.equal(dictCodeOf(items, ' 银行转账 '), null);
+  });
+});
+
+describe('strictRowParsers 严格版：trim 后匹配，未命中抛错', () => {
+  const items = [{ itemName: '增值税专用发票', itemCode: 'VAT_SPECIAL' }];
+  const make = () => strictRowParsers((message, field) => Object.assign(new Error(message), { field }));
+
+  it('命中返回 itemCode', () => {
+    const { codeOf } = make();
+    assert.equal(codeOf(items, '增值税专用发票', '发票类型'), 'VAT_SPECIAL');
+    assert.equal(codeOf(items, ' VAT_SPECIAL ', '发票类型'), 'VAT_SPECIAL');
+  });
+
+  it('空值返回 null（不抛错）', () => {
+    const { codeOf } = make();
+    assert.equal(codeOf(items, '', '发票类型'), null);
+    assert.equal(codeOf(items, null, '发票类型'), null);
+  });
+
+  it('非空但字典里查不到 → 抛带列名的错', () => {
+    const { codeOf } = make();
+    assert.throws(() => codeOf(items, '不存在的类型', '发票类型'), /「发票类型」/);
+  });
+
+  it('dateOf 合法返回 Date、非法抛错', () => {
+    const { dateOf } = make();
+    const d = dateOf('2026-09-01', '开票日期');
+    assert.ok(d instanceof Date && d.getFullYear() === 2026);
+    assert.throws(() => dateOf('2026-02-30', '开票日期'), /开票日期/);
   });
 });

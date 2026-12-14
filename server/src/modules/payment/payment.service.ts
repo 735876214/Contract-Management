@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { num } from '../../common/calc/calc-engine.ts';
 import { toDate, localDayKey } from '@cms/calc/time';
 import { assertInProject, assertVersion, assertYearMonth, buildResult, paginate, versionedUpdate } from '../../common/utils/helpers';
-import { trimOrNull } from '../../common/services/import-row-kit';
+import { dictCodeOf, trimOrNull } from '../../common/services/import-row-kit';
 import { pagedAll } from '../../common/utils/paged';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';
@@ -269,8 +269,6 @@ export class PaymentService {
     const rows = await this.excel.parse(buffer, [2], 1, meta?.fileName); // 第 2 行为填写模板示例行
     const methods = await this.dict.options('payment_method');
     const status = await this.dict.options('payment_status');
-    const codeOf = (items: any[], val: any) =>
-      val ? (items.find((i: any) => i.itemName === val || i.itemCode === val)?.itemCode ?? null) : null;
     // 行级幂等：付款记录没有业务唯一键，同一份表重复导入会让付款金额翻倍
     // （累计付款/台账/防超付闸门全跟着虚高）。批内与本库各查一次「合同+月份+金额+日期」。
     const seen = new Set<string>();
@@ -301,15 +299,15 @@ export class PaymentService {
         const amount = num(r['付款金额']);
         if (amount === null) throw new RowError('付款金额为必填数字', '付款金额');
         const methodName = String(r['付款方式'] ?? '').trim();
-        if (methodName && codeOf(methods, methodName) === null) {
+        if (methodName && dictCodeOf(methods, methodName) === null) {
           throw new RowError(`下拉校验失败：「${methodName}」不在付款方式选项范围内`, '付款方式');
         }
         const statusName = String(r['状态'] ?? '').trim();
-        if (statusName && codeOf(status, statusName) === null) {
+        if (statusName && dictCodeOf(status, statusName) === null) {
           throw new RowError(`下拉校验失败：「${statusName}」不在状态选项范围内`, '状态');
         }
         const payDate = r['付款日期'] || null;
-        const statusCode = codeOf(status, statusName);
+        const statusCode = dictCodeOf(status, statusName);
         if (overPolicy !== 'OFF' && !PaymentService.NON_PAYING_STATUSES.includes(String(statusCode ?? ''))) {
           await ensureChain(contract.id);
           const overRes = checkOverAmount({
@@ -343,7 +341,7 @@ export class PaymentService {
             contractId: contract.id,
             payMonth,
             amount,
-            methodCode: codeOf(methods, methodName),
+            methodCode: dictCodeOf(methods, methodName),
             payDate,
             statusCode,
             remark: trimOrNull(r['备注']),

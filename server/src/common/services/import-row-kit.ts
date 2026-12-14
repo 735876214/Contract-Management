@@ -12,6 +12,7 @@
  * 传 `error: (msg, label) => new RowError(msg, label)`。
  */
 import { BadRequestException } from '@nestjs/common';
+import { parseImportDate } from '../utils/import-parse.ts';
 
 export interface RowKitError {
   /** 构造错误；label 为列名（导入报告用），缺省可不传 */
@@ -31,6 +32,51 @@ export function trimOrNull(v: unknown): string | null {
 /** 去空白；空串 → ''（非空必填列用） */
 export function trimText(v: unknown): string {
   return String(v ?? '').trim();
+}
+
+/**
+ * 字典选项 → 字典编码（**宽松**版，不抛错）：命中 itemName 或 itemCode 就返回该选项的
+ * itemCode，未命中（或空值）返回 null，由调用方自行决定是否报错。
+ *
+ * 口径与 `import-parse.pickDictCode` 的差别：这里**不 trim**、不做 `|| null` 的
+ * 空码归一（原各模块 import 里的 `codeOf` 就是这个口径，收敛时保持行为一致）。
+ */
+export function dictCodeOf(items: any[], val: unknown): string | null {
+  return val ? (items.find((i: any) => i.itemName === val || i.itemCode === val)?.itemCode ?? null) : null;
+}
+
+/**
+ * **严格**导入行解析器的工厂：`codeOf(items, value, field)` 与 `dateOf(value, field)`。
+ *
+ * daily-report / invoice 的 `import*` 里各写了一份**逐字相同**的闭包（第 9 轮审计补的严格
+ * 解析）：字典名查不到或日期非法时抛带列名的 `RowError`，不再静默写 NULL / 1970。
+ * 这里合一份，`makeError` 由调用方给（导入场景传 `(m, f) => new RowError(m, f)`，
+ * 避免 common 层反向依赖 import-runner 的 RowError 类）。
+ *
+ * 与 `dictCodeOf` 的差别：这个版**会 trim** 再匹配（旧 `pickDictCode` 的口径），并把
+ * 「非空但查不到」报错；`dictCodeOf` 是不 trim、不报错的宽松版，给逐项手写 `if (!code) throw`
+ * 的模块用（asset / payment / project）。
+ */
+export function strictRowParsers(makeError: (message: string, field: string) => Error) {
+  const codeOf = (items: any[], value: unknown, field: string): string | null => {
+    const text = String(value ?? '').trim();
+    if (!text) return null;
+    const hit = (items || []).find((i: any) => i.itemName === text || i.itemCode === text);
+    const code = hit?.itemCode || null;
+    if (code === null) {
+      throw makeError(
+        `「${field}」填的「${text}」在字典里找不到（可能写错或已停用），请从下拉选项里选`,
+        field,
+      );
+    }
+    return code;
+  };
+  const dateOf = (value: unknown, field: string): Date | null => {
+    const parsed = parseImportDate(value, field);
+    if (parsed.error) throw makeError(parsed.error, field);
+    return parsed.date;
+  };
+  return { codeOf, dateOf };
 }
 
 const TRUE_SET = ['是', 'Y', 'y', '1', 'true', 'TRUE', 'True'];

@@ -3,9 +3,8 @@ import { PrismaClient } from '@prisma/client';
 import { num, round2, round4, calcPriceWithTax, calcTotalWithTax } from '../../common/calc/calc-engine.ts';
 import { toDate, localDayKey } from '@cms/calc/time';
 import { paginate, buildResult, assertVersion, versionedUpdate } from '../../common/utils/helpers';
-import { trimOrNull } from '../../common/services/import-row-kit';
+import { strictRowParsers, trimOrNull } from '../../common/services/import-row-kit';
 import { pagedAll } from '../../common/utils/paged';
-import { parseImportDate, pickDictCode } from '../../common/utils/import-parse';
 import { periodMonthKey } from '@cms/calc/time';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';
@@ -499,18 +498,7 @@ export class DailyReportService {
      * 第 9 轮审计：字典名称没命中就静默写 NULL（类别/状态丢失却提示成功）、
      * 日期用裸 `new Date(...)`（非法值整批回滚且看不到行号）。统一走严格解析。
      */
-    const codeOf = (items: any[], value: unknown, field: string) => {
-      const code = pickDictCode(items, value);
-      if (code === null && String(value ?? '').trim()) {
-        throw new RowError(`「${field}」填的「${String(value).trim()}」在字典里找不到（可能写错或已停用），请从下拉选项里选`, field);
-      }
-      return code;
-    };
-    const dateOf = (value: unknown, field: string) => {
-      const parsed = parseImportDate(value, field);
-      if (parsed.error) throw new RowError(parsed.error, field);
-      return parsed.date;
-    };
+    const { codeOf, dateOf } = strictRowParsers((message, field) => new RowError(message, field));
     return this.tasks.submit<any>({ module: 'daily-report', moduleName: '物资日报', projectId, fileName: meta?.fileName, userId: meta?.user?.userId, username: meta?.user?.username }, rows, {
       startRowNo: 2,
       plan: async (r) => {
