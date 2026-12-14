@@ -8,7 +8,7 @@
  * 为什么单独一层而不直接改 @cms/calc：后者是纯 TS 编译产物、被 server/web 多入口消费，
  * 不能依赖 wasm。本层只在 **server 侧** 提供可切换的引擎，业务按需 `import { round2 } from './calc-engine'`。
  *
- * 差分正确性由 `server/test/calcFnMap.spec.ts` 锁定（117 条 golden：ts vs wasm vs 清单三方对齐）。
+ * 差分正确性由 `server/test/calcFnMap.spec.ts` 锁定（128 条 golden：ts vs wasm vs 清单三方对齐）。
  */
 import * as ts from '@cms/calc';
 import { loadWasmNodeModule } from './wasm-load.ts';
@@ -26,8 +26,8 @@ function tryLoadWasm(): void {
   _wasmReady = true;
   if (_engine !== 'wasm') return;
   try {
-    _wasmCalc = loadWasmNodeModule('../../../../packages/calc/wasm/calc-node/cms_calc.js') as CalcWasm;
-    _wasmCsv = loadWasmNodeModule('../../../../packages/calc/wasm/csv-node/cms_csv.js') as CsvWasm;
+    _wasmCalc = loadWasmNodeModule('wasm/calc-node/cms_calc.js') as CalcWasm;
+    _wasmCsv = loadWasmNodeModule('wasm/csv-node/cms_csv.js') as CsvWasm;
   } catch (e) {
     // 回退：WASM 加载失败不阻断业务
     console.warn('[calc-engine] WASM 加载失败，回退 ts 引擎：' + (e as Error).message);

@@ -17,11 +17,12 @@
       "num", "numOrNull",
       "mulDecimal", "calcAmount", "calcPriceWithTax", "calcTotalWithTax", "taxAmountDiff", "sumRounded",
       "ratio", "calcRateNullable",
-      "isYesFlag", "calcIncomeWan", "calcCostWan", "calcBenefitWan", "calcBenefitRate"
+      "isYesFlag", "calcIncomeWan", "calcCostWan", "calcBenefitWan", "calcBenefitRate",
+      "finiteOr"
     ],
     "migrate_csv": ["parseCsv"],
     "keep_ts": [
-      "finiteOr", "sum",
+      "sum",
       "fmtAmount", "fmtQty", "fmtRate", "fmtWan",
       "toDate", "formatDay", "localDayKey", "startOfDay", "endOfDay", "nextDayStart",
       "monthKey", "yearOf", "parseMonthKey", "periodMonthKey", "compareMonthKey", "fmtDate",
@@ -395,10 +396,33 @@
         { "args": ["a,b\r\n\r\n1,2\r\n\r\n"], "expected": [["a", "b"], ["1", "2"]] },
         { "args": ["a,,c"], "expected": [["a", "", "c"]] }
       ]
+    },
+    {
+      "fn": "finiteOr",
+      "file": "numeric.ts",
+      "module": "numeric",
+      "crate": "cms-calc",
+      "migrated": true,
+      "ts_sig": "finiteOr(v: unknown, fallback?: number): number",
+      "rust_sig": "numeric::finite_or(s: &str, fallback: f64) -> f64",
+      "semantics": "num(v) ?? fallback；非有限/空值回落 fallback（默认 0）。",
+      "risk": "R2（JS Number ≠ Rust parse）",
+      "cases": [
+        { "args": [0], "expected": 0 },
+        { "args": [12.5], "expected": 12.5 },
+        { "args": [-3.2], "expected": -3.2 },
+        { "args": ["1234.56"], "expected": 1234.56, "note": "数字字符串按数处理（Prisma Decimal 落库后常见）" },
+        { "args": [""], "expected": 0 },
+        { "args": ["abc"], "expected": 0 },
+        { "args": ["Infinity"], "expected": 0, "note": "非有限 → fallback" },
+        { "args": ["1e999"], "expected": 0 },
+        { "args": ["1e999", 7], "expected": 7, "note": "fallback 可传" },
+        { "args": [null, 7], "expected": 7 },
+        { "args": ["5", 7], "expected": 5 }
+      ]
     }
   ],
   "not_migrated": [
-    { "fn": "finiteOr", "file": "numeric.ts", "reason": "= num ?? fallback；虽纯函数但仅薄包装 num，价值低；如需可随 num 一起迁" },
     { "fn": "sum", "file": "numeric.ts", "reason": "带回调 pick，不可跨 WASM 边界" },
     { "fn": "fmtAmount", "file": "format.ts", "reason": "展示层，依赖 toLocaleString('zh-CN')，locale 差异无移植价值" },
     { "fn": "fmtQty", "file": "format.ts", "reason": "展示层 String(n)" },

@@ -19,7 +19,7 @@ function tryLoad(): void {
   _ready = true;
   if (_engine !== 'wasm') return;
   try {
-    _wasm = loadWasmNodeModule('../../../../packages/calc/wasm/csv-node/cms_csv.js') as CsvWasm;
+    _wasm = loadWasmNodeModule('wasm/csv-node/cms_csv.js') as CsvWasm;
   } catch (e) {
     console.warn('[csv-engine] WASM 加载失败，回退 ts：' + (e as Error).message);
     _engine = 'ts';
