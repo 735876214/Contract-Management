@@ -11,6 +11,7 @@
  * 差分正确性由 `server/test/calcFnMap.spec.ts` 锁定（117 条 golden：ts vs wasm vs 清单三方对齐）。
  */
 import * as ts from '@cms/calc';
+import { loadWasmNodeModule } from './wasm-load.ts';
 import type { CalcWasm, CsvWasm } from './wasm-types.ts';
 
 type Engine = 'ts' | 'wasm';
@@ -25,8 +26,8 @@ function tryLoadWasm(): void {
   _wasmReady = true;
   if (_engine !== 'wasm') return;
   try {
-    _wasmCalc = require('../../../../packages/calc/wasm/calc-node/cms_calc.js') as CalcWasm;
-    _wasmCsv = require('../../../../packages/calc/wasm/csv-node/cms_csv.js') as CsvWasm;
+    _wasmCalc = loadWasmNodeModule('../../../../packages/calc/wasm/calc-node/cms_calc.js') as CalcWasm;
+    _wasmCsv = loadWasmNodeModule('../../../../packages/calc/wasm/csv-node/cms_csv.js') as CsvWasm;
   } catch (e) {
     // 回退：WASM 加载失败不阻断业务
     console.warn('[calc-engine] WASM 加载失败，回退 ts 引擎：' + (e as Error).message);

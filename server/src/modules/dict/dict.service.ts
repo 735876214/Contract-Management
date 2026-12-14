@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { num } from '@cms/calc/numeric';
+import { num } from '../../common/calc/calc-engine.ts';
 import { paginate, buildResult } from '../../common/utils/helpers';
 import { ImportRunnerService } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';

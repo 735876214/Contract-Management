@@ -9,7 +9,7 @@
  * - 未填金额是**未知**，不兜成 0 参与比例（空值跳过，单列数据缺口）。
  */
 
-import { round2 } from '@cms/calc/money';
+import { round2 } from '../../../common/calc/calc-engine.ts';
 import { sumAmounts } from '@cms/calc';
 import { formatYuan as fmtYuan, changeRateText } from '../../ai-core/common/format.ts';
 import { auditNumbers, numbersInText } from '../report-facts.ts';

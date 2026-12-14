@@ -10,7 +10,7 @@
  * 这套思路与 `report.service.ts` 的 `unknownNumbers` 一致。
  */
 
-import { round4 } from '@cms/calc/money';
+import { round4 } from '../../../common/calc/calc-engine.ts';
 
 /** 一段结论 + 若干动作（两个课题共用同一形状） */
 export interface Narrative {

@@ -1,10 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { num } from '@cms/calc/numeric';
+import { num, round2 } from '../../common/calc/calc-engine.ts';
 import { assertInProject, assertVersion, assertYearMonth, buildResult, paginate, versionedUpdate } from '../../common/utils/helpers';
 import { trimOrNull } from '../../common/services/import-row-kit';
 import { pagedAll } from '../../common/utils/paged';
-import { round2 } from '@cms/calc/money';
 import { canonicalMonthKey, compareMonthKey, settlementAmountOf, sumAmounts } from '@cms/calc';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';

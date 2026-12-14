@@ -20,7 +20,7 @@ import {
 } from '../../../constants/statuses.ts';
 import { resolveChainAmounts } from '../../../domain/contract-chain.ts';
 import { moneyToCents } from '../../ai-core/common/money.ts';
-import { round2 } from '@cms/calc/money';
+import { round2 } from '../../../common/calc/calc-engine.ts';
 import type { Cents } from '../../ai-core/common/money.ts';
 import {
   FULFILLMENT_CODES,

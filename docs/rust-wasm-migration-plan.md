@@ -392,3 +392,23 @@ server 有 tsc/ts-node/`.mts` 三种消费、web 有 vite。§3.2 的「启动�
   与 `expected` 比对；再对源码 `export` 做覆盖差集（确保无遗漏声明）。建议落到 `server/test/calcFnMap.spec.ts`。
 - **维护规则**：`@cms/calc/src` 增删导出时，必须同步本 JSON（与 `docStats`、`docs/development.md §5` 同级别维护），
   否则差分测试会因「清单缺项」而红——这与「新增 spec 必须同步清单」是同一纪律。
+
+---
+
+## 11. 全量灰度落地记录（2026-12-14）
+
+18 个已迁移函数（`rust/calc-fn-map.json` 的 `migrate_calc`）的**业务调用点已全量切到 `calc-engine`**：
+`server/src` 下所有 `@cms/calc{,/money,/numeric,/amounts,/rate,/procurement}` 的 import 均按函数改名分流——
+已迁移函数 → `server/src/common/calc/calc-engine.ts`（默认 `ts`，`CMS_CALC_ENGINE=wasm` 可切）；
+未迁移函数（`time` / `aggregate` / `format` / `procurement-status` 等，见 §10.7–10.10）继续走 `@cms/calc`。
+共 46 个源文件（modules / domain / common/utils / query / constants），同一文件多条 import 已合并为 1 条。
+
+- **双环境加载**：新增 `server/src/common/calc/wasm-load.ts` —— CJS（nest build / ts-node `.spec.ts`）用全局 `require`；
+  ESM（Node 原生类型擦除的 `.mts` spec，无 `require`）用 `createRequire` 按 cwd 解析同一路径。
+  此前 ESM 环境下只会静默回退 `ts`（`require is not defined`）。现在 `CMS_CALC_ENGINE=wasm npm test`
+  **1601 项全过且 0 条回退警告**（全量测试真跑在 wasm 引擎上）。
+- **新增差分断言**：`server/test/calcFnMap.spec.ts` 「全量灰度：更多业务纯函数 ts vs wasm 输出一致」5 条
+  （contract-chain / asset-flow / contract-fulfillment / amount-alert / ledger-derived）——双引擎 `deepEqual`。
+  该 spec 现 48 条断言；`npm test` 总 1606。
+- **验证**：server build ✅ / server lint ✅ / `check-module-boundaries` ✅ / `check-import-integrity` ✅ /
+  `check-body-whitelist` ✅ / `check-query-limits` ✅ / `check-tx-boundaries` ✅。

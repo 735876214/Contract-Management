@@ -1,7 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import * as ExcelJS from 'exceljs';
-import { num, finiteOr } from '@cms/calc/numeric';
+import { num } from '../../common/calc/calc-engine.ts';
+import { finiteOr } from '@cms/calc/numeric';
 import { canonicalMonthKey } from '@cms/calc/aggregate';
 import { compareMonthKey } from '@cms/calc/time';
 import { assertInProject, assertVersion, assertYearMonth, versionedUpdate, sliceByPage } from '../../common/utils/helpers';

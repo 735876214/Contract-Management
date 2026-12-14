@@ -32,7 +32,7 @@
  */
 
 import { sumAmounts } from '@cms/calc';
-import { round2 } from '@cms/calc/money';
+import { round2 } from '../common/calc/calc-engine.ts';
 
 /** 链计算所需的合同行（`db.contract.findMany` 的 select 结果形状） */
 export interface ContractChainRow {

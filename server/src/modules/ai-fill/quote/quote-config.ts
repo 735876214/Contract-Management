@@ -9,7 +9,7 @@ import type { Cents } from '../../ai-core/common/money.ts';
 import { moneyToCents } from '../../ai-core/common/money.ts';
 import { clamp, parseBoolFlag, parseDecimal, parseInteger } from '../../ai-core/common/params.ts';
 import { DEFAULT_QUOTE_TOLERANCES, type QuoteTolerances } from './quote-types.ts';
-import { round2 } from '@cms/calc/money';
+import { round2 } from '../../../common/calc/calc-engine.ts';
 
 /** 参数键（全部挂 `ai.quote.` 前缀，便于与 6-9 的 `ai.anomaly.*` 区分） */
 export const QUOTE_PARAM_KEYS = {

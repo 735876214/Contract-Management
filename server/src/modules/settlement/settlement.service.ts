@@ -1,10 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException , Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { num } from '@cms/calc/numeric';
+import { num, round2, round4, calcPriceWithTax, calcTotalWithTax } from '../../common/calc/calc-engine.ts';
 import { toDate } from '@cms/calc/time';
 import { assertVersion, buildResult, paginate, versionedUpdate, findOrFail } from '../../common/utils/helpers';
-import { round2, round4 } from '@cms/calc/money';
-import { calcPriceWithTax, calcTotalWithTax } from '@cms/calc/amounts';
 
 import { TxClient } from '../../common/services/import-runner.service';
 import { pickFields } from '../../common/pick-fields';

@@ -2,10 +2,9 @@ import { BadRequestException, Injectable, NotFoundException , Logger } from '@ne
 import { PrismaClient } from '@prisma/client';
 import { SITE_CONFIRM_STATUS } from '../../constants/workflowGuards';
 import { CONTRACT_STATUS, LEGACY_CONTRACT_STATUS_COMPLETED, RECEIPT_STATUS } from '../../constants/statuses';
-import { num } from '@cms/calc/numeric';
+import { num, calcPriceWithTax, calcTotalWithTax } from '../../common/calc/calc-engine.ts';
 import { toDate } from '@cms/calc/time';
 import { assertVersion, buildResult, paginate, versionedUpdate, findOrFail } from '../../common/utils/helpers';
-import { calcPriceWithTax, calcTotalWithTax } from '@cms/calc/amounts';
 import { DictService } from '../dict';
 import { TxClient } from '../../common/services/import-runner.service';
 import { SettlementService } from '../settlement';

@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs';
 import { BadRequestException } from '@nestjs/common';
-import { amountToChineseCapital } from '@cms/calc/money';
+import { amountToChineseCapital } from '../../common/calc/calc-engine.ts';
 import { FINAL_SETTLEMENT_TEMPLATE_BASE64 } from './final-settlement-template';
 
 /**
