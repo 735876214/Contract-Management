@@ -1,4 +1,4 @@
-/** 中建 logo（蓝块 CSCEC + 书法「中建」），由 src/assets/cscec-logo.png 转码生成，请勿手改 */
+/** 中建 logo（蓝块 CSCEC + 书法「中建」）的 PNG base64 常量（原 png 源图已不再入库；改图请另存原图转码后替换本常量），请勿手改 */
 export const CSCEC_LOGO_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAVkAAAFDCAIAAAAf3epxAAAgAElEQVR4Aey9CXhbZ5no/8mW5SWxHcfZk2ZpusKwdJhh7r0zDDsM"
   + "UAoFCgUK3IGBywwMUKCQxIuWs0myk+5Jmt2OnTje90WSJcuy5C3O3uxJsyd2vMnWcvb3P++R05Y2pQ1PE7f/Ks/3nNhHx+dIx35/"
