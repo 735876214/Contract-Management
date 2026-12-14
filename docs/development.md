@@ -122,7 +122,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（144 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（145 个 spec，无 DB，**CI 门禁**） |
 | server | `npm run test:int` | **DB 集成测试**（49 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
@@ -284,6 +284,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | `test/calcFnMap.spec.ts` | **Rust/WASM 计算引擎差分等价锁**（Rust/WASM 试点）：读 `rust/calc-fn-map.json` 的 117 条 golden，对 `ts` 引擎（`@cms/calc`）与 `wasm` 引擎（`packages/calc/wasm/*` 经 `server/src/common/calc/calc-engine.ts`、`csv-engine.ts`）**逐条严格相等**（金额 `Object.is` 含 `-0`）· 覆盖 money/amounts/rate/numeric/procurement 纯标量与 parseCsv · 断言 wasm 引擎**真能启用**（防静默回退掩盖产物缺失）· `CMS_CALC_ENGINE`/`CMS_IMPORT_CSV_ENGINE` 开关两侧各自对齐清单 expected |
 | `test/workbookIndex.spec.mts` | **多 sheet 工作簿「目录 / 索引」页模型（第 23 轮优化）**：目录页固定名 `目录` · `buildWorkbookIndex` 过滤 meta 空值（未填期间不产生空行）、过滤无 name 的 entry、`title` 空回退「目录」、`footer` 空串归一 undefined、meta/entries 缺省不报错 |
   | `test/settlementPeriod.spec.mts` | **月度结算期纯函数**（业务口径 2026-10-16）：期 = 起始日 → 下月同日的前一日 · 自动生成结算抓的是**上一期**（业务原例：起始日 1 日、10/2 运行 → 抓 9/1–9/30）· 起始日 26 时**期跨自然月**（标签取期末所在月）· 起始日 29/30/31 在小月取月末 · `periodKeyOf` 判「同一结算期」（发票/收领单归属结算单就用它；起始日 1 日时与自然月等价）· `periodMonthKey` 容错解析「结算账期」自由文本 |
+  | `test/settlementLedgerAuto.spec.mts` | **结算台账自动字段纯计算**（db-split 从 `computeLedgerAutoFields` 切出到 `settlement-ledger-auto.ts`）：本月结算额取审定口径（actualAmount 优先、空则回退 amount）· 结算次数按结算期时间顺序（9 月第 2 次）· 本年结算额只算同年（跨年不计）、开工结算额含跨年全部期 · 截止当月开累采购额 = Σ 期≤本期 (a − c − d)、当月实际采购额 = a − c − d · 逾期豁免行不计 · 本月开票额：已挂本行结算单全算、未挂按合同+月份回退 · `sumByPeriod` 逐期 2 位舍入累加 |
   | `test/settlementFromDaily.spec.mts` | **总日报 → 结算明细带出**（业务口径 2026-10-18：有总日报才有结算单、明细从日报带出且可改）：同物资多行按数量**加权平均**单价 · 金额按与 `normalizeItem()` **同一公式**重算（表头金额 = Σ 明细合价）· 缺 `materialBaseId` 的行计入 `skippedRows` 并带出名称（不静默丢）· 无单价 → 合价 `null`、金额按 0；显式 0 仍是 0 · 负数（退货/调出）参与聚合并按净额冲减；净 0 分组计入 `skippedNetZeroRowCount` |
   | `test/settlementFromReceipts.spec.mts` | **收领单 → 结算明细带出**（业务口径 2026-11-21：挂上收领单就能落明细，不再只有自动生成才带得出）：**明细优先**（数量取 
 eceivedQty 实收、单价/税率取明细、合价取明细综合总价）· 明细缺物资主数据 → 退回该单**总日报行**（不丢数量）· 两者都带不出 → 记入 ordersWithoutItems（不静默丢）· 同物资跨多单按数量加权聚合成一行 · 负数量（退货）参与聚合、净额为负照常保留 · 数量为空/0 计入 skippedNoQtyRowCount · 价格公式复用 settlement-from-daily（单一事实源） |
