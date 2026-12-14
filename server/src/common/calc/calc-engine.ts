@@ -11,7 +11,7 @@
  * 差分正确性由 `server/test/calcFnMap.spec.ts` 锁定（117 条 golden：ts vs wasm vs 清单三方对齐）。
  */
 import * as ts from '@cms/calc';
-import type { CalcWasm, CsvWasm } from './wasm-types';
+import type { CalcWasm, CsvWasm } from './wasm-types.ts';
 
 type Engine = 'ts' | 'wasm';
 

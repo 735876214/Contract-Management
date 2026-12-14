@@ -106,3 +106,42 @@ describe('WASM 引擎可加载（防止静默回退掩盖缺失产物）', () =>
     assert.equal(engine.round2(8.165), 8.17);
   });
 });
+
+/**
+ * 灰度接入的业务路径：同一输入在 ts 引擎 / wasm 引擎下**输出应完全一致**。
+ * （settlement-from-daily 与 overdue-calculator 已改用 calc-engine 的 round/finiteOr/mulDecimal 等）
+ */
+describe('灰度业务路径双引擎一致（settlement-from-daily / overdue-calculator）', () => {
+  it('buildSettlementItemsFromDailyRows：ts vs wasm 输出 deepEqual', async () => {
+    const { buildSettlementItemsFromDailyRows } = await import(
+      '../src/modules/settlement/settlement-from-daily.ts'
+    );
+    const rows = [
+      { materialBaseId: 'm1', materialName: '水泥', settleQty: 3, priceBeforeTax: 1.005, taxRatePct: 13 },
+      { materialBaseId: 'm1', materialName: '水泥', settleQty: 2, priceBeforeTax: 1.005, taxRatePct: 13 },
+      { materialBaseId: '', materialName: '无主数据', settleQty: 1, priceBeforeTax: 1, taxRatePct: 13 },
+    ];
+    engine.__resetEngine('ts');
+    const tsOut = buildSettlementItemsFromDailyRows(rows as never);
+    engine.__resetEngine('wasm');
+    const wasmOut = buildSettlementItemsFromDailyRows(rows as never);
+    engine.__resetEngine('ts');
+    assert.deepEqual(wasmOut, tsOut);
+  });
+
+  it('recalculatePayables：ts vs wasm 输出 deepEqual（逾期利息金额逐位一致）', async () => {
+    const { recalculatePayables } = await import('../src/modules/finance/overdue-calculator.ts');
+    const payables = [
+      { settlementMonth: '2026-01', periodSeq: 1, materialAmount: 10000, paymentRatio: 1, payableDate: '2026-01-25' },
+    ];
+    const payments = [{ id: 'p1', paymentDate: '2026-03-01', paymentAmount: 6000 }];
+    const opts = { monthlyRate: 0.006, graceDays: 7, asOfDate: new Date(2026, 3, 1) };
+    engine.__resetEngine('ts');
+    const tsOut = recalculatePayables(payables as never, payments as never, opts as never);
+    engine.__resetEngine('wasm');
+    const wasmOut = recalculatePayables(payables as never, payments as never, opts as never);
+    engine.__resetEngine('ts');
+    assert.deepEqual(wasmOut, tsOut);
+    assert.equal(wasmOut.stats.totalInterest, 82);
+  });
+});

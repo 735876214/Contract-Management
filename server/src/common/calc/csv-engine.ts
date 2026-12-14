@@ -6,8 +6,8 @@
  *
  * 正确性由 `server/test/calcFnMap.spec.ts` 的 parseCsv 9 条 golden 锁定。
  */
-import { parseCsv as tsParseCsv } from '../utils/csv-parse';
-import type { CsvWasm } from './wasm-types';
+import { parseCsv as tsParseCsv } from '../utils/csv-parse.ts';
+import type { CsvWasm } from './wasm-types.ts';
 
 let _engine: 'ts' | 'wasm' = process.env.CMS_IMPORT_CSV_ENGINE === 'wasm' ? 'wasm' : 'ts';
 let _wasm: CsvWasm | null = null;

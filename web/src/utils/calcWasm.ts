@@ -42,7 +42,6 @@ export function ensureCalcWasm(): Promise<boolean> {
       _wasmCalc = mod;
       return true;
     } catch (e) {
-      // eslint-disable-next-line no-console
       console.warn('[calcWasm] WASM 加载失败，回退 ts：' + (e as Error).message);
       _engine = 'ts';
       _wasmCalc = null;
