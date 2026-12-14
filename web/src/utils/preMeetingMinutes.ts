@@ -20,19 +20,8 @@
  * calcIncomeWan/calcCostWan/calcBenefitWan/calcBenefitRate/deriveCostRow/summarizeCost/costRowsFromTotalList
  * 从那里委托，禁止在本文件再写一份公式。
  */
-import {
-  fmtAmount,
-  fmtRate as fmtRateShared,
-  round2,
-  calcIncomeWan as calcIncomeWanShared,
-  calcCostWan as calcCostWanShared,
-  calcBenefitWan as calcBenefitWanShared,
-  calcBenefitRate as calcBenefitRateShared,
-  deriveCostRow as deriveCostRowShared,
-  summarizeCost as summarizeCostShared,
-  costRowsFromTotalList as costRowsFromTotalListShared,
-  formatDay,
-} from '@cms/calc';
+import { round2, calcIncomeWan as calcIncomeWanShared, calcCostWan as calcCostWanShared, calcBenefitWan as calcBenefitWanShared, calcBenefitRate as calcBenefitRateShared } from './calcWasm.ts';
+import { fmtAmount, fmtRate as fmtRateShared, deriveCostRow as deriveCostRowShared, summarizeCost as summarizeCostShared, costRowsFromTotalList as costRowsFromTotalListShared, formatDay } from '@cms/calc';
 import { projectVars } from './projectVars.ts';
 
 /** 采购清单行（序号由表格渲染，表头：序号|物资名称|规格型号|计量单位|暂定数量） */

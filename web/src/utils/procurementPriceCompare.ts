@@ -30,15 +30,8 @@
  *
  * 变量占位符：{{项目名称}} {{承接单位}} {{采购价格对比表-明细表}}（表格变量）
  */
-import {
-  calcAmount as calcAmountShared,
-  calcRateNullable as calcRateNullableShared,
-  fmtAmount as fmtAmountShared,
-  fmtQty as fmtQtyShared,
-  fmtRate as fmtRateShared,
-  numOrNull as numOrNullShared,
-  round2 as round2Shared,
-} from '@cms/calc';
+import { calcAmount as calcAmountShared, calcRateNullable as calcRateNullableShared, numOrNull as numOrNullShared, round2 as round2Shared } from './calcWasm.ts';
+import { fmtAmount as fmtAmountShared, fmtQty as fmtQtyShared, fmtRate as fmtRateShared } from '@cms/calc';
 import { projectVars } from './projectVars.ts';
 
 /** 明细行（价格均为「不含税单价」，单位：元） */

@@ -9,8 +9,7 @@ import { DeleteOutlined, PlusOutlined, EyeOutlined, SendOutlined, SaveOutlined }
 import { contractApi, templateApi } from '@/api/business';
 import { dailyApi } from '@/api/modules';
 import { RichTextEditor } from '@/components/RichTextEditor';
-import { amountToChineseCapital } from '@cms/calc/money';
-import { calcPriceWithTax, calcTotalWithTax } from '@cms/calc/amounts';
+import { amountToChineseCapital, calcPriceWithTax, calcTotalWithTax } from '../../utils/calcWasm.ts';
 import { DictTag } from '@/components/DictSelect';
 
 const SUPP_TYPES = [

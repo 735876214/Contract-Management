@@ -2,19 +2,29 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { activeEngine, ensureCalcWasm } from './utils/calcWasm';
 import 'antd/dist/reset.css';
 import './index.css';
 // 组件级 Container Queries：**必须排在 index.css 之后**（同特异度规则靠顺序压过基线），
 // 该顺序由 `server/test/containerQuery.spec.mts` 锁定。见 DESIGN.md §10。
 import './styles/containers.css';
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </React.StrictMode>,
-);
+/**
+ * 包一层 bootstrap：`VITE_CALC_ENGINE=wasm` 时先把 wasm 引擎 `ensureCalcWasm()` 加载完
+ * （`calcWasm.ts` 的同步包装在 init 完成前会走 ts），再去渲染；默认 ts 时直接渲染、零开销。
+ * `ensureCalcWasm()` 失败会自己回退 ts（打 warn），不会影响页面。
+ */
+async function bootstrap(): Promise<void> {
+  if (activeEngine() === 'wasm') await ensureCalcWasm();
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </React.StrictMode>,
+  );
+}
+void bootstrap();
 
 /**
  * PWA：注册最小 Service Worker（docs/09 §4 阶段 C）。
