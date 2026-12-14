@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { num, round2 } from '../../common/calc/calc-engine.ts';
 import { localDayKey } from '@cms/calc/time';
 import { assertInProject, assertVersion, versionedUpdate } from '../../common/utils/helpers';
-import { trimOrNull } from '../../common/services/import-row-kit';
+import { dictCodeOf, trimOrNull } from '../../common/services/import-row-kit';
 import { listQuery } from '../../common/services/list-query.service';
 import { pagedAll } from '../../common/utils/paged';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
@@ -307,19 +307,17 @@ export class AssetService {
       this.dict.options('asset_ledger_source'), this.dict.options('asset_category_l1'),
       this.dict.options('asset_category_focus'), this.dict.options('measurement_unit'),
     ]);
-    const codeOf = (items: any[], val: any) =>
-      val ? (items.find((i: any) => i.itemName === val || i.itemCode === val)?.itemCode ?? null) : null;
     return this.tasks.submit<any>({ module: 'asset', moduleName: '资产管理台账', projectId, fileName: meta?.fileName, userId: meta?.user?.userId, username: meta?.user?.username }, rows, {
       plan: async (r) => {
         const name = String(r['资产名称'] ?? '').trim();
         if (!name) throw new RowError('资产名称为必填项', '资产名称');
         const sourceVal = String(r['来源'] ?? '').trim();
         if (!sourceVal) throw new RowError('来源为必填项', '来源');
-        const sourceCode = codeOf(source, sourceVal);
+        const sourceCode = dictCodeOf(source, sourceVal);
         if (!sourceCode) throw new RowError(`下拉校验失败：「${sourceVal}」不在资产来源选项范围内`, '来源');
         const catL1Val = String(r['资产类别（一级）'] ?? '').trim();
         if (!catL1Val) throw new RowError('资产类别（一级）为必填项', '资产类别（一级）');
-        const categoryL1Code = codeOf(catL1, catL1Val);
+        const categoryL1Code = dictCodeOf(catL1, catL1Val);
         if (!categoryL1Code) throw new RowError(`下拉校验失败：「${catL1Val}」不在资产类别选项范围内`, '资产类别（一级）');
         const price = num(r['进/出场单价（金额）']);
         if (price === null) throw new RowError('进/出场单价（金额）为必填数字', '进/出场单价（金额）');
@@ -338,10 +336,10 @@ export class AssetService {
             date: r['日期'] || null,
             sourceCode,
             categoryL1Code,
-            categoryFocusCode: codeOf(catFocus, r['资产类别（重点关注）']),
+            categoryFocusCode: dictCodeOf(catFocus, r['资产类别（重点关注）']),
             name,
             spec: trimOrNull(r['规格型号']),
-            unit: codeOf(unit, r['单位']),
+            unit: dictCodeOf(unit, r['单位']),
             qty,
             price,
             receiveUnit: trimOrNull(r['领用单位/部门']),

@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { num } from '../../common/calc/calc-engine.ts';
 import { toDate } from '@cms/calc/time';
 import { paginate, buildResult, assertVersion, versionedUpdate } from '../../common/utils/helpers';
-import { trimOrNull } from '../../common/services/import-row-kit';
+import { dictCodeOf, trimOrNull } from '../../common/services/import-row-kit';
 import { ImportRunnerService, RowError, TxClient } from '../../common/services/import-runner.service';
 import { ImportTaskService } from '../../common/services/import-task.service';
 import { pickFields } from '../../common/pick-fields';
@@ -253,8 +253,6 @@ export class ProjectService {
     const [industry, status] = await Promise.all([
       this.dict.options('industry_type'), this.dict.options('project_status'),
     ]);
-    const codeOf = (items: any[], val: any) =>
-      val ? (items.find((i: any) => i.itemName === val || i.itemCode === val)?.itemCode ?? null) : null;
     const notDup = this.runner.batchDup();
     return this.tasks.submit<any>({ module: 'project', moduleName: '项目信息', fileName: meta?.fileName, userId: meta?.user?.userId, username: meta?.user?.username }, rows, {
       plan: async (r) => {
@@ -266,10 +264,10 @@ export class ProjectService {
         const exist = await this.prisma.project.findUnique({ where: { code } });
         if (exist) throw new RowError(`唯一性校验失败：项目编码 ${code} 已存在，导入不覆盖已有数据`, '项目编码');
         const industryVal = String(r['项目业态'] ?? '').trim();
-        const industryType = codeOf(industry, industryVal);
+        const industryType = dictCodeOf(industry, industryVal);
         if (industryVal && industryType === null) throw new RowError(`下拉校验失败：「${industryVal}」不在项目业态选项范围内`, '项目业态');
         const statusVal = String(r['状态'] ?? '').trim();
-        const statusCode = codeOf(status, statusVal);
+        const statusCode = dictCodeOf(status, statusVal);
         if (statusVal && statusCode === null) throw new RowError(`下拉校验失败：「${statusVal}」不在项目状态选项范围内`, '状态');
         const branchCompanyAbbr = String(r['分公司简称'] ?? '').trim().toUpperCase();
         if (branchCompanyAbbr && !BRANCH_ABBR_RE.test(branchCompanyAbbr)) {

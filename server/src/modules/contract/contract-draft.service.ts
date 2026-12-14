@@ -238,12 +238,6 @@ export class ContractDraftService {
     const has = new Set(existed.map((e) => e.materialBaseId));
     let maxSort = existed.reduce((m, e) => Math.max(m, e.sortOrder || 0), 0);
 
-    const numOf = (v: unknown): number | null => {
-      if (v === null || v === undefined || v === '') return null;
-      const n = Number(v);
-      return Number.isFinite(n) ? n : null;
-    };
-
     let added = 0;
     let skipped = 0;
     for (const it of items) {
@@ -252,8 +246,8 @@ export class ContractDraftService {
         skipped += 1;
         continue;
       }
-      const qty = numOf(it.qty);
-      const price = numOf(it.priceBeforeTax);
+      const qty = num(it.qty);
+      const price = num(it.priceBeforeTax);
       const priceWithTax = calcPriceWithTax(price, contractPct);
       const totalWithTax = calcTotalWithTax(priceWithTax, qty);
       maxSort += 1;

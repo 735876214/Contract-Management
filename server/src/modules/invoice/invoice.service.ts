@@ -17,7 +17,7 @@ import { StyledExcelService } from '../../common/services/styled-excel.service';
 import { SettlementService } from '../settlement';
 import { ProjectScopeService } from '../../common/services/project-scope.service';
 import { periodMonthKey } from '../../domain/settlement-period';
-import { parseImportDate, pickDictCode } from '../../common/utils/import-parse';
+import { strictRowParsers } from '../../common/services/import-row-kit';
 import { isFilledNumber } from '../ledger';
 import { keywordWhere } from '../../common/utils/list-where';
 
@@ -655,18 +655,7 @@ export class InvoiceService {
      * 日期用裸 `new Date(...)`（非法值整批回滚、Excel 序列号静默变成 1970）。
      * 统一走 import-parse 的严格解析，坏值抛 RowError 带列名。
      */
-    const codeOf = (items: any[], value: unknown, field: string) => {
-      const code = pickDictCode(items, value);
-      if (code === null && String(value ?? '').trim()) {
-        throw new RowError(`「${field}」填的「${String(value).trim()}」在字典里找不到（可能写错或已停用），请从下拉选项里选`, field);
-      }
-      return code;
-    };
-    const dateOf = (value: unknown, field: string) => {
-      const parsed = parseImportDate(value, field);
-      if (parsed.error) throw new RowError(parsed.error, field);
-      return parsed.date;
-    };
+    const { codeOf, dateOf } = strictRowParsers((message, field) => new RowError(message, field));
     /**
      * 批内去重 + 库内查重放在 **plan 阶段**：发票号有 DB 唯一约束
      * （`@@unique([projectId, invoiceNo])`），原实现不预检，重复号会在 write 的事务里
