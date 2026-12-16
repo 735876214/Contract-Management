@@ -34,7 +34,12 @@ export const ProjectId = createParamDecorator((_data: unknown, ctx: ExecutionCon
   return projectId;
 });
 
+/**
+ * 客户端 IP：**只认 Express 的 `req.ip`**（main.ts 已设 `trust proxy = 1`，由它按 Nginx
+ * 追加的 XFF 最右一格算出真实来源；不能再回落到裸 `x-forwarded-for` 头——那是客户端可控的，
+ * 伪造它就能换掉登录节流的「用户名|IP」桶）。
+ */
 export const ClientIp = createParamDecorator((_data: unknown, ctx: ExecutionContext) => {
   const request = ctx.switchToHttp().getRequest();
-  return request.ip || request.headers['x-forwarded-for'] || request.connection?.remoteAddress || '';
+  return request.ip || request.connection?.remoteAddress || '';
 });
