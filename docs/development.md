@@ -537,7 +537,7 @@ antd 会留占位行与隐藏浮层；② 打字要用 `Input.dispatchKeyEvent{t
 # 本地构建单容器镜像（仓库根执行）
 docker build -f deploy/single/Dockerfile.single -t cms-single:local .
 
-# 生产（拉最新镜像）：先编辑 docker-compose.yml——两条 NAS 数据路径 + JWT_SECRET（不用 .env）
+# 生产（拉最新镜像）：先 cp .env.example .env 并填好（POSTGRES_PASSWORD / JWT_SECRET / PGDATA_DIR / DATA_DIR）
 docker compose up -d
 
 # NAS 一键部署/更新
