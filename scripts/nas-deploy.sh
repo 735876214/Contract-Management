@@ -14,9 +14,10 @@
 # 用法（在放有 docker-compose.yml 的目录里运行）：
 #   bash scripts/nas-deploy.sh
 #
-# 首次部署前（必做，直接改 docker-compose.yml，不用 .env）：
-#   ① postgres 与 cms 两个服务的 NAS 数据路径（volumes 里「← NAS 路径」标注处）
-#   ② JWT_SECRET（openssl rand -base64 48）
+# 首次部署前（必做，复制 .env.example 为同目录的 .env 并填写，见 README「Docker 部署」）：
+#   ① POSTGRES_PASSWORD（openssl rand -base64 24）、JWT_SECRET（openssl rand -base64 48）
+#   ② PGDATA_DIR / DATA_DIR：两个 NAS 绝对路径（PGDATA_DIR=.../pgdata、DATA_DIR=.../data）
+#   ③ CMS_PORT（对外端口，默认 9080）、DEFAULT_ADMIN_PASSWORD（空库首次启动的管理员口令）
 
 set -euo pipefail
 

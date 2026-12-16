@@ -19,12 +19,15 @@ export default defineConfig({
   },
   build: {
     chunkSizeWarningLimit: 1200,
+    // vite 8（rolldown）不再支持 manualChunks 的对象形式，改用 codeSplitting.groups。
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ['react', 'react-dom', 'react-router-dom'],
-          antd: ['antd', '@ant-design/icons'],
-          echarts: ['echarts', 'echarts-for-react'],
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom)[\\/]/ },
+            { name: 'antd', test: /node_modules[\\/](antd|@ant-design|rc-[^\\/]+)[\\/]/ },
+            { name: 'echarts', test: /node_modules[\\/](echarts|echarts-for-react|zrender)[\\/]/ },
+          ],
         },
       },
     },

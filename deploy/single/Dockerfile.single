@@ -42,9 +42,14 @@ WORKDIR /app/server
 # node:20-slim 不带 openssl/libssl → prisma generate 会误判为 debian-openssl-1.1.x，
 # 而运行镜像装了 openssl 3.0，目标不一致会让运行期所有 DB 查询报 "could not locate the Query Engine"。
 # 这里先装 openssl，使本阶段 generate 的 native 目标正确解析为 3.0.x（配合 schema.prisma 的 binaryTargets）。
-RUN apt-get update -o Acquire::Retries=5 \
- && apt-get install -y --no-install-recommends -o Acquire::Retries=5 openssl \
- && rm -rf /var/lib/apt/lists/*
+# 构建期 apt 源兜底：deb.debian.org 偶发 502（本地实测连续 3 次失败）→ 回退阿里云镜像再试一次。
+RUN set -eux; \
+    if ! (apt-get update -o Acquire::Retries=5 \
+       && apt-get install -y --no-install-recommends -o Acquire::Retries=5 openssl); then \
+      sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources; \
+      apt-get update && apt-get install -y --no-install-recommends openssl; \
+    fi; \
+    rm -rf /var/lib/apt/lists/*
 COPY packages/calc/package.json /app/packages/calc/package.json
 COPY server/package.json server/package-lock.json ./
 # 运行时需要 prisma CLI 执行 migrate deploy（见 start.sh）→ prisma 已**正式归入 dependencies**。
@@ -102,10 +107,16 @@ FROM node:20-slim AS runtime
 #   只装 TrueType 轮廓的字体：CFF 轮廓的（Noto CJK / 思源）pdf-lib 嵌进去会渲染成乱码，
 #   `ReportService.pdfFont()` 会主动跳过它们；装上这两个后不用再配 AI_PDF_FONT。
 # Acquire::Retries：镜像源偶发 502 / 连接超时（走代理时更常见）会让构建随机失败，重试几次即可通过。
-RUN apt-get update -o Acquire::Retries=5 \
- && apt-get install -y --no-install-recommends -o Acquire::Retries=5 openssl ca-certificates nginx tzdata \
-       fonts-wqy-zenhei fonts-wqy-microhei \
- && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man /usr/share/locale/* /var/cache/apt/*
+# 仍失败则回退阿里云镜像再试一次（与 backend-proddeps 阶段的兜底一致）。
+RUN set -eux; \
+    if ! (apt-get update -o Acquire::Retries=5 \
+       && apt-get install -y --no-install-recommends -o Acquire::Retries=5 openssl ca-certificates nginx tzdata \
+              fonts-wqy-zenhei fonts-wqy-microhei); then \
+      sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources; \
+      apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates nginx tzdata \
+             fonts-wqy-zenhei fonts-wqy-microhei; \
+    fi; \
+    rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man /usr/share/locale/* /var/cache/apt/*
 
 ENV NODE_ENV=production \
     PORT=3000 \

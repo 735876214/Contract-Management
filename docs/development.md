@@ -351,7 +351,7 @@ eceivedQty 实收、单价/税率取明细、合价取明细综合总价）· �
 
   这些脚本**不在 CI 里跑**（CI 只跑无 DB 的单测 + DB 集成套件）；改动采购工作流时人工跑一遍。
   断言项数随用例增减（脚本末行自己会打印 `N/M 通过`），故不在此写死。
-  注：早期文档里提到的 `e2e-module-list.py` 早已不存在（2026-10-14 清理时确认），采购六模块列表
+  注：早期文档里提到的 `e2e-module-list.py` 已删除，采购六模块列表
   由 `e2e-procurement-flow.mjs` 覆盖。
 
 ## 5.1 DB 集成测试（`npm run test:int`）
@@ -541,7 +541,7 @@ antd 会留占位行与隐藏浮层；② 打字要用 `Input.dispatchKeyEvent{t
 # 本地构建单容器镜像（仓库根执行）
 docker build -f deploy/single/Dockerfile.single -t cms-single:local .
 
-# 生产（拉最新镜像）：先编辑 docker-compose.yml——两条 NAS 数据路径 + JWT_SECRET（不用 .env）
+# 生产（拉最新镜像）：先 cp .env.example .env 并填好（POSTGRES_PASSWORD / JWT_SECRET / PGDATA_DIR / DATA_DIR）
 docker compose up -d
 
 # NAS 一键部署/更新
