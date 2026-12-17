@@ -132,11 +132,10 @@ export class OperationLogInterceptor implements NestInterceptor {
     if (/toggle/i.test(url)) action = '启停';
 
     const user = req.user || {};
-    const ip =
-      (req.headers['x-forwarded-for'] as string) ||
-      req.ip ||
-      req.connection?.remoteAddress ||
-      null;
+    // 只用 req.ip（main.ts 设了 trust proxy=1，Express 按 nginx 追加的 XFF 最右一格取真实客户端 IP）。
+    // 原来优先取 x-forwarded-for 请求头 —— 那是客户端可伪造的整串（nginx 只会追加，
+    // 不去掉客户端自带的前缀），实测可把 OperationLog.ip 写成「9.9.9.9, 172.19.0.1」。
+    const ip = req.ip || req.connection?.remoteAddress || null;
 
     // 业务主键：URL 里的 id 段。
     // ⚠️ 不能取「最后一段」——动作型子路由的最后一段是动作名（submit/reject/toggle/status/

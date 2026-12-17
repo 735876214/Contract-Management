@@ -212,7 +212,7 @@
 | `@RequirePermissions(...codes)` | 声明权限码，OR 语义；superAdmin 直通 |
 | `@CurrentUser(field?)` | 取 `req.user`（`JwtUser`：userId/username/realName/isSuperAdmin/permissions） |
 | `@ProjectId()` | 取项目上下文：`req.projectId → x-project-id → query → body`，缺失抛 400（成员归属由 `JwtAuthGuard` + `ProjectAccessService` 校验） |
-| `@ClientIp()` | 取 ip / x-forwarded-for |
+| `@ClientIp()` | 取 `req.ip`（main.ts 已设 `trust proxy = 1`，反代后为真实客户端 IP；不读裸 x-forwarded-for） |
 
 ### 后端共享常量（`server/src/constants/`）
 

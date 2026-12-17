@@ -23,6 +23,18 @@ async function bootstrap() {
   // 但直连后端（如内部调试、绕过 nginx 的场景）也要在这里堵死，双保险。
   app.disable('x-powered-by');
 
+  /**
+   * 反代后的真实客户端 IP（2026-12-16 审计）：不设 trust proxy 时 Express 的 `req.ip`
+   * 永远是 socket 对端地址——单容器里 nginx 连 127.0.0.1:3000 → 全站 `req.ip` 恒为
+   * `::ffff:127.0.0.1`。后果：LoginThrottle 的「用户名|IP」key 的 IP 段退化成常量
+   * （同用户名共享 5 次失败额度，任何人错试 5 次就能锁住任意账号 15 分钟；
+   * 共用出口的同事也互相连坐），LoginLog.ip 全是 127.0.0.1 无法溯源。
+   * 设 trust proxy = 1（信任紧邻的一跳）：nginx 的 `$proxy_add_x_forwarded_for` 把自己
+   * 看到的 `$remote_addr` 追加在 XFF 末尾，Express 取最右一格未受信地址 = 真实客户端 IP。
+   * 注：只信 1 跳，客户端自带的 XFF 前缀不会被当成来源 IP（防伪造）。
+   */
+  app.set('trust proxy', 1);
+
   // 请求上下文（项目 id）→ AsyncLocalStorage：service 里按 id 取行的查询靠它补
   // `projectId` 过滤，堵住「守卫只管"能不能进这个项目"、不管这条数据属不属于它」的跨项目 IDOR。
   // 必须在路由之前注册；只认 header 与 query（multipart 的 body 在守卫阶段还读不到）。
