@@ -15,7 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { DictService } from './dict.service';
-import { CreateDictTypeDto, UpdateDictTypeDto, CreateDictItemDto, UpdateDictItemDto } from './dict.dto';
+import { CreateDictTypeDto, UpdateDictTypeDto, CreateDictItemDto, UpdateDictItemDto, SortDictItemsDto } from './dict.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -122,7 +122,7 @@ export class DictController {
   // @body: typed=inline
   @RequirePermissions('dict:edit', 'system:config')
   @Post('items/sort')
-  sortItems(@Body() body: { typeCode: string; ids: string[] }) {
+  sortItems(@Body() body: SortDictItemsDto) {
     return this.dictService.sortItems(body);
   }
 

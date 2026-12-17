@@ -282,7 +282,16 @@ export class DictService {
   }
 
   async sortItems(payload: { typeCode: string; ids: string[] }) {
-    await Promise.all(payload.ids.map((id, index) => this.prisma.dictItem.update({ where: { id }, data: { sortOrder: index } })));
+    /**
+     * 归属校验（2026-12-16 登录/数据录入审计）：原来直接按 id 逐个 update，不检查它们是否属于
+     * 传入的 typeCode → 有 dict:edit 的人可以改别的字典类型的 sortOrder。这里要求 ids 必须全是
+     * 该 typeCode 的字典项（缺一个就整体 400，不做部分更新）。
+     */
+    const ids = Array.isArray(payload?.ids) ? payload.ids : [];
+    if (!payload?.typeCode || !ids.length) throw new BadRequestException('缺少 typeCode 或 ids');
+    const owned = await this.prisma.dictItem.count({ where: { id: { in: ids }, typeCode: payload.typeCode } });
+    if (owned !== new Set(ids).size) throw new BadRequestException('ids 中有不属于该字典类型的项');
+    await Promise.all(ids.map((id, index) => this.prisma.dictItem.update({ where: { id }, data: { sortOrder: index } })));
     await this.refreshCache(payload.typeCode);
     return true;
   }
