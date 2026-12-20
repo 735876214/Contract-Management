@@ -178,7 +178,7 @@ export class SettlementService {
     return this.ledger.exportComplianceSheet(contractId, projectId, year, month);
   }
 
-  async exportLedger(projectId: string, settleMonth?: string, contractId?: string) {
+  async exportLedger(projectId: string, settleMonth?: string, contractId?: string | null) {
     return this.ledger.exportLedger(projectId, settleMonth, contractId);
   }
 

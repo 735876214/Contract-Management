@@ -107,6 +107,29 @@ export async function archiveMonthlySettlementDates(prisma: PrismaClient, projec
   }));
 }
 
+/**
+ * 结算台账的「合同 × 结算月份」分组（按月归档用，2026-12-20 审计修）。
+ * 月度结算单目录此前只从「非草稿结算单的 settleDate」派生 → **没有结算单、但有台账行**的 (合同, 月)
+ * 整个月都不会进归档包（台账 import 手工录的行就是这样）。这里把台账行也并进分组来源。
+ */
+export async function archiveSettlementLedgerGroups(prisma: PrismaClient, projectId: string) {
+  // @no-limit: 按月归档需要该项目的全部结算台账行｜重看触发：单项目单据合计 > 5000 或一次导出 > 30s 时改成异步导出
+  const rows = await prisma.settlementLedger.findMany({
+    where: { projectId, settleMonth: { not: null } },
+    select: {
+      settleMonth: true,
+      contractId: true,
+      contract: { select: { code: true, name: true } },
+    },
+  });
+  return rows.map((r) => ({
+    settleMonth: r.settleMonth as string,
+    contractId: r.contractId ?? null,
+    contractCode: r.contract?.code ?? null,
+    contractName: r.contract?.name ?? null,
+  }));
+}
+
 /** 总结算单 + 合同/供应商（归档文件名与合规单导出用） */
 export async function archiveFinalSettlements(prisma: PrismaClient, projectId: string) {
   // @no-limit: 归档导出：总结算单清单（含合同/供应商）｜重看触发：单项目单据合计 > 5000 或一次导出 > 30s 时改成异步导出（先出清单、后端分批打包）

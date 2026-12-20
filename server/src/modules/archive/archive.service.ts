@@ -18,6 +18,7 @@ import {
   archiveLaborReceivingDocs,
   archiveMonthlyProfitLoss,
   archiveMonthlySettlementDates,
+  archiveSettlementLedgerGroups,
   archiveProject,
   archiveReceiptScans,
 } from '../../query';
@@ -33,6 +34,7 @@ import { MonthlyProfitLossService } from '../cost';
 import { LaborReceivingService } from '../cost';
 import { periodKeyOf, startDayOf } from '../../domain/settlement-period';
 import { buildArchiveMap } from '../../domain/archive-map';
+import { collectArchiveMonthlyGroups } from './archive-monthly-groups';
 import {
   type ArchiveFile,
   MANIFEST_NAME,
@@ -92,8 +94,11 @@ export class ArchiveService {
       startDay: startDayOf(project.settlementStartDate),
       withBuffers: false,
     });
+    // 2026-12-20 审计修：契约目录里的 `_说明.txt` 占位不是「文件」，不进 entries 的清单与计数
+    // （地图 `buildArchiveMap` 也不把它算文件；两边口径一致）。占位只用于让打包/地图的目录看得见。
+    const listed = files.filter((f) => f.fileName !== PLACEHOLDER_NAME);
     const groups = ARCHIVE_CATEGORIES.map((c) => {
-      const items = files.filter((f) => categoryMatchesZipPath(f.zipPath, projectRootOf(project.nameAbbr, project.name), c));
+      const items = listed.filter((f) => categoryMatchesZipPath(f.zipPath, projectRootOf(project.nameAbbr, project.name), c));
       return {
         key: c.key,
         dir: c.dir,
@@ -105,7 +110,7 @@ export class ArchiveService {
     });
     return {
       projectRoot: projectRootOf(project.nameAbbr, project.name),
-      total: files.length,
+      total: listed.length,
       groups,
       // 每次打包都会在包根附一份归档清单（第 23 轮优化）：前端据此提示「包内含索引」
       manifest: { name: MANIFEST_NAME, note: '包根附带，列出每个文件的目录/名称/来源模块/大小' },
@@ -484,23 +489,18 @@ export class ArchiveService {
           // 账期目录：`2026.1` → `2026年1月`（需求原例；`sanitizeSegment` 清掉 Date.toString 的非法字符之外，
           // 这里必须在收集期就转成中文月——Date.toString 含 `:` 等字符，靠清洗会出现 "Sat_Feb_28_2026" 这种目录）
           // 每期目录只导**该期 × 该合同**的台账行（settleMonth = 期末所在月，与台账月份派生同口径）。
-          const byContractPeriod = new Map<string, { contractId: string | null; cf: string; month: string }>();
-          for (const r of settleDates) {
-            if (!r.settleDate) continue;
-            // 结算期标签必须走「结算起始日」口径（periodKeyOf），自然月在下期起始日 ≠ 1 时会整体错一个月
-            const settleMonth = periodKeyOf(startDay, r.settleDate);
-            if (!settleMonth) continue;
-            const cf = r.contractId
-              ? contractFolderName(r.contractCode, r.contractName, r.contractId)
-              : UNLINKED_CONTRACT_FOLDER;
-            const key = `${r.contractId || '_unlinked'}|${settleMonth}`;
-            if (!byContractPeriod.has(key)) {
-              byContractPeriod.set(key, { contractId: r.contractId, cf, month: settleMonth });
-            }
-          }
-          for (const g of byContractPeriod.values()) {
+          // 2026-12-20 审计修：分组来源 = 结算单 ∪ 台账行（collectArchiveMonthlyGroups，纯函数）：
+          //  - 只有（非草稿）结算单才进分组 → 「有台账行、无结算单」（台账 import 手工录）的 (合同, 月) 整个月丢包；
+          //  - contractId 为 null 的组**不能**把 undefined 传给 exportLedger（undefined = 不过滤 → 整月全合同台账行），
+          //    要显式传 null（只导 contractId IS NULL 的行）。
+          const ledgerGroups = await archiveSettlementLedgerGroups(this.prisma, projectId);
+          const groups = collectArchiveMonthlyGroups(settleDates, ledgerGroups, startDay, {
+            folderName: contractFolderName,
+            unlinked: UNLINKED_CONTRACT_FOLDER,
+          });
+          for (const g of groups) {
             push(`${contractScopedDir(cat, g.cf)}/${periodDirOf(g.month)}`, '结算单.xlsx', {
-              buffer: await buf(() => this.settlementService.exportLedger(projectId, g.month, g.contractId ?? undefined)),
+              buffer: await buf(() => this.settlementService.exportLedger(projectId, g.month, g.contractId)),
             });
           }
           break;

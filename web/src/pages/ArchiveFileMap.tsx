@@ -207,15 +207,30 @@ export function ArchiveFileMap() {
     if (!d.moved && Math.abs(dx) + Math.abs(dy) > 4) d.moved = true;
     if (d.moved) { setTx(d.stx + dx); setTy(d.sty + dy); }
   };
-  const onPointerUp = () => { if (dragRef.current) dragRef.current.down = false; };
+  // 拖动（指针移动 > 4px）结束后的那次 click 要吞掉：否则在文件节点上拖一下松手会误开文件、
+  // 在目录节点上拖动会误折叠（2026-12-20 审计修）。pointerup → click 同步派发，setTimeout(0) 再解除。
+  const suppressClickRef = useRef(false);
+  const onPointerUp = () => {
+    if (dragRef.current?.moved) {
+      suppressClickRef.current = true;
+      setTimeout(() => { suppressClickRef.current = false; }, 0);
+    }
+    if (dragRef.current) dragRef.current.down = false;
+  };
 
   const toggle = (id: string) => {
-    if (dragRef.current?.moved) { dragRef.current.moved = false; return; }
     setClosed((prev) => { const s = new Set(prev); if (s.has(id)) s.delete(id); else s.add(id); return s; });
   };
 
   const openFile = (n: ArchiveMapNode) => {
     if (n.zipPath) window.open(withToken(archiveApi.fileUrl(n.zipPath)));
+  };
+
+  /** 节点点击（文件 / 目录统一入口）：刚拖动过就吞掉这次 click */
+  const onNodeClick = (n: ArchiveMapNode) => {
+    if (suppressClickRef.current) { suppressClickRef.current = false; return; }
+    if (n.kind === 'file') openFile(n);
+    else toggle(n.id);
   };
 
   if (loading) return <Spin style={{ display: 'block', margin: '60px auto' }} />;
@@ -303,7 +318,7 @@ export function ArchiveFileMap() {
                 key={n.id}
                 className={`fm-node ${cls}${keep ? ' hl' : ''}`}
                 style={{ left: p.x, top: p.y, width: p.w, height: p.h, ...(n.kind !== 'file' && n.kind !== 'root' ? { borderLeft: `4px solid ${colorFor(n, rootKids)}` } : {}) }}
-                onClick={() => { if (n.kind === 'file') openFile(n); else toggle(n.id); }}
+                onClick={() => onNodeClick(n)}
                 title={n.name}
               >
                 <div className="nm" style={{ paddingTop: n.kind === 'file' ? 5 : 7 }}>{n.name}</div>
