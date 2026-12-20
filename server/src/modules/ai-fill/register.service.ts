@@ -201,11 +201,10 @@ export class RegisterService {
       }
     }
     if (code) {
-      // 查重口径必须跟 `ContractService.checkCode` 一致（GLOBAL / PROJECT 由系统参数决定），
-      // 否则 scope=PROJECT 时会跨项目误报「编号已存在」（2026-10-20 审计 P1-3）
+      // 查重口径必须跟 `contract.service.checkCode` 一致：合同编号全系统唯一（2026-12-20）
       const { exists } = await this.contracts.checkCode(code, projectId);
       if (exists) {
-        const hit = await this.prisma.contract.findFirst({ where: { projectId, code } });
+        const hit = await this.prisma.contract.findFirst({ where: { code } });
         out.contractId = hit?.id;
         out.contractCode = hit?.code || code;
       }

@@ -16,6 +16,7 @@ export {
   archiveLaborReceivingDocs,
   archiveMonthlyProfitLoss,
   archiveMonthlySettlementDates,
+  archiveSettlementLedgerGroups,
   archiveProject,
   archiveReceiptScans,
 } from './archive-queries';

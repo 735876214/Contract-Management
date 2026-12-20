@@ -36,6 +36,7 @@ export async function archiveContracts(prisma: PrismaClient, projectId: string) 
     select: {
       id: true,
       code: true,
+      name: true,
       signedFilePath: true,
       signedFileName: true,
       attachments: { select: { fileName: true, url: true } },
@@ -44,6 +45,7 @@ export async function archiveContracts(prisma: PrismaClient, projectId: string) 
   return rows.map((c) => ({
     id: c.id,
     code: c.code,
+    name: c.name,
     signedFilePath: c.signedFilePath,
     signedFileName: c.signedFileName,
     attachments: c.attachments.map((a) => ({ fileName: a.fileName, url: a.url })),
@@ -62,6 +64,8 @@ export async function archiveReceiptScans(prisma: PrismaClient, projectId: strin
       orderDate: true,
       settlementId: true,
       materialContractNo: true,
+      materialContractId: true,
+      materialContract: { select: { id: true, code: true, name: true } },
       details: { select: { materialName: true }, take: 1 },
       supplier: { select: { name: true } },
       settlement: { select: { settleDate: true } },
@@ -74,21 +78,56 @@ export async function archiveReceiptScans(prisma: PrismaClient, projectId: strin
     orderDate: o.orderDate,
     settlementId: o.settlementId,
     materialContractNo: o.materialContractNo,
+    materialContractId: o.materialContractId ?? null,
+    materialContractCode: o.materialContract?.code ?? null,
+    materialContractName: o.materialContract?.name ?? null,
     materialName: o.details[0]?.materialName ?? null,
     supplierName: o.supplier?.name ?? null,
     settleDate: o.settlement?.settleDate ?? null,
   }));
 }
 
-/** 非草稿结算单的结算日期（按月归档用） */
+/** 非草稿结算单的结算日期（按月归档用；第二版：带合同，月度结算单按「合同 × 账期」分组） */
 export async function archiveMonthlySettlementDates(prisma: PrismaClient, projectId: string) {
   // @no-limit: 按月归档需要该项目的全部非草稿结算日期｜重看触发：单项目单据合计 > 5000 或一次导出 > 30s 时改成异步导出（先出清单、后端分批打包）
   const rows = await prisma.settlement.findMany({
     // `notDraft`（不是 `NOT: {statusCode:'DRAFT'}`）：statusCode 可空，NOT 会连带排除 NULL
     where: { projectId, ...notDraft },
-    select: { settleDate: true },
+    select: {
+      settleDate: true,
+      contractId: true,
+      contract: { select: { code: true, name: true } },
+    },
   });
-  return rows.map((r) => r.settleDate);
+  return rows.map((r) => ({
+    settleDate: r.settleDate,
+    contractId: r.contractId ?? null,
+    contractCode: r.contract?.code ?? null,
+    contractName: r.contract?.name ?? null,
+  }));
+}
+
+/**
+ * 结算台账的「合同 × 结算月份」分组（按月归档用，2026-12-20 审计修）。
+ * 月度结算单目录此前只从「非草稿结算单的 settleDate」派生 → **没有结算单、但有台账行**的 (合同, 月)
+ * 整个月都不会进归档包（台账 import 手工录的行就是这样）。这里把台账行也并进分组来源。
+ */
+export async function archiveSettlementLedgerGroups(prisma: PrismaClient, projectId: string) {
+  // @no-limit: 按月归档需要该项目的全部结算台账行｜重看触发：单项目单据合计 > 5000 或一次导出 > 30s 时改成异步导出
+  const rows = await prisma.settlementLedger.findMany({
+    where: { projectId, settleMonth: { not: null } },
+    select: {
+      settleMonth: true,
+      contractId: true,
+      contract: { select: { code: true, name: true } },
+    },
+  });
+  return rows.map((r) => ({
+    settleMonth: r.settleMonth as string,
+    contractId: r.contractId ?? null,
+    contractCode: r.contract?.code ?? null,
+    contractName: r.contract?.name ?? null,
+  }));
 }
 
 /** 总结算单 + 合同/供应商（归档文件名与合规单导出用） */
@@ -101,7 +140,7 @@ export async function archiveFinalSettlements(prisma: PrismaClient, projectId: s
       code: true,
       attachmentUrl: true,
       attachmentName: true,
-      contract: { select: { id: true, name: true, supplier: { select: { name: true } } } },
+      contract: { select: { id: true, code: true, name: true, supplier: { select: { name: true } } } },
     },
   });
   return rows.map((f) => ({
@@ -110,6 +149,7 @@ export async function archiveFinalSettlements(prisma: PrismaClient, projectId: s
     attachmentUrl: f.attachmentUrl,
     attachmentName: f.attachmentName,
     contractId: f.contract.id,
+    contractCode: f.contract.code,
     contractName: f.contract.name,
     supplierName: f.contract.supplier?.name ?? null,
   }));
@@ -135,7 +175,7 @@ export async function archiveInvoiceImages(prisma: PrismaClient, projectId: stri
       imageUrl: true,
       issuer: true,
       settlePeriod: true,
-      contract: { select: { id: true, name: true, supplier: { select: { name: true } } } },
+      contract: { select: { id: true, code: true, name: true, supplier: { select: { name: true } } } },
     },
   });
   return rows.map((i) => ({
@@ -143,6 +183,8 @@ export async function archiveInvoiceImages(prisma: PrismaClient, projectId: stri
     imageUrl: i.imageUrl,
     issuer: i.issuer,
     settlePeriod: i.settlePeriod,
+    contractId: i.contract?.id ?? null,
+    contractCode: i.contract?.code ?? null,
     contractName: i.contract?.name ?? null,
     supplierName: i.contract?.supplier?.name ?? null,
   }));

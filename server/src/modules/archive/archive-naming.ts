@@ -132,6 +132,63 @@ export function imagePdfName(
   return businessFileName(parts, true);
 }
 
+/**
+ * 按合同归档（第二版口径）· 合同文件夹名 = `<合同编号>-<合同名称>`（三处同一套，1/5/8 分支同名对应）。
+ * - 例：`contractFolderName('HT-2026-001', '施工总承包合同') === 'HT-2026-001-施工总承包合同'`
+ * - 过 `sanitizeSegment`（ZIP 路径非法字符 → `_`）；
+ * - **整体限 60 字**（按码点截断）；
+ * - 合同编号为空（理论不出现）回退 `合同-<id 前6位>`（用 `fallbackId` 传入）；
+ * - 缺段用 `-` 占位（同 businessFileName 的既有做法）。
+ */
+export const CONTRACT_FOLDER_MAX = 60;
+export function contractFolderName(
+  code: string | null | undefined,
+  name: string | null | undefined,
+  fallbackId?: string | null,
+): string {
+  const rawC = String(code ?? '').trim();
+  const rawN = String(name ?? '').trim();
+  const c = rawC ? sanitizeSegment(rawC).trim() : '';
+  const n = rawN ? sanitizeSegment(rawN).trim() : '';
+  let joined: string;
+  if (!c) joined = fallbackId ? `合同-${String(fallbackId).slice(0, 6)}` : `合同-${n || '未命名'}`;
+  else joined = `${c}-${n || c}`;
+  const cps = [...joined];
+  return cps.length > CONTRACT_FOLDER_MAX ? cps.slice(0, CONTRACT_FOLDER_MAX).join('').trim() : joined;
+}
+
+/** 未关联合同的单据文件夹（排在最后） */
+export const UNLINKED_CONTRACT_FOLDER = '未关联合同';
+
+/** 按合同归档的分类：把 `cat.dir`（合同内逻辑路径）插到合同文件夹之下 → `5.物资结算/<folder>/收领单` */
+export function contractScopedDir(cat: { dir: string }, folder: string): string {
+  const i = cat.dir.indexOf('/');
+  if (i < 0) return `${cat.dir}/${folder}`;
+  return `${cat.dir.slice(0, i)}/${folder}${cat.dir.slice(i)}`;
+}
+
+/** 判断一个 zipPath 属于哪个归档分类（含按合同归档后的新结构，如 `5.物资结算/<cf>/收领单/x.pdf`） */
+export function categoryMatchesZipPath(
+  zipPath: string,
+  root: string,
+  cat: { dir: string; contractScoped?: boolean },
+): boolean {
+  const p = String(zipPath || '');
+  if (!p.startsWith(`${root}/`)) return false;
+  const rel = p.slice(root.length + 1);
+  if (rel.startsWith(`${cat.dir}/`)) return true;
+  if (!cat.contractScoped) return false;
+  const i = cat.dir.indexOf('/');
+  if (i < 0) return false;
+  const head = cat.dir.slice(0, i);
+  const tail = cat.dir.slice(i);            // '/收领单'
+  if (!rel.startsWith(`${head}/`)) return false;
+  const rest = rel.slice(head.length + 1);
+  const j = rest.indexOf('/');
+  if (j < 0) return false;
+  return rest.slice(j).startsWith(`${tail}/`);
+}
+
 /** 归档清单/索引文件的固定名（放包根，便于一眼找到「包里都有什么」） */
 export const MANIFEST_NAME = '_归档清单.xlsx';
 

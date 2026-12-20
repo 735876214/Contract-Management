@@ -357,7 +357,9 @@ export class SettlementLedgerService {
   async findLedger(query: any = {}, projectId: string, maxPageSize = 500) {
     const { skip, take } = paginate(query, maxPageSize);
     const where: any = { projectId };
-    if (query.contractId) where.contractId = query.contractId;
+    // contractId === null 表示「只查未关联合同的台账行」（归档 未关联合同/ 分组用，2026-12-20 审计修）
+    if (query.contractId === null) where.contractId = null;
+    else if (query.contractId) where.contractId = query.contractId;
     if (query.settleMonth) where.settleMonth = query.settleMonth;
     if (query.isOnAccount) where.isOnAccount = query.isOnAccount;
     const [list, total] = await Promise.all([
@@ -704,15 +706,26 @@ export class SettlementLedgerService {
    * 导出用全量台账行：`findLedger({ pageSize: 2000 })` 受单页上限（默认 500）截断，
    * 台账行超过上限时导出文件**静默**少行、合计偏小。按页拉全量（与发票/付款导出同口径）。
    */
-  private allLedgerRows(projectId: string, settleMonth?: string): Promise<any[]> {
+  private allLedgerRows(projectId: string, settleMonth?: string, contractId?: string | null): Promise<any[]> {
     return pagedAll((page, pageSize) =>
-      this.findLedger({ page, pageSize, ...(settleMonth ? { settleMonth } : {}) }, projectId, pageSize),
+      this.findLedger(
+        {
+          page,
+          pageSize,
+          ...(settleMonth ? { settleMonth } : {}),
+          // contractId === null 是「只要有 contractId 为空的台账行」（归档的 未关联合同/ 分组）；
+          // undefined = 不过滤（原行为）；非空字符串 = 该合同
+          ...(contractId === null ? { contractId: null } : contractId ? { contractId } : {}),
+        },
+        projectId,
+        pageSize,
+      ),
     );
   }
 
-  /** 导出台账 Excel；`settleMonth` 传入时只导该月（归档按期目录用，避免每期都塞全项目台账） */
-  async exportLedger(projectId: string, settleMonth?: string) {
-    const all = await this.allLedgerRows(projectId, settleMonth);
+  /** 导出台账 Excel；`settleMonth` 传入时只导该月；`contractId` 传入时只导该合同；`contractId === null` 只导「未关联合同」的行（归档按合同文件夹用） */
+  async exportLedger(projectId: string, settleMonth?: string, contractId?: string | null) {
+    const all = await this.allLedgerRows(projectId, settleMonth, contractId);
     const res: any = { list: all, total: all.length };
     const yesNo = await this.dict.nameMap('yes_no');
     const project = await this.prisma.project.findUnique({ where: { id: projectId }, select: { name: true } });

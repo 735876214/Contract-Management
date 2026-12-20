@@ -18,6 +18,7 @@ import {
   archiveLaborReceivingDocs,
   archiveMonthlyProfitLoss,
   archiveMonthlySettlementDates,
+  archiveSettlementLedgerGroups,
   archiveProject,
   archiveReceiptScans,
 } from '../../query';
@@ -32,11 +33,17 @@ import { FinanceService } from '../finance';
 import { MonthlyProfitLossService } from '../cost';
 import { LaborReceivingService } from '../cost';
 import { periodKeyOf, startDayOf } from '../../domain/settlement-period';
+import { buildArchiveMap } from '../../domain/archive-map';
+import { collectArchiveMonthlyGroups } from './archive-monthly-groups';
 import {
   type ArchiveFile,
   MANIFEST_NAME,
   PLACEHOLDER_NAME,
+  UNLINKED_CONTRACT_FOLDER,
   buildManifestRows,
+  categoryMatchesZipPath,
+  contractFolderName,
+  contractScopedDir,
   businessFileName,
   businessFileNameKeepExt,
   dedupePath,
@@ -87,8 +94,11 @@ export class ArchiveService {
       startDay: startDayOf(project.settlementStartDate),
       withBuffers: false,
     });
+    // 2026-12-20 审计修：契约目录里的 `_说明.txt` 占位不是「文件」，不进 entries 的清单与计数
+    // （地图 `buildArchiveMap` 也不把它算文件；两边口径一致）。占位只用于让打包/地图的目录看得见。
+    const listed = files.filter((f) => f.fileName !== PLACEHOLDER_NAME);
     const groups = ARCHIVE_CATEGORIES.map((c) => {
-      const items = files.filter((f) => f.zipPath.startsWith(`${projectRootOf(project.nameAbbr, project.name)}/${c.dir}/`));
+      const items = listed.filter((f) => categoryMatchesZipPath(f.zipPath, projectRootOf(project.nameAbbr, project.name), c));
       return {
         key: c.key,
         dir: c.dir,
@@ -100,11 +110,87 @@ export class ArchiveService {
     });
     return {
       projectRoot: projectRootOf(project.nameAbbr, project.name),
-      total: files.length,
+      total: listed.length,
       groups,
       // 每次打包都会在包根附一份归档清单（第 23 轮优化）：前端据此提示「包内含索引」
       manifest: { name: MANIFEST_NAME, note: '包根附带，列出每个文件的目录/名称/来源模块/大小' },
     };
+  }
+
+  /**
+   * 项目文件地图（导图视图）：同一份 collectAll 结果的树形视图。
+   * 复用 entries 的收集口径（withBuffers:false，不导出 Excel），用纯函数 buildArchiveMap 把 zipPath 拆段成树；
+   * 每个 file 节点补上 storageKey（真实文件）/ generated（动态 Excel）。
+   */
+  async map(projectId: string) {
+    const project = await archiveProject(this.prisma, projectId);
+    if (!project) throw new NotFoundException('项目不存在');
+    const root = projectRootOf(project.nameAbbr, project.name);
+    const files = await this.collectAll(projectId, project.nameAbbr, project.name, {
+      startDay: startDayOf(project.settlementStartDate),
+      withBuffers: false,
+    });
+    const tree = buildArchiveMap(
+      files.map((f) => ({ zipPath: f.zipPath, storageKey: f.storageKey })),
+      root,
+    );
+    return { projectRoot: root, total: tree.fileCount, root: tree };
+  }
+
+  /**
+   * 单文件打开（文件地图叶子节点）：按 zipPath 定位 collectAll 里的那条 ArchiveFile。
+   * - 真实附件 → storage.read(storageKey) 原样返回（不做图片转 PDF，那是打包规则）；
+   * - 动态导出 Excel → 直接回它的 buffer。
+   * 只收集命中的那一类（onlyKeys），避免 withBuffers:true 把全项目 Excel 全导出。
+   */
+  async file(projectId: string, zipPath: string | undefined, res: any) {
+    if (!zipPath) throw new NotFoundException('缺少 path 参数');
+    const project = await archiveProject(this.prisma, projectId);
+    if (!project) throw new NotFoundException('项目不存在');
+    const root = projectRootOf(project.nameAbbr, project.name);
+    const cat = this.categoryOfZipPath(root, zipPath);
+    if (!cat) throw new NotFoundException('文件不存在');
+    const files = await this.collectAll(projectId, project.nameAbbr, project.name, {
+      startDay: startDayOf(project.settlementStartDate),
+      withBuffers: true,
+      onlyKeys: new Set([cat.key]),
+    });
+    const hit = files.find((f) => f.zipPath === zipPath);
+    if (!hit) throw new NotFoundException('文件不存在');
+
+    const fileName = hit.fileName || hit.zipPath.split('/').pop() || 'file';
+    let body: Buffer;
+    if (hit.buffer) body = hit.buffer;
+    else if (hit.storageKey) body = await this.storage.read(hit.storageKey);
+    else throw new NotFoundException('文件不存在');
+
+    // 浏览器按扩展名在线看（PDF/图片）；Content-Disposition inline，不强制附件下载。
+    const mime =
+      {
+        '.pdf': 'application/pdf',
+        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        '.csv': 'text/csv; charset=utf-8',
+        '.txt': 'text/plain; charset=utf-8',
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.gif': 'image/gif',
+        '.webp': 'image/webp',
+        '.bmp': 'image/bmp',
+      }[extOf(fileName)] ?? 'application/octet-stream';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Length', Buffer.byteLength(body));
+    res.end(body);
+  }
+
+  /** zipPath 命中哪个归档分类（按合同归档后的路径也认得；取最长匹配） */
+  private categoryOfZipPath(root: string, zipPath: string) {
+    const hits = ARCHIVE_CATEGORIES.filter((c) => categoryMatchesZipPath(zipPath, root, c));
+    if (!hits.length) return undefined;
+    return hits.sort((a, b) => b.dir.length - a.dir.length)[0];
   }
 
   /** 打包下载；`scope=all` 或某分类 key */
@@ -164,15 +250,42 @@ export class ArchiveService {
       this.logger.warn('[归档] 有 ' + failedFiles.length + ' 个附件未能打包（已放入说明占位）:', failedFiles.join(', '));
     }
     // 空目录占位：保证包内目录结构与需求一致（用户要"目录看得见"）
-    const scopeDirs = single ? [single.dir] : ARCHIVE_CATEGORIES.map((c) => c.dir);
-    for (const dir of scopeDirs) {
+    const scopeCats = single ? [single] : ARCHIVE_CATEGORIES;
+    const headPlaceholderDone = new Set<string>();
+    for (const cat of scopeCats) {
+      const dir = cat.dir;
+      if (cat.contractScoped) {
+        // 按合同归档的分类：新路径是 `<head>/<合同文件夹>/<tail>/…`。
+        // 整类都没有任何文件 → 只在 <head>/_说明.txt 放一份占位（不可能给「还没出现的合同」建空目录）。
+        // 同一 head 下可能有多个分类（5.物资结算 的 收领单/月度结算单/总结算书）：只放一份。
+        const head = dir.includes('/') ? dir.slice(0, dir.indexOf('/')) : dir;
+        const hasAny = presentPaths.some((p) => categoryMatchesZipPath(p, root, cat));
+        if (!hasAny && !headPlaceholderDone.has(head)) {
+          headPlaceholderDone.add(head);
+          archive.append(placeholderText(dir, cat.label ?? dir), { name: `${root}/${head}/${PLACEHOLDER_NAME}` });
+        }
+        continue;
+      }
       const fullDir = `${root}/${dir}`;
       // 分类下可能有分层子目录（`月度结算单/2026年1月/…`、`分包领用汇总表/<分包商>/…`）：
       // 只要存在以 `分类根/` 为前缀的条目就算非空，不能再按「直接父目录 === 分类根」判空。
       const hasAny = presentPaths.some((p) => p.startsWith(`${fullDir}/`));
       if (!hasAny) {
-        const cat = ARCHIVE_CATEGORIES.find((c) => `${c.dir}` === dir);
-        archive.append(placeholderText(dir, cat?.label ?? dir), { name: `${fullDir}/${PLACEHOLDER_NAME}` });
+        archive.append(placeholderText(dir, cat.label ?? dir), { name: `${fullDir}/${PLACEHOLDER_NAME}` });
+      }
+    }
+    // 合同台账全集里的每个合同（1.合同台账及扫描件/<合同文件夹>）：没签章件也没附件 → 空文件夹放占位
+    // （按业务口径：合同全集以合同台账为准，1 分支对每个合同都建 合同文件夹）
+    if (!single || single.key === 'contract') {
+      const contractCat = ARCHIVE_CATEGORY_BY_KEY['contract'];
+      const contractRows = await archiveContracts(this.prisma, projectId);
+      for (const c of contractRows) {
+        const cf = contractFolderName(c.code, c.name, c.id);
+        const dir = contractScopedDir(contractCat, cf);
+        const hasAny = presentPaths.some((p) => p.startsWith(`${root}/${dir}/`));
+        if (!hasAny) {
+          archive.append(placeholderText(dir, contractCat.label), { name: `${root}/${dir}/${PLACEHOLDER_NAME}` });
+        }
       }
     }
 
@@ -272,14 +385,31 @@ export class ArchiveService {
 
   /** 目录段 → 来源业务模块（按注册表最长前缀匹配；子目录 `5.物资结算/月度结算单/2026年1月` 也能命中分类） */
   private sourceModuleOfDir(dir: string): string {
-    const d = String(dir || '');
+    // manifest 里的 dir 带项目根前缀（`城东污水处理厂项目/5.物资结算/…`）——先去掉根段再匹配
+    const raw = String(dir || '');
+    const i = raw.indexOf('/');
+    const d = i >= 0 ? raw.slice(i + 1) : raw;
     let best: { dir: string; sourceModule: string } | undefined;
     for (const c of ARCHIVE_CATEGORIES) {
-      if (d === c.dir || d.startsWith(`${c.dir}/`)) {
+      // 按合同归档后：5.物资结算/<合同文件夹>/收领单/… 这类路径也要认得
+      if (d === c.dir || d.startsWith(`${c.dir}/`) || (c.contractScoped && this.contractScopedDirHit(d, c))) {
         if (!best || c.dir.length > best.dir.length) best = c;
       }
     }
     return best?.sourceModule ?? '';
+  }
+
+  /** 路径是否落在某「按合同归档」分类下：`<head>/<合同文件夹>[/<tail>…]` */
+  private contractScopedDirHit(d: string, c: { dir: string }): boolean {
+    const i = c.dir.indexOf('/');
+    if (i < 0) return false;
+    const head = c.dir.slice(0, i);
+    const tail = c.dir.slice(i);            // '/收领单'
+    if (!d.startsWith(`${head}/`)) return false;
+    const rest = d.slice(head.length + 1);
+    const j = rest.indexOf('/');
+    if (j < 0) return true;                  // 合同文件夹这一层本身（<head>/<合同文件夹>）
+    return rest.slice(j + 1) === tail.slice(1) || rest.slice(j + 1).startsWith(`${tail.slice(1)}/`);
   }
 
   /** 收集全部（Excel 动态生成 + 真实附件收集），注册表顺序即目录顺序 */
@@ -308,13 +438,19 @@ export class ArchiveService {
           push(cat.dir, '合同台账.xlsx', { buffer: await buf(() => this.ledgerService.export(projectId)) });
           const contracts = await archiveContracts(this.prisma, projectId);
           for (const c of contracts) {
+            // 第二版：每个合同一个 <合同编号>-<合同名称>/ 文件夹（合同台账全集都建，空文件夹放 _说明.txt 占位）
+            const cf = contractFolderName(c.code, c.name, c.id);
+            const dir = contractScopedDir(cat, cf);
+            const before = out.length;
             if (c.signedFilePath) {
-              push(cat.dir, prefixedFileName(c.code || '合同', c.signedFileName || '签章合同.pdf'), {
-                storageKey: c.signedFilePath,
-              });
+              push(dir, c.signedFileName || '签章合同.pdf', { storageKey: c.signedFilePath });
             }
             for (const a of c.attachments) {
-              push(cat.dir, prefixedFileName(c.code || '合同', a.fileName), { storageKey: this.keyOf(a.url) });
+              push(dir, a.fileName, { storageKey: this.keyOf(a.url) });
+            }
+            if (out.length === before) {
+              // 该合同没有签章件也没有附件 → 空目录占位（目录看得见；地图里显示为空文件夹）
+              push(dir, PLACEHOLDER_NAME, { buffer: Buffer.from(placeholderText(`${cat.dir}/${cf}`, cat.label), 'utf8') });
             }
           }
           break;
@@ -336,7 +472,11 @@ export class ArchiveService {
             // 只有 jpg/png 能嵌进 PDF；docx/gif/webp/bmp 会回退原样打包，命名必须保留真实扩展名
             const name = o.scanFileName || o.scanUrl!;
             const pdfable = this.isPdfableImage(name);
-            push(cat.dir, pdfable ? businessFileName(parts, true) : businessFileNameKeepExt(parts, name), {
+            // 第二版：按物资合同归合同文件夹（未关联合同 → 未关联合同/）
+            const cf = o.materialContractId
+              ? contractFolderName(o.materialContractCode, o.materialContractName, o.materialContractId)
+              : UNLINKED_CONTRACT_FOLDER;
+            push(contractScopedDir(cat, cf), pdfable ? businessFileName(parts, true) : businessFileNameKeepExt(parts, name), {
               storageKey: o.scanUrl!,
               isImage: pdfable,
             });
@@ -344,24 +484,23 @@ export class ArchiveService {
           break;
         }
         case 'settle-monthly': {
-          // 非草稿结算单的结算日期（`notDraft` 口径在 query 层统一维护）
+          // 非草稿结算单的结算日期（`notDraft` 口径在 query 层统一维护）；第二版带合同 → 按「合同 × 账期」分组
           const settleDates = await archiveMonthlySettlementDates(this.prisma, projectId);
           // 账期目录：`2026.1` → `2026年1月`（需求原例；`sanitizeSegment` 清掉 Date.toString 的非法字符之外，
           // 这里必须在收集期就转成中文月——Date.toString 含 `:` 等字符，靠清洗会出现 "Sat_Feb_28_2026" 这种目录）
-          // 每期目录只导**该期**的台账行（settleMonth = 期末所在月，与台账月份派生同口径）；
-          // 此前每期都塞同一份全项目台账，归档内容张冠李戴。
-          const byPeriod = new Map<string, string>(); // 目录名 → settleMonth
-          for (const settleDate of settleDates) {
-            if (!settleDate) continue;
-            // 结算期标签必须走「结算起始日」口径（periodKeyOf），自然月在下期起始日 ≠ 1 时会整体错一个月
-            const settleMonth = periodKeyOf(startDay, settleDate);
-            if (!settleMonth) continue;
-            const dir = periodDirOf(settleMonth);
-            if (!byPeriod.has(dir)) byPeriod.set(dir, settleMonth);
-          }
-          for (const [dir, settleMonth] of byPeriod) {
-            push(`${cat.dir}/${dir}`, '结算单.xlsx', {
-              buffer: await buf(() => this.settlementService.exportLedger(projectId, settleMonth)),
+          // 每期目录只导**该期 × 该合同**的台账行（settleMonth = 期末所在月，与台账月份派生同口径）。
+          // 2026-12-20 审计修：分组来源 = 结算单 ∪ 台账行（collectArchiveMonthlyGroups，纯函数）：
+          //  - 只有（非草稿）结算单才进分组 → 「有台账行、无结算单」（台账 import 手工录）的 (合同, 月) 整个月丢包；
+          //  - contractId 为 null 的组**不能**把 undefined 传给 exportLedger（undefined = 不过滤 → 整月全合同台账行），
+          //    要显式传 null（只导 contractId IS NULL 的行）。
+          const ledgerGroups = await archiveSettlementLedgerGroups(this.prisma, projectId);
+          const groups = collectArchiveMonthlyGroups(settleDates, ledgerGroups, startDay, {
+            folderName: contractFolderName,
+            unlinked: UNLINKED_CONTRACT_FOLDER,
+          });
+          for (const g of groups) {
+            push(`${contractScopedDir(cat, g.cf)}/${periodDirOf(g.month)}`, '结算单.xlsx', {
+              buffer: await buf(() => this.settlementService.exportLedger(projectId, g.month, g.contractId)),
             });
           }
           break;
@@ -369,13 +508,14 @@ export class ArchiveService {
         case 'settle-final': {
           const finals = await archiveFinalSettlements(this.prisma, projectId);
           for (const f of finals) {
-            const supplier = f.supplierName || '-';
-            const contractName = f.contractName || f.code || '-';
-            push(cat.dir, `${sanitizeSegment(supplier)}-${sanitizeSegment(contractName)}-总结算书.xlsx`, {
+            // 第二版：总结算书归到该合同文件夹下的 总结算书/
+            const cf = contractFolderName(f.contractCode, f.contractName, f.contractId);
+            const dir = contractScopedDir(cat, cf);
+            push(dir, '总结算书.xlsx', {
               buffer: await buf(() => this.settlementService.exportComplianceSheet(f.contractId, projectId)),
             });
             if (f.attachmentUrl) {
-              push(cat.dir, prefixedFileName(`${sanitizeSegment(supplier)}-${sanitizeSegment(contractName)}`, f.attachmentName || '总结算书附件'), {
+              push(dir, f.attachmentName || '总结算书附件', {
                 storageKey: this.keyOf(f.attachmentUrl),
               });
             }
@@ -399,15 +539,26 @@ export class ArchiveService {
         case 'invoice': {
           push(cat.dir, '发票台账.xlsx', { buffer: await buf(() => this.invoiceService.export(projectId)) });
           const invoices = await archiveInvoiceImages(this.prisma, projectId);
+          // 第二版：每个（有发票的）合同一个文件夹：该合同的 发票台账.xlsx + 发票汇总 PDF
+          const contractFolderOfInvoice = new Map<string, string>();
           for (const i of invoices) {
+            const cf = i.contractId ? contractFolderName(i.contractCode, i.contractName, i.contractId) : UNLINKED_CONTRACT_FOLDER;
+            if (i.contractId) contractFolderOfInvoice.set(i.contractId, cf);
             const supplier = i.supplierName || i.issuer || '-';
             const material = i.contractName || '-';
             const key = this.keyOf(i.imageUrl!);
             const parts = { supplier, material, period: i.settlePeriod, docName: '发票汇总' };
             const pdfable = this.isPdfableImage(key);
-            push(cat.dir, pdfable ? imagePdfName(parts) : businessFileNameKeepExt(parts, key), {
+            push(contractScopedDir(cat, cf), pdfable ? imagePdfName(parts) : businessFileNameKeepExt(parts, key), {
               storageKey: key,
               isImage: pdfable,
+            });
+          }
+          // 有发票的合同 → 该合同的一份 发票台账.xlsx（合同级过滤）
+          for (const contractId of contractFolderOfInvoice.keys()) {
+            const cf = contractFolderOfInvoice.get(contractId)!;
+            push(contractScopedDir(cat, cf), '发票台账.xlsx', {
+              buffer: await buf(() => this.invoiceService.export(projectId, contractId)),
             });
           }
           break;

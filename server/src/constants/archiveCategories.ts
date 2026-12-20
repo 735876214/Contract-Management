@@ -15,6 +15,12 @@ export interface ArchiveCategory {
   label: string;
   /** 空目录占位说明里指向的来源模块 */
   sourceModule: string;
+  /**
+   * 按合同归档（第二版口径）：true = 该分类的文件收在 `<合同文件夹>/` 之下
+   * （例：`5.物资结算/<合同编号>-<合同名称>/收领单/…`）。`dir` 仍是「合同内逻辑路径」，
+   * 拼接交给 `contractScopedDir(cat, folder)`（archive-naming.ts）。
+   */
+  contractScoped?: boolean;
 }
 
 export const ARCHIVE_CATEGORIES: ArchiveCategory[] = [
@@ -26,18 +32,21 @@ export const ARCHIVE_CATEGORIES: ArchiveCategory[] = [
     dir: '5.物资结算/收领单',
     label: '收领单（扫描件）',
     sourceModule: '收领单',
+    contractScoped: true,
   },
   {
     key: 'settle-monthly',
     dir: '5.物资结算/月度结算单',
     label: '月度结算单（按结算账期分组，Excel）',
     sourceModule: '结算单',
+    contractScoped: true,
   },
   {
     key: 'settle-final',
     dir: '5.物资结算/总结算书',
     label: '总结算书（Excel）',
     sourceModule: '总结算单',
+    contractScoped: true,
   },
   {
     key: 'sub-receiving',
@@ -46,7 +55,7 @@ export const ARCHIVE_CATEGORIES: ArchiveCategory[] = [
     sourceModule: '成本管理/分包单位领用汇总',
   },
   { key: 'payment', dir: '7.付款台账', label: '付款台账', sourceModule: '付款管理' },
-  { key: 'invoice', dir: '8.发票台账', label: '发票台账', sourceModule: '发票管理' },
+  { key: 'invoice', dir: '8.发票台账', label: '发票台账', sourceModule: '发票管理', contractScoped: true },
   {
     key: 'profit-loss',
     dir: '9.降本创效主材盈亏分析表',
