@@ -167,7 +167,7 @@
 |---|---|---|---|
 | GET | `/contracts` | 列表（编号/名称/类型/供应商/执行情况/状态筛选） | `contract:view` |
 | GET | `/contracts/options` | 下拉（当前项目） | `contract:view` `daily:edit` `settlement:edit` `payment:edit` `invoice:edit` `repayment:edit` |
-| GET | `/contracts/check-code` | 编号实时查重（`code`、`excludeId`） | `contract:view` `contract:edit` |
+| GET | `/contracts/check-code` | 编号实时查重（`code`、`excludeId`）；**合同编号全系统唯一**（2026-12-20，返回 `{exists,scope:'GLOBAL'}`，scope 参数已停用） | `contract:view` `contract:edit` |
 | GET | `/contracts/next-code` | 生成下一个合同编号 | `contract:view` |
 | GET | `/contracts/name-preview` | 合同名称预览（按编号规则拼装） | `contract:view` |
 | GET | `/contracts/drafts` | 草稿列表（合同起草） | `contract:view` |
@@ -181,7 +181,7 @@
 | PUT/DELETE | `/contracts/:id/milestones/:milestoneId` | 修改（乐观锁）/ 删除履约节点 | `contract:edit` |
 | POST | `/contracts/:id/archive` | 合同归档（**单向**；归档后锁合同/收领单/结算/总结算写操作） | `contract:edit` |
 | GET | `/contracts/:id/ext` · PUT `/contracts/:id/ext` | 台账补充字段（双向） | view / `contract:edit` |
-| POST | `/contracts` | 新增（编号查重 + 字典校验） | `contract:edit` |
+| POST | `/contracts` | 新增（编号查重 + 字典校验；合同编号全系统唯一，重复 400「合同编号已存在（合同编号全系统唯一）」） | `contract:edit` |
 | PUT | `/contracts/:id` | 修改（记录变更日志） | `contract:edit` |
 | DELETE | `/contracts/:id` | 删除（仅草稿） | `contract:edit` |
 | DELETE | `/contracts/drafts/:id` | 删除草稿 | `contract:view` |

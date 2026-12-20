@@ -34,6 +34,7 @@ import { ImportTemplateService, TemplateColumn } from '../../common/services/imp
 import { MaterialService, replaceContractMaterials } from '../material';
 import { assertContractRejectable } from '../../constants/workflowGuards';
 import { computeSupplementDelta } from './supplement-delta';
+import { CONTRACT_CODE_DUPLICATE_MESSAGE, contractCodeConflictMessage } from './contract-code-unique';
 import { pickSupplierSnapshot } from '../supplier';
 import { dateRange, keywordWhere } from '../../common/utils/list-where';
 // 付款安排与「当前生效比例」的单一事实源（零依赖纯函数；台账列/逾期引擎/付款预警共用同一判定）
@@ -304,30 +305,25 @@ export class ContractService {
   }
 
   /**
-   * 合同编号查重：scope = GLOBAL 全局唯一 / PROJECT 项目内唯一。
+   * 合同编号查重：**全系统唯一**（2026-12-20）。
    *
-   * ⚠️ **GLOBAL 只在应用层校验，库里没有对应约束**：`Contract` 的唯一键是
-   * `@@unique([projectId, code])`，跨项目同号在 DB 上是允许的。默认 scope 是 GLOBAL
-   * （`sysParam` 未配置时），因此：
-   * - 同一时序的两个请求（或任何绕过 `create()` 的写入路径）可以突破"全局唯一"；
-   * - 要真正锁死，需要先审存量数据（下面这条 SQL）再加 `@@unique([code])`：
-   *   `SELECT code, count(*) FROM "Contract" GROUP BY code HAVING count(*) > 1;`
-   * 编号竞态按产品口径（`product-decisions.md`：不做多副本部署）**不推进**加锁，
-   * 这里只保证"读得到的说明与实现一致"，别再按注释以为有 DB 兜底。
+   * DB 唯一索引 `Contract_code_key`（`@@unique([code])`）兜底；这里与应用层预检同一口径。
+   * 原 sysParam `contract.code.unique.scope`（GLOBAL / PROJECT）即日停用——全局唯一是唯一口径，
+   * 该参数留着但不再有作用（见 docs/01 需求确认摘要）。
+   * 并发时预检可双双通过 → 由 DB 唯一键抛 P2002，create() 的 catch 转成同一句 400 提示。
    */
   async checkCode(code: string, projectId: string, excludeId?: string) {
-    if (!code) return { exists: false };
-    const scope = await this.sysParam.get('contract.code.unique.scope', 'GLOBAL');
-    const where: any = scope === 'GLOBAL' ? { code } : { projectId, code };
+    if (!code) return { exists: false, scope: 'GLOBAL' as const };
+    const where: any = { code };
     if (excludeId) where.id = { not: excludeId };
     const exist = await this.prisma.contract.findFirst({ where });
-    return { exists: !!exist, scope };
+    return { exists: !!exist, scope: 'GLOBAL' as const };
   }
 
   private async assertCodeUnique(code: string, projectId: string, excludeId?: string) {
-    const { exists, scope } = await this.checkCode(code, projectId, excludeId);
+    const { exists } = await this.checkCode(code, projectId, excludeId);
     if (exists) {
-      throw new BadRequestException(scope === 'GLOBAL' ? '合同编号已存在（系统内全局唯一）' : '合同编号在当前项目中已存在');
+      throw new BadRequestException(CONTRACT_CODE_DUPLICATE_MESSAGE);
     }
   }
 
@@ -960,16 +956,28 @@ export class ContractService {
       /supplementSeq|code/.test(String(e?.meta?.target ?? ''));
     let contract: any;
     if (tx) {
-      contract = await writeContract(tx);
+      try {
+        contract = await writeContract(tx);
+      } catch (e) {
+        const msg = contractCodeConflictMessage(e);
+        if (msg) throw new BadRequestException(msg);
+        throw e;
+      }
     } else {
       for (let attempt = 1; ; attempt++) {
         try {
           contract = await this.prisma.$transaction((t) => writeContract(t));
           break;
         } catch (e) {
-          if (attempt >= 5 || !isSupplementConflict(e)) throw e;
-          data.supplementSeq = undefined; // 触发下一轮用最新 count 重派生
-          data.code = autoCode ? undefined : data.code;
+          if (attempt < 5 && isSupplementConflict(e)) {
+            data.supplementSeq = undefined; // 触发下一轮用最新 count 重派生
+            data.code = autoCode ? undefined : data.code;
+            continue;
+          }
+          // 并发/绕过预检的合同编号重复：DB 唯一键 P2002 → 可读 400（否则会落到全局过滤器「数据重复：唯一约束冲突（code）」）
+          const msg = contractCodeConflictMessage(e);
+          if (msg) throw new BadRequestException(msg);
+          throw e;
         }
       }
     }

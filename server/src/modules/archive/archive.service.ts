@@ -508,8 +508,6 @@ export class ArchiveService {
         case 'settle-final': {
           const finals = await archiveFinalSettlements(this.prisma, projectId);
           for (const f of finals) {
-            const supplier = f.supplierName || '-';
-            const contractName = f.contractName || f.code || '-';
             // 第二版：总结算书归到该合同文件夹下的 总结算书/
             const cf = contractFolderName(f.contractCode, f.contractName, f.contractId);
             const dir = contractScopedDir(cat, cf);

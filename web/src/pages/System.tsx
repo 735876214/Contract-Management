@@ -299,7 +299,7 @@ function RolesTab() {
 
 /* ---------------- 系统参数 ---------------- */
 const PARAM_REMARK: Record<string, string> = {
-  'contract.code.unique.scope': '合同编号唯一性：GLOBAL 全局唯一 / PROJECT 项目内唯一',
+  'contract.code.unique.scope': '（已停用）合同编号已固定为全系统唯一，该参数不再生效',
   'supplier.share.scope': '供应商库共享范围',
   'multi.project.enabled': '是否启用多项目模式',
   'repayment.code.prefix': '还款协议编号前缀',

@@ -143,7 +143,7 @@ export function ContractEditor({ seed }: { seed: unknown }) {
         const res: any = await contractApi.checkCode(code, editing?.id);
         if (res?.exists) {
           setCodeStatus('error');
-          setCodeMsg(`合同编号已存在（${res.scope === 'GLOBAL' ? '全局唯一' : '项目内唯一'}）`);
+          setCodeMsg('合同编号已存在（合同编号全系统唯一），请换一个编号');
         } else {
           setCodeStatus('success');
           setCodeMsg('编号可用');
@@ -164,8 +164,23 @@ export function ContractEditor({ seed }: { seed: unknown }) {
     }
     const values = await form.validateFields();
     if (codeStatus === 'error') {
-      message.error('合同编号已存在，请修改');
+      message.error('合同编号已存在（合同编号全系统唯一），请修改');
       return;
+    }
+    // 保存前强制查重（2026-12-20）：输入框的 400ms 防抖查重可能还没回来（刚粘贴就点保存），
+    // codeStatus 仍是旧值/空 → 这里同步再查一次，命中即拦。
+    if (!editing || values.code !== editing.code) {
+      try {
+        const dup: any = await contractApi.checkCode(values.code, editing?.id);
+        if (dup?.exists) {
+          setCodeStatus('error');
+          setCodeMsg('合同编号已存在（合同编号全系统唯一），请换一个编号');
+          message.error('合同编号已存在（合同编号全系统唯一），请修改');
+          return;
+        }
+      } catch {
+        /* 查重接口异常时不阻断（后端仍会兜底） */
+      }
     }
     const materialIds = values.materialIds;
     delete values.materialIds;

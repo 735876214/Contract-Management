@@ -265,7 +265,7 @@ export const sysParams: SeedSysParam[] = [
   { key: "contract.code.seq_digits", value: "3", remark: "合同编号顺序码位数" },
   { key: "contract.code.sub_type_mapping", value: "{\"单项\":\"G1\",\"执行\":\"G2\"}", remark: "合同子类型→编号第4段映射（JSON，按字典项名称匹配，合同层级映射缺失时回退）" },
   { key: "contract.code.type_mapping", value: "{\"框架协议\":\"WZCG\",\"采购合同\":\"WZCG\",\"采购执行合同\":\"WZCG\",\"租赁合同\":\"WZZL\",\"租赁执行合同\":\"WZZL\"}", remark: "合同类型→编号第2段映射（JSON，按字典项名称匹配）" },
-  { key: "contract.code.unique.scope", value: "GLOBAL", remark: "合同编号唯一性范围：GLOBAL 全局唯一 / PROJECT 项目内唯一" },
+  { key: "contract.code.unique.scope", value: "GLOBAL", remark: "【已停用 2026-12-20】合同编号已改为全系统唯一（DB 唯一索引 Contract_code_key），该参数不再生效" },
   { key: "contract.code.year_reset", value: "true", remark: "顺序码是否按年重置" },
   { key: "contract.name.type_mapping", value: "{\"框架协议\":\"CG\",\"采购合同\":\"CG\",\"采购执行合同\":\"CG\",\"租赁合同\":\"ZL\",\"租赁执行合同\":\"ZL\"}", remark: "合同类型→合同名称第2段类型代码（CG 采购 / ZL 租赁）" },
   { key: "dict.share.scope", value: "GLOBAL", remark: "字典共享范围：GLOBAL 全局共享 / PROJECT 项目隔离" },
