@@ -122,7 +122,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（146 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（148 个 spec，无 DB，**CI 门禁**） |
 | server | `npm run test:int` | **DB 集成测试**（49 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
@@ -211,6 +211,8 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
   | `test/clauseSelection.spec.mts` | **条款选择规则锁**（业务口径 2026-10-16：条款只在「合同条款」维护，采购发起第三步/合同起草只做选择）：四个槽位 ↔ 四种条款类型**一一对应**，且与前端条款库页的类型下拉（`web/src/constants/clauseTypes.ts`）逐条一致 · 快照规则：`techQuality` = 技术条款正文 +（选了质量条款时）质量条款正文（换行拼接），`acceptanceMethod`/`paymentMethod` 各取自己的条款正文 · 槽位显式传 `null` = 清除 → 快照**一并清空**（否则界面看着没选、模板变量却还有值）· 全清空归 `null` 不归空串（保持"未填"语义）· 条款不存在 / 类型放错槽位 → 走调用方的 400 |
   | `test/dashboardTodo.spec.mts` | **「我的待办」分类的前后端镜像锁**（业务口径 2026-10-16：为每个模块都预留一个待办位置，0 条的分类 Tab 也常驻）：`server/src/constants/todoCategories.ts` ↔ `web/src/constants/dashboardTodoTabs.ts` 的 key/label **逐条一致且顺序相同** · 每分类必须声明权限码（决定对哪些用户可见）· 下发上限合理 · key 不重复 |
   | `test/archiveNaming.spec.mts` | **项目资料归档命名规则锁**（附件需求 2026-10-17）：目录清单 = 业务确认的 13 类（key/dir 不重复；**无** 4.收领单台账、**无** 12.采购文件）· 项目根 = `nameAbbr` 回退 `name`、非法字符清洗 · 收领单/发票 = `供应商-物资-结算账期-单据名.pdf`（**图片统一转单页 PDF**，扩展名固定 .pdf）· 账期目录 `2026.1 → 2026年1月` · 重名追加 (2)(3) 保留扩展名 · 空目录占位 `_说明.txt` 文案 · **归档清单（第 23 轮）**：`splitZipPath` 拆目录/文件名、`MANIFEST_NAME` 固定名、`buildManifestRows` 序号/目录/来源模块/大小回填（大小选择器可选） |
+  | `test/archiveContractFolder.spec.mts` | **按合同归档 · 合同文件夹命名锁**（第二版口径）：`contractFolderName(code, name)` = `<合同编号>-<合同名称>`（清洗、60 字截断、空 code 回退 `合同-<id 前6位>`）· 4 个分类 `contractScoped`（收领单 / 月度结算单 / 总结算书 / 发票台账）· `contractScopedDir` 把 `5.物资结算/收领单` → `5.物资结算/<合同文件夹>/收领单` · `categoryMatchesZipPath` 新旧路径都判得对 · 同一合同 1/5/8 三处文件夹同名 |
+  | `test/archiveMap.spec.mts` | **项目文件地图（导图）纯函数锁**：`buildArchiveMap` 把 zipPath 切片成「项目根 → 分类 → 合同文件夹 → 收领单/月度结算单/总结算书 → 文件」树 · 同层目录在前文件在后（中文数字感知）· `fileCount` / `extCounts` 汇总 · `_说明.txt` 占位不进树 · file 节点带 zipPath/ext/storageKey/generated |
   | `test/storageKeys.spec.mts` | 存储键纯逻辑（相对键规范化 / 越权路径 `..`·绝对路径拦截 / 绝对路径与对外 URL） |
   | `test/storageUrl.spec.mts` | **文件引用归一化**：相对键 / `/api/files/...` / 完整 URL / 双前缀 → 相对键；绝对路径与 `..` 保留以交给安全校验 |
   | `test/storageAudit.spec.mts` | **本地文件审计（只读）**：missing / orphans / duplicates / invalid 分类与计数；空引用跳过；文件键归一 |

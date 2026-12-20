@@ -24,6 +24,18 @@ export class ArchiveController {
   }
 
   @RequirePermissions('archive:view')
+  @Get('map')
+  map(@ProjectId() projectId: string) {
+    return this.service.map(projectId);
+  }
+
+  @RequirePermissions('archive:view')
+  @Get('file')
+  file(@ProjectId() projectId: string, @Query('path') path: string | undefined, @Res() res: Response) {
+    return this.service.file(projectId, path, res);
+  }
+
+  @RequirePermissions('archive:view')
   @Get('download')
   download(@ProjectId() projectId: string, @Query('scope') scope: string | undefined, @Res() res: Response) {
     return this.service.download(projectId, scope, res);

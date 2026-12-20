@@ -131,7 +131,7 @@ import type {
   ProcurementTemplateRow,
   ProcurementTemplateVersionRow,
 } from './types/procurement-template';
-import type { ArchiveEntry } from './types/archive';
+import type { ArchiveEntry, ArchiveMapResponse } from './types/archive';
 import type {
   ProcurementBiddersResponse,
   ProcurementDocumentData,
@@ -733,6 +733,11 @@ export const costApi = {
 /** 项目资料归档（附件需求 2026-10-17）：目录树 + 一键/按目录打包 ZIP */
 export const archiveApi = {
   entries: () => http.get<ArchiveEntry[], ArchiveEntry[]>('/archive/entries'),
+  /** 文件地图（导图视图）：同一份 collectAll 的树形视图 */
+  map: () => http.get<ArchiveMapResponse, ArchiveMapResponse>('/archive/map'),
+  /** 文件地图叶子节点在线打开：/archive/file?path=<zipPath>（同源 cookie 鉴权，用 withToken 补 projectId） */
+  fileUrl: (zipPath: string) =>
+    `${http.defaults.baseURL}/archive/file?path=${encodeURIComponent(zipPath)}`,
   downloadUrl: (scope?: string) =>
     `${http.defaults.baseURL}/archive/download${scope && scope !== 'all' ? `?scope=${encodeURIComponent(scope)}` : ''}`,
 };

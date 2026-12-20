@@ -538,6 +538,19 @@
 | POST | `/files/upload` | 单/多文件上传（返回 url；落盘统一走 `common/services/storage.service.ts` 的 `StorageService`，将来可换成对象存储实现） | — |
 | GET | `/files/*` | 文件读取（`FileServeController`：登录后经 `storage.read()` 返回，支持单段 Range 206） | 需登录（Bearer 或 httpOnly Cookie） |
 
+## 24.1 项目资料归档 `/archive`（导图视图：文件地图）
+
+| 方法 | 路径 | 说明 | 权限 |
+|---|---|---|---|
+| GET | `/archive/entries` | 归档目录树（每目录文件数 + 明细；按合同归档后 dir 里的「5.物资结算 / 8.发票台账」下再分 `<合同编号>-<合同名称>` 合同文件夹） | `archive:view` |
+| GET | `/archive/map` | **文件地图**（导图视图）：同一份 collectAll 的树形视图，节点带 `fileCount` / `extCounts` / `zipPath` | `archive:view` |
+| GET | `/archive/file?path=<zipPath>` | 文件地图叶子在线打开（真实附件原样 / 动态 Excel），按扩展名设 Content-Type，inline | `archive:view` |
+| GET | `/archive/download?scope=<key \| all>` | 一键（全部）或按分类打包 ZIP | `archive:view` |
+
+> 按合同归档（第二版）：`1.合同台账及扫描件` / `5.物资结算` / `8.发票台账` 下按 `<合同编号>-<合同名称>`（`contractFolderName`）建合同文件夹；
+> `5.物资结算` 的合同文件夹下是 `收领单 / 月度结算单 / 总结算书`；`8.发票台账` 的合同文件夹下有该合同的 `发票台账.xlsx` + 发票汇总 PDF；
+> 未关联合同的单据归 `未关联合同`。无 schema 改动。
+
 ## 25. AI 助手 `/ai`（一期：模板智能填报 / 二期：文件登记 / 三期：汇报材料 / 四期：结算付款异常预警 / 五期：异常报价与价差预警 / 六期：合同履行偏差预警 / 七期：供应链运营全景）
 
 | 方法 | 路径 | 说明 | 权限 |

@@ -583,12 +583,15 @@ export class InvoiceService {
    * 导出用全量发票：`findAll({ pageSize: 2000 })` 会被单页上限截断，
    * 发票数超过上限时导出文件**静默**少行（与台账/还款协议导出同一坑）。
    */
-  private allInvoices(projectId: string): Promise<any[]> {
-    return pagedAll((page, pageSize) => this.findAll({ page, pageSize }, projectId, pageSize));
+  private allInvoices(projectId: string, contractId?: string): Promise<any[]> {
+    return pagedAll((page, pageSize) =>
+      this.findAll({ page, pageSize, ...(contractId ? { contractId } : {}) }, projectId, pageSize),
+    );
   }
 
-  async export(projectId: string) {
-    const all = await this.allInvoices(projectId);
+  /** `contractId` 传入时只导该合同的发票（归档按合同文件夹用）；不传 = 全项目（原行为） */
+  async export(projectId: string, contractId?: string) {
+    const all = await this.allInvoices(projectId, contractId);
     const res: any = { list: all, total: all.length };
     const [goods, review, finance] = await Promise.all([
       this.dict.nameMap('goods_category'), this.dict.nameMap('invoice_review_status'),

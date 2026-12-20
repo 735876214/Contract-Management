@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Card, Table, Button, Space, Spin, Tree } from 'antd';
+import { Card, Table, Button, Space, Spin, Tree, Segmented } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import { withToken } from '../utils/download';
 import { archiveApi } from '@/api/modules';
+import { ArchiveFileMap } from './ArchiveFileMap';
 
 /**
  * 项目资料归档（附件需求 2026-10-17）：按需求目录树一键打包 ZIP 或按目录下载。
@@ -17,6 +18,7 @@ export function Archive() {
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [, setDetail] = useState<any[] | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [view, setView] = useState<'tree' | 'map'>('tree');
 
   const load = () => {
     setLoading(true);
@@ -99,7 +101,18 @@ export function Archive() {
         </Button>
       }
     >
-      {loading ? (
+      <Segmented
+        style={{ marginBottom: 12 }}
+        value={view}
+        onChange={(v) => setView(v as 'tree' | 'map')}
+        options={[
+          { value: 'tree', label: '归档目录' },
+          { value: 'map', label: '文件地图' },
+        ]}
+      />
+      {view === 'map' ? (
+        <ArchiveFileMap />
+      ) : loading ? (
         <Spin style={{ display: 'block', margin: '60px auto' }} />
       ) : (
         <>

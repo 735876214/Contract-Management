@@ -704,15 +704,19 @@ export class SettlementLedgerService {
    * 导出用全量台账行：`findLedger({ pageSize: 2000 })` 受单页上限（默认 500）截断，
    * 台账行超过上限时导出文件**静默**少行、合计偏小。按页拉全量（与发票/付款导出同口径）。
    */
-  private allLedgerRows(projectId: string, settleMonth?: string): Promise<any[]> {
+  private allLedgerRows(projectId: string, settleMonth?: string, contractId?: string): Promise<any[]> {
     return pagedAll((page, pageSize) =>
-      this.findLedger({ page, pageSize, ...(settleMonth ? { settleMonth } : {}) }, projectId, pageSize),
+      this.findLedger(
+        { page, pageSize, ...(settleMonth ? { settleMonth } : {}), ...(contractId ? { contractId } : {}) },
+        projectId,
+        pageSize,
+      ),
     );
   }
 
-  /** 导出台账 Excel；`settleMonth` 传入时只导该月（归档按期目录用，避免每期都塞全项目台账） */
-  async exportLedger(projectId: string, settleMonth?: string) {
-    const all = await this.allLedgerRows(projectId, settleMonth);
+  /** 导出台账 Excel；`settleMonth` 传入时只导该月；`contractId` 传入时只导该合同（归档按合同文件夹用） */
+  async exportLedger(projectId: string, settleMonth?: string, contractId?: string) {
+    const all = await this.allLedgerRows(projectId, settleMonth, contractId);
     const res: any = { list: all, total: all.length };
     const yesNo = await this.dict.nameMap('yes_no');
     const project = await this.prisma.project.findUnique({ where: { id: projectId }, select: { name: true } });
