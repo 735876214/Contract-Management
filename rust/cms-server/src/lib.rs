@@ -26,7 +26,6 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct AppState {
     pub pool: Option<PgPool>,
-    pub local: Option<local::store::LocalStore>,
     pub upstream_url: Option<String>,
     pub jwt_secret: Option<String>,
     pub http: reqwest::Client,
@@ -45,28 +44,16 @@ impl AppState {
             .expect("init reqwest client");
         Self {
             pool,
-            local: None,
             upstream_url,
             jwt_secret,
             http,
         }
     }
+}
 
-    pub fn new_local(local_store: local::store::LocalStore) -> Self {
-        let jwt_secret = Some(local_store.jwt_secret.clone());
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(120))
-            .build()
-            .expect("init reqwest client");
-        Self {
-            pool: None,
-            local: Some(local_store),
-            upstream_url: None,
-            jwt_secret,
-            http,
-        }
-    }
+#[derive(Clone)]
+pub struct LocalState {
+    pub store: local::store::LocalStore,
 }
 
 /// 链路 id 中间件：沿用上游 `x-request-id`（≤64 字符），否则生成 8 位 uuid 前缀；
@@ -89,81 +76,11 @@ async fn request_id_middleware(mut req: Request<Body>, next: Next) -> Response {
     }
 }
 
-pub fn build_router(state: AppState, cors_origins: &[String]) -> Router {
-    let is_local = state.local.is_some();
-
-    let projects_route = if is_local {
-        get(handlers::projects::list_projects).post(local::handlers::create_project)
-    } else {
-        get(handlers::projects::list_projects)
-            .post(proxy::proxy_to_upstream)
-            .put(proxy::proxy_to_upstream)
-            .delete(proxy::proxy_to_upstream)
-            .patch(proxy::proxy_to_upstream)
-    };
-    let project_id_route = if is_local {
-        get(handlers::projects::get_project)
-            .put(local::handlers::update_project)
-            .delete(local::handlers::delete_project)
-    } else {
-        get(handlers::projects::get_project)
-            .put(proxy::proxy_to_upstream)
-            .delete(proxy::proxy_to_upstream)
-            .patch(proxy::proxy_to_upstream)
-    };
-
-    let mut api = Router::new()
-        .route("/health", get(handlers::health::health))
-        .route("/meta/rust", get(handlers::health::rust_info))
-        .route("/time", get(local::handlers::server_time))
-        .route("/projects", projects_route)
-        .route("/projects/:id", project_id_route);
-
-    if is_local {
-        api = api
-            .route("/auth/login", post(local::handlers::login))
-            .route("/auth/profile", get(local::handlers::profile))
-            .route("/auth/file-session", get(local::handlers::file_session))
-            .route("/auth/logout", post(local::handlers::logout))
-            .route("/auth/password", post(local::handlers::change_password))
-            .route("/suppliers", get(local::handlers::list_suppliers).post(local::handlers::create_supplier))
-            .route(
-                "/suppliers/:id",
-                get(local::handlers::get_supplier)
-                    .put(local::handlers::update_supplier)
-                    .delete(local::handlers::delete_supplier),
-            )
-            .route("/contracts", get(local::handlers::list_contracts).post(local::handlers::create_contract))
-            .route(
-                "/contracts/:id",
-                get(local::handlers::get_contract)
-                    .put(local::handlers::update_contract)
-                    .delete(local::handlers::delete_contract),
-            )
-            .route("/files/upload", post(local::handlers::upload_files))
-            .route("/files/*key", get(local::handlers::serve_file))
-            .route(
-                "/local/s3/config",
-                get(local::handlers::get_s3_config).put(local::handlers::put_s3_config),
-            )
-            .route("/local/s3/test", post(local::handlers::test_s3_config))
-            .route("/local/sync/run", post(local::handlers::run_sync_handler))
-            .route("/local/sync/status", get(local::handlers::sync_status))
-            .route("/local/backup", post(local::handlers::local_backup))
-            .route("/notifications/unread-count", get(local::handlers::unread_count))
-            .route("/dict/options/:type_code", get(local::handlers::dict_options))
-            .route("/dict/options", get(local::handlers::dict_options_batch))
-            .route("/dict/items", get(local::handlers::dict_items));
-    }
-
-    let api = api.fallback(proxy::proxy_to_upstream);
-
-    let mut router = Router::new()
-        .nest("/api", api)
+fn apply_common_layers(mut router: Router, cors_origins: &[String]) -> Router {
+    router = router
         .layer(DefaultBodyLimit::max(32 * 1024 * 1024))
         .layer(middleware::from_fn(request_id_middleware))
-        .layer(TraceLayer::new_for_http())
-        .with_state(state);
+        .layer(TraceLayer::new_for_http());
 
     #[cfg(feature = "embed-web")]
     {
@@ -183,7 +100,14 @@ pub fn build_router(state: AppState, cors_origins: &[String]) -> Router {
                 .collect();
             CorsLayer::new()
                 .allow_origin(AllowOrigin::list(origins))
-                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE, Method::OPTIONS])
+                .allow_methods([
+                    Method::GET,
+                    Method::POST,
+                    Method::PUT,
+                    Method::PATCH,
+                    Method::DELETE,
+                    Method::OPTIONS,
+                ])
                 .allow_headers(Any)
         };
         router = router.layer(cors);
@@ -192,9 +116,99 @@ pub fn build_router(state: AppState, cors_origins: &[String]) -> Router {
     router
 }
 
+/// 云端前门模式 Router（PostgreSQL + 反代未迁路由至 NestJS）。
+pub fn build_router(state: AppState, cors_origins: &[String]) -> Router {
+    let api = Router::new()
+        .route("/health", get(handlers::health::health))
+        .route("/meta/rust", get(handlers::health::rust_info))
+        .route("/time", get(local::handlers::server_time))
+        .route(
+            "/projects",
+            get(handlers::projects::list_projects)
+                .post(proxy::proxy_to_upstream)
+                .put(proxy::proxy_to_upstream)
+                .delete(proxy::proxy_to_upstream)
+                .patch(proxy::proxy_to_upstream),
+        )
+        .route(
+            "/projects/:id",
+            get(handlers::projects::get_project)
+                .put(proxy::proxy_to_upstream)
+                .delete(proxy::proxy_to_upstream)
+                .patch(proxy::proxy_to_upstream),
+        )
+        .fallback(proxy::proxy_to_upstream);
+
+    let router = Router::new().nest("/api", api).with_state(state);
+    apply_common_layers(router, cors_origins)
+}
+
 /// 本地独立模式 Router（SQLite + 本地文件 + S3 同步）。
 pub fn build_local_router(local_store: local::store::LocalStore) -> Router {
-    build_router(AppState::new_local(local_store), &[])
+    let state = LocalState { store: local_store };
+    let api = Router::new()
+        .route("/health", get(local::handlers::local_health))
+        .route("/meta/rust", get(local::handlers::local_rust_info))
+        .route("/time", get(local::handlers::server_time))
+        .route("/auth/login", post(local::handlers::login))
+        .route("/auth/profile", get(local::handlers::profile))
+        .route("/auth/file-session", get(local::handlers::file_session))
+        .route("/auth/logout", post(local::handlers::logout))
+        .route("/auth/password", post(local::handlers::change_password))
+        .route(
+            "/projects",
+            get(local::handlers::list_projects).post(local::handlers::create_project),
+        )
+        .route(
+            "/projects/:id",
+            get(local::handlers::get_project)
+                .put(local::handlers::update_project)
+                .delete(local::handlers::delete_project),
+        )
+        .route(
+            "/suppliers",
+            get(local::handlers::list_suppliers).post(local::handlers::create_supplier),
+        )
+        .route(
+            "/suppliers/:id",
+            get(local::handlers::get_supplier)
+                .put(local::handlers::update_supplier)
+                .delete(local::handlers::delete_supplier),
+        )
+        .route(
+            "/contracts",
+            get(local::handlers::list_contracts).post(local::handlers::create_contract),
+        )
+        .route(
+            "/contracts/:id",
+            get(local::handlers::get_contract)
+                .put(local::handlers::update_contract)
+                .delete(local::handlers::delete_contract),
+        )
+        .route("/files/upload", post(local::handlers::upload_files))
+        .route("/files/*key", get(local::handlers::serve_file))
+        .route(
+            "/local/s3/config",
+            get(local::handlers::get_s3_config).put(local::handlers::put_s3_config),
+        )
+        .route("/local/s3/test", post(local::handlers::test_s3_config))
+        .route("/local/sync/run", post(local::handlers::run_sync_handler))
+        .route("/local/sync/status", get(local::handlers::sync_status))
+        .route("/local/backup", post(local::handlers::local_backup))
+        .route(
+            "/notifications/unread-count",
+            get(local::handlers::unread_count),
+        )
+        .route(
+            "/dict/options/:type_code",
+            get(local::handlers::dict_options),
+        )
+        .route("/dict/options", get(local::handlers::dict_options_batch))
+        .route("/dict/items", get(local::handlers::dict_items))
+        .fallback(local::handlers::local_not_found);
+
+    let router = Router::new().nest("/api", api).with_state(state);
+    apply_common_layers(router, &[])
 }
 
 #[cfg(test)]

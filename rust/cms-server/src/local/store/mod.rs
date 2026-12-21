@@ -1,9 +1,11 @@
 //! 本地独立模式存储层：SQLite 表结构、本地账号/项目/供应商/合同/附件元数据与同步状态。
 
 use crate::local::s3::S3Config;
+use cms_domain::entities::{Contract, FileAsset, Project, Supplier};
+use cms_domain::ports::{ContractRepo, FileRepo, ProjectRepo, SupplierRepo};
 use cms_domain::{DomainError, DomainResult};
 use chrono::{DateTime, SecondsFormat, Utc};
-use serde_json::{json, Value};
+use serde_json::Value;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteRow};
 use sqlx::{Executor, QueryBuilder, Row, Sqlite, SqlitePool};
 use std::path::{Path, PathBuf};
@@ -36,6 +38,18 @@ pub struct FileRecord {
     pub local_path: String,
     pub s3_etag: Option<String>,
     pub sync_state: String,
+}
+
+impl From<&FileRecord> for FileAsset {
+    fn from(r: &FileRecord) -> Self {
+        Self {
+            storage_key: r.storage_key.clone(),
+            project_id: r.project_id.clone(),
+            file_name: r.file_name.clone(),
+            size: r.size,
+            content_type: r.content_type.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -106,67 +120,73 @@ pub fn safe_join(base: &Path, key: &str) -> Option<PathBuf> {
     Some(base.join(key))
 }
 
-pub(crate) fn row_to_project(r: &SqliteRow) -> Value {
-    let created: i64 = r.try_get("created_at").unwrap_or(0);
-    let updated: i64 = r.try_get("updated_at").unwrap_or(0);
-    json!({
-        "id": r.try_get::<String, _>("id").unwrap_or_default(),
-        "code": r.try_get::<String, _>("code").unwrap_or_default(),
-        "name": r.try_get::<String, _>("name").unwrap_or_default(),
-        "nameAbbr": r.try_get::<Option<String>, _>("name_abbr").unwrap_or(None),
-        "codeAbbr": Value::Null,
-        "branchCompany": Value::Null,
-        "branchCompanyAbbr": Value::Null,
-        "undertaker": Value::Null,
-        "packageLeader": Value::Null,
-        "projectManager": Value::Null,
-        "selfContractAmount": r.try_get::<Option<f64>, _>("self_contract_amount").unwrap_or(None),
-        "industryType": Value::Null,
-        "provinceCity": Value::Null,
-        "siteLocation": Value::Null,
-        "projectAddress": Value::Null,
-        "materialOrigin": Value::Null,
-        "status": r.try_get::<Option<String>, _>("status").unwrap_or(None),
-        "description": r.try_get::<Option<String>, _>("description").unwrap_or(None),
-        "settlementStartDate": Value::Null,
-        "startDate": Value::Null,
-        "endDate": Value::Null,
-        "managerId": Value::Null,
-        "version": r.try_get::<i64, _>("version").unwrap_or(0),
-        "createdAt": fmt_ms(created),
-        "updatedAt": fmt_ms(updated),
-        "members": [],
+fn db_err(e: sqlx::Error) -> DomainError {
+    DomainError::Storage(e.to_string())
+}
+
+pub(crate) fn row_to_project(r: &SqliteRow) -> DomainResult<Project> {
+    let created: i64 = r.try_get("created_at").map_err(db_err)?;
+    let updated: i64 = r.try_get("updated_at").map_err(db_err)?;
+    Ok(Project {
+        id: r.try_get("id").map_err(db_err)?,
+        code: r.try_get("code").map_err(db_err)?,
+        name: r.try_get("name").map_err(db_err)?,
+        name_abbr: r.try_get("name_abbr").map_err(db_err)?,
+        status: r.try_get("status").map_err(db_err)?,
+        description: r.try_get("description").map_err(db_err)?,
+        self_contract_amount: r.try_get("self_contract_amount").map_err(db_err)?,
+        version: r.try_get("version").map_err(db_err)?,
+        created_at: fmt_ms(created),
+        updated_at: fmt_ms(updated),
+        members: vec![],
     })
 }
 
-pub(crate) fn row_to_supplier(r: &SqliteRow) -> Value {
-    json!({
-        "id": r.try_get::<String, _>("id").unwrap_or_default(),
-        "name": r.try_get::<String, _>("name").unwrap_or_default(),
-        "legalPerson": r.try_get::<Option<String>, _>("legal_person").unwrap_or(None),
-        "contactName": r.try_get::<Option<String>, _>("contact_name").unwrap_or(None),
-        "contactPhone": r.try_get::<Option<String>, _>("contact_phone").unwrap_or(None),
-        "status": r.try_get::<Option<String>, _>("status").unwrap_or(None),
-        "version": r.try_get::<i64, _>("version").unwrap_or(0),
-        "createdAt": fmt_ms(r.try_get::<i64, _>("created_at").unwrap_or(0)),
-        "updatedAt": fmt_ms(r.try_get::<i64, _>("updated_at").unwrap_or(0)),
+pub(crate) fn row_to_supplier(r: &SqliteRow) -> DomainResult<Supplier> {
+    let created: i64 = r.try_get("created_at").map_err(db_err)?;
+    let updated: i64 = r.try_get("updated_at").map_err(db_err)?;
+    Ok(Supplier {
+        id: r.try_get("id").map_err(db_err)?,
+        name: r.try_get("name").map_err(db_err)?,
+        legal_person: r.try_get("legal_person").map_err(db_err)?,
+        contact_name: r.try_get("contact_name").map_err(db_err)?,
+        contact_phone: r.try_get("contact_phone").map_err(db_err)?,
+        status: r.try_get("status").map_err(db_err)?,
+        version: r.try_get("version").map_err(db_err)?,
+        created_at: fmt_ms(created),
+        updated_at: fmt_ms(updated),
     })
 }
 
-pub(crate) fn row_to_contract(r: &SqliteRow) -> Value {
-    json!({
-        "id": r.try_get::<String, _>("id").unwrap_or_default(),
-        "projectId": r.try_get::<String, _>("project_id").unwrap_or_default(),
-        "contractCode": r.try_get::<Option<String>, _>("contract_code").unwrap_or(None),
-        "name": r.try_get::<String, _>("name").unwrap_or_default(),
-        "supplierId": r.try_get::<Option<String>, _>("supplier_id").unwrap_or(None),
-        "contractAmount": r.try_get::<Option<f64>, _>("contract_amount").unwrap_or(None),
-        "status": r.try_get::<Option<String>, _>("status").unwrap_or(None),
-        "signDate": r.try_get::<Option<String>, _>("sign_date").unwrap_or(None),
-        "remark": r.try_get::<Option<String>, _>("remark").unwrap_or(None),
-        "version": r.try_get::<i64, _>("version").unwrap_or(0),
-        "createdAt": fmt_ms(r.try_get::<i64, _>("created_at").unwrap_or(0)),
-        "updatedAt": fmt_ms(r.try_get::<i64, _>("updated_at").unwrap_or(0)),
+pub(crate) fn row_to_contract(r: &SqliteRow) -> DomainResult<Contract> {
+    let created: i64 = r.try_get("created_at").map_err(db_err)?;
+    let updated: i64 = r.try_get("updated_at").map_err(db_err)?;
+    Ok(Contract {
+        id: r.try_get("id").map_err(db_err)?,
+        project_id: r.try_get("project_id").map_err(db_err)?,
+        contract_code: r.try_get("contract_code").map_err(db_err)?,
+        name: r.try_get("name").map_err(db_err)?,
+        supplier_id: r.try_get("supplier_id").map_err(db_err)?,
+        contract_amount: r.try_get("contract_amount").map_err(db_err)?,
+        status: r.try_get("status").map_err(db_err)?,
+        sign_date: r.try_get("sign_date").map_err(db_err)?,
+        remark: r.try_get("remark").map_err(db_err)?,
+        version: r.try_get("version").map_err(db_err)?,
+        created_at: fmt_ms(created),
+        updated_at: fmt_ms(updated),
+    })
+}
+
+pub(crate) fn row_to_file(r: &SqliteRow) -> DomainResult<FileRecord> {
+    Ok(FileRecord {
+        storage_key: r.try_get("storage_key").map_err(db_err)?,
+        project_id: r.try_get("project_id").map_err(db_err)?,
+        file_name: r.try_get("file_name").map_err(db_err)?,
+        size: r.try_get("size").map_err(db_err)?,
+        content_type: r.try_get("content_type").map_err(db_err)?,
+        local_path: r.try_get("local_path").map_err(db_err)?,
+        s3_etag: r.try_get("s3_etag").map_err(db_err)?,
+        sync_state: r.try_get("sync_state").map_err(db_err)?,
     })
 }
 
@@ -538,6 +558,7 @@ impl LocalStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::env;
 
     #[tokio::test]
@@ -559,11 +580,11 @@ mod tests {
             .create_project(&json!({"code": "P001", "name": "测试项目", "status": "ACTIVE"}))
             .await
             .unwrap();
-        let id = created["id"].as_str().unwrap().to_string();
-        assert_eq!(created["version"], 0);
+        let id = created.id.clone();
+        assert_eq!(created.version, 0);
         let updated = store.update_project(&id, &json!({"name": "测试项目改名"})).await.unwrap();
-        assert_eq!(updated["version"], 1);
-        assert_eq!(updated["name"], "测试项目改名");
+        assert_eq!(updated.version, 1);
+        assert_eq!(updated.name, "测试项目改名");
         let synced: i64 = sqlx::query_scalar("SELECT synced FROM projects WHERE id = ?")
             .bind(&id)
             .fetch_one(&store.pool)
@@ -583,15 +604,67 @@ mod tests {
         let dir = env::temp_dir().join(format!("cms-local-test-{}", Uuid::new_v4().simple()));
         let store = LocalStore::open_in_memory(&dir).await.unwrap();
         let sup = store.create_supplier(&json!({"name": "供应商A", "contactPhone": "13800000000"})).await.unwrap();
-        let sup_id = sup["id"].as_str().unwrap().to_string();
+        let sup_id = sup.id.clone();
         let con = store
             .create_contract(&json!({"name": "施工合同", "supplierId": sup_id, "contractAmount": 100.5}), Some("local-default-project"))
             .await
             .unwrap();
-        assert_eq!(con["projectId"], "local-default-project");
+        assert_eq!(con.project_id, "local-default-project");
         let (list, total) = store.list_contracts(Some("local-default-project"), Some("施工"), 1, 10).await.unwrap();
         assert_eq!(total, 1);
         assert_eq!(list.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn repo_traits_work_for_local_store() {
+        async fn check_project(repo: &impl ProjectRepo, id: &str) -> Project {
+            let (list, total) = repo.list(None, 1, 10).await.unwrap();
+            assert!(total >= 1 && !list.is_empty());
+            repo.get(id).await.unwrap().unwrap()
+        }
+        async fn check_supplier(repo: &impl SupplierRepo, id: &str) -> Supplier {
+            let (list, total) = repo.list(None, 1, 10).await.unwrap();
+            assert!(total >= 1 && !list.is_empty());
+            repo.get(id).await.unwrap().unwrap()
+        }
+        async fn check_contract(repo: &impl ContractRepo, project_id: &str, id: &str) -> Contract {
+            let (list, total) = repo.list(project_id, None, 1, 10).await.unwrap();
+            assert_eq!(total, 1);
+            assert_eq!(list.len(), 1);
+            assert!(repo.get("other-project", id).await.unwrap().is_none());
+            repo.get(project_id, id).await.unwrap().unwrap()
+        }
+        async fn check_file(repo: &impl FileRepo, key: &str) -> FileAsset {
+            repo.get(key).await.unwrap().unwrap()
+        }
+
+        let dir = env::temp_dir().join(format!("cms-local-repo-{}", Uuid::new_v4().simple()));
+        let store = LocalStore::open_in_memory(&dir).await.unwrap();
+        let proj = store.create_project(&json!({"code": "RP1", "name": "端口项目"})).await.unwrap();
+        let sup = store.create_supplier(&json!({"name": "端口供应商"})).await.unwrap();
+        let con = store
+            .create_contract(&json!({"name": "端口合同", "supplierId": sup.id}), Some(&proj.id))
+            .await
+            .unwrap();
+        store
+            .insert_file(&FileRecord {
+                storage_key: "p/rp/a.txt".into(),
+                project_id: Some(proj.id.clone()),
+                file_name: "a.txt".into(),
+                size: 4,
+                content_type: Some("text/plain".into()),
+                local_path: "p/rp/a.txt".into(),
+                s3_etag: None,
+                sync_state: "LOCAL_ONLY".into(),
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(check_project(&store, &proj.id).await.code, "RP1");
+        assert_eq!(check_supplier(&store, &sup.id).await.name, "端口供应商");
+        assert_eq!(check_contract(&store, &proj.id, &con.id).await.name, "端口合同");
+        assert_eq!(check_file(&store, "p/rp/a.txt").await.file_name, "a.txt");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

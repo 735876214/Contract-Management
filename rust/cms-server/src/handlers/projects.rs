@@ -76,9 +76,6 @@ pub async fn list_projects(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
-    if let Some(local_store) = state.local.clone() {
-        return crate::local::handlers::local_list_projects(&local_store, &headers, query).await;
-    }
     let rid = request_id_from_headers(&headers);
     let user = authenticate(state.pool.as_ref(), state.jwt_secret.as_deref(), &headers, &Method::GET).await?;
     if !user.has_permission("project:view") {
@@ -253,9 +250,6 @@ pub async fn get_project(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
-    if let Some(local_store) = state.local.clone() {
-        return crate::local::handlers::local_get_project(&local_store, &headers, &id).await;
-    }
     let rid = request_id_from_headers(&headers);
     let user = authenticate(state.pool.as_ref(), state.jwt_secret.as_deref(), &headers, &Method::GET).await?;
     if !user.has_permission("project:view") {
