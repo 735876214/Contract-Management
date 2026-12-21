@@ -6,13 +6,13 @@ SetCompressor /SOLID lzma
 !include "MUI2.nsh"
 
 !define PRODUCT_NAME "CMS 合同管理"
-!define PRODUCT_VERSION "1.0.0"
+!define PRODUCT_VERSION "1.4.0"
 !define PRODUCT_PUBLISHER "CMS"
 !define PRODUCT_EXE "cms-desktop.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.cms.contract-management.desktop"
 
 Name "${PRODUCT_NAME}"
-OutFile "dist\CMS-Contract-Management_1.0.0_x64-setup.exe"
+OutFile "dist\CMS-Contract-Management_1.4.0_x64-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\CMS-Contract-Management"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 RequestExecutionLevel user
@@ -27,7 +27,7 @@ Function un.onInit
   SetShellVarContext current
 FunctionEnd
 
-VIProductVersion "1.0.0.0"
+VIProductVersion "1.4.0.0"
 VIAddVersionKey /LANG=2052 "ProductName" "${PRODUCT_NAME}"
 VIAddVersionKey /LANG=2052 "CompanyName" "${PRODUCT_PUBLISHER}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${PRODUCT_NAME} 安装程序"

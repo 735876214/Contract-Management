@@ -1,6 +1,6 @@
 [package]
 name = "cms-desktop"
-version = "1.0.0"
+version = "1.4.0"
 description = "CMS 离线协同桌面客户端（Tauri v2 壳）"
 authors = ["CMS"]
 edition = "2021"
