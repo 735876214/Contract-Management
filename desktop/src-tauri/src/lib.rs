@@ -198,8 +198,8 @@ fn load_server_url(app: &tauri::App, platform: &dyn PlatformAdapter) -> Option<S
     parse_server_url(&text)
 }
 
-fn io_err(msg: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::Other, msg.into())
+fn io_err(msg: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::Other, msg.to_string())
 }
 
 pub fn run() {
