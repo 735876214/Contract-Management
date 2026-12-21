@@ -5,6 +5,12 @@
 //! - 字典驱动 + 状态常量（避免裸字符串）；
 //! - 显式项目隔离上下文（`project_id`）。
 
+pub mod entities;
+pub mod errors;
+pub mod ports;
+
+pub use errors::{DomainError, DomainResult};
+
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 

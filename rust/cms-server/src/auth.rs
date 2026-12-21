@@ -88,6 +88,14 @@ impl ApiError {
     }
 }
 
+impl ApiError {
+    /// 领域错误 → HTTP 错误（code 取自 `DomainError::code`，属契约）
+    pub fn from_domain(e: cms_domain::DomainError, rid: Option<String>) -> Self {
+        let status = StatusCode::from_u16(e.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        Self::new(status, e.code(), e.message().to_string(), rid)
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let body: ApiResponse<()> =

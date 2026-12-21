@@ -1,0 +1,27 @@
+//! 存储无关的 Repository 端口：SQLite（桌面本地）与 PostgreSQL（云端）各自实现。
+
+use crate::entities::{Contract, FileAsset, Project, Supplier};
+use crate::errors::DomainResult;
+use std::future::Future;
+
+pub trait ProjectRepo: Send + Sync {
+    fn list(&self, keyword: Option<&str>, page: u32, page_size: u32)
+        -> impl Future<Output = DomainResult<(Vec<Project>, i64)>> + Send;
+    fn get(&self, id: &str) -> impl Future<Output = DomainResult<Option<Project>>> + Send;
+}
+
+pub trait SupplierRepo: Send + Sync {
+    fn list(&self, keyword: Option<&str>, page: u32, page_size: u32)
+        -> impl Future<Output = DomainResult<(Vec<Supplier>, i64)>> + Send;
+    fn get(&self, id: &str) -> impl Future<Output = DomainResult<Option<Supplier>>> + Send;
+}
+
+pub trait ContractRepo: Send + Sync {
+    fn list(&self, project_id: &str, keyword: Option<&str>, page: u32, page_size: u32)
+        -> impl Future<Output = DomainResult<(Vec<Contract>, i64)>> + Send;
+    fn get(&self, project_id: &str, id: &str) -> impl Future<Output = DomainResult<Option<Contract>>> + Send;
+}
+
+pub trait FileRepo: Send + Sync {
+    fn get(&self, storage_key: &str) -> impl Future<Output = DomainResult<Option<FileAsset>>> + Send;
+}
