@@ -260,6 +260,8 @@ const COMMON_UTILS_ALLOWLIST = new Set([
   'safe-url.ts',
   'storage-audit.ts',
   'storage-keys.ts',
+  // MinIO 对象存储纯函数口径（env 归一化 / 404 识别 / Content-Type；零 Nest/SDK 依赖，供 .mts 单测与 StorageService 共用）。
+  'storage-minio-helpers.ts',
   'storage-url.ts',
   'upload-rules.ts',
   // 多 sheet 工作簿「目录 / 索引」页（第 23 轮）：纯模型 + ExcelJS 渲染，零业务口径，
