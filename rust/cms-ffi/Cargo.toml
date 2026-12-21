@@ -17,4 +17,5 @@ macos = []
 [dependencies]
 cms-outbox = { path = "../cms-outbox" }
 cms-offline = { path = "../cms-offline" }
+cms-sync-core = { path = "../cms-sync-core" }
 serde_json = "1"

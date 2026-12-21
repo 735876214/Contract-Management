@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Descriptions, Form, Input, Row, Space, Statistic, Switch, Tag, Typography } from 'antd';
-import { CloudSyncOutlined, ReloadOutlined, SaveOutlined, ApiOutlined } from '@ant-design/icons';
+import { CloudSyncOutlined, ReloadOutlined, SaveOutlined, ApiOutlined, SaveFilled } from '@ant-design/icons';
 import { http } from '@/api/http';
 import { message } from '@/utils/antdStatic';
 import { formatDateTime } from '@/utils/money';
@@ -58,6 +58,8 @@ export function LocalSync() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+  const [lastBackupPath, setLastBackupPath] = useState<string>('');
   const [lastError, setLastError] = useState<string>('');
 
   const loadStatus = useCallback(async () => {
@@ -146,6 +148,20 @@ export function LocalSync() {
     }
   };
 
+  const onBackup = async () => {
+    setBackingUp(true);
+    try {
+      const res = await http.post<any, { backupPath: string; filesCopied: number; bytesCopied: number }>('/local/backup');
+      setLastBackupPath(res.backupPath);
+      message.success(`本地备份完成：${res.filesCopied} 个附件（${res.bytesCopied} 字节）`);
+      setLastError('');
+    } catch (e) {
+      setLastError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
   const report = status?.lastReport;
   return (
     <div className="page-container">
@@ -222,7 +238,19 @@ export function LocalSync() {
                 <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void loadStatus()}>
                   刷新状态
                 </Button>
+                <Button icon={<SaveFilled />} loading={backingUp} onClick={() => void onBackup()}>
+                  备份本地数据
+                </Button>
               </Space>
+              {lastBackupPath && (
+                <Alert
+                  type="success"
+                  showIcon
+                  style={{ marginTop: 12 }}
+                  message="最近一次本地备份"
+                  description={<Text code>{lastBackupPath}</Text>}
+                />
+              )}
             </Form>
           </Card>
         </Col>

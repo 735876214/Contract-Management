@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["cms-csv", "cms-calc", "cms-offline", "cms-outbox", "cms-domain", "cms-ffi", "cms-server"]
+members = ["cms-csv", "cms-calc", "cms-offline", "cms-outbox", "cms-domain", "cms-ffi", "cms-sync-core", "cms-s3", "cms-server"]
 
 [profile.release]
 opt-level = 3

@@ -923,12 +923,30 @@ impl LocalStore {
         let Some(raw) = self.get_meta("s3_config").await? else {
             return Ok(None);
         };
-        serde_json::from_str::<S3Config>(&raw).map(Some).map_err(|e| format!("解析 S3 配置失败: {}", e))
+        let mut cfg: S3Config =
+            serde_json::from_str(&raw).map_err(|e| format!("解析 S3 配置失败: {}", e))?;
+        if cfg.secret_key.is_empty() {
+            if let Some(stored) = self.get_meta("s3_secret").await? {
+                if !stored.is_empty() {
+                    cfg.secret_key = crate::local::secret::unprotect_secret(&stored)?;
+                }
+            }
+        }
+        Ok(Some(cfg))
     }
 
     pub async fn save_s3_config(&self, cfg: &S3Config) -> Result<(), String> {
-        let raw = serde_json::to_string(cfg).map_err(|e| e.to_string())?;
-        self.set_meta("s3_config", &raw).await
+        let mut meta_cfg = cfg.clone();
+        let secret = std::mem::take(&mut meta_cfg.secret_key);
+        let raw = serde_json::to_string(&meta_cfg).map_err(|e| e.to_string())?;
+        self.set_meta("s3_config", &raw).await?;
+        if secret.is_empty() {
+            self.set_meta("s3_secret", "").await?;
+        } else {
+            let protected = crate::local::secret::protect_secret(&secret);
+            self.set_meta("s3_secret", &protected).await?;
+        }
+        Ok(())
     }
 
     pub async fn record_sync_log(
