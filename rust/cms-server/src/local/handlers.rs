@@ -12,7 +12,7 @@ use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use cms_domain::{paginate, ApiResponse};
+use cms_domain::{paginate, ApiResponse, DomainResult};
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -52,7 +52,7 @@ pub async fn authenticate_local(store: &LocalStore, headers: &HeaderMap, method:
     })
 }
 
-async fn local_projects_for_auth(store: &LocalStore) -> Result<Vec<Value>, String> {
+async fn local_projects_for_auth(store: &LocalStore) -> DomainResult<Vec<Value>> {
     let (mut list, _) = store.list_projects(None, None, 1, 500).await?;
     for p in &mut list {
         if let Some(obj) = p.as_object_mut() {
@@ -270,7 +270,7 @@ pub async fn create_project(
     let created = store
         .create_project(&body)
         .await
-        .map_err(|e| ApiError::bad_request(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(created, rid)))
 }
 
@@ -286,7 +286,7 @@ pub async fn update_project(
     let updated = store
         .update_project(&id, &body)
         .await
-        .map_err(|e| ApiError::bad_request(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(updated, rid)))
 }
 
@@ -301,7 +301,7 @@ pub async fn delete_project(
     let ok = store
         .delete_project(&id)
         .await
-        .map_err(|e| ApiError::internal(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     if !ok {
         return Err(ApiError::not_found("项目不存在", rid));
     }
@@ -341,7 +341,7 @@ pub async fn get_supplier(
     let s = store
         .get_supplier(&id)
         .await
-        .map_err(|e| ApiError::internal(e, rid.clone()))?
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?
         .ok_or_else(|| ApiError::not_found("供应商不存在", rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(s, rid)))
 }
@@ -357,7 +357,7 @@ pub async fn create_supplier(
     let created = store
         .create_supplier(&body)
         .await
-        .map_err(|e| ApiError::bad_request(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(created, rid)))
 }
 
@@ -373,7 +373,7 @@ pub async fn update_supplier(
     let updated = store
         .update_supplier(&id, &body)
         .await
-        .map_err(|e| ApiError::bad_request(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(updated, rid)))
 }
 
@@ -388,7 +388,7 @@ pub async fn delete_supplier(
     let ok = store
         .delete_supplier(&id)
         .await
-        .map_err(|e| ApiError::internal(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     if !ok {
         return Err(ApiError::not_found("供应商不存在", rid));
     }
@@ -430,7 +430,7 @@ pub async fn get_contract(
     let c = store
         .get_contract(&id)
         .await
-        .map_err(|e| ApiError::internal(e, rid.clone()))?
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?
         .ok_or_else(|| ApiError::not_found("合同不存在", rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(c, rid)))
 }
@@ -447,7 +447,7 @@ pub async fn create_contract(
     let created = store
         .create_contract(&body, header_pid)
         .await
-        .map_err(|e| ApiError::bad_request(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(created, rid)))
 }
 
@@ -463,7 +463,7 @@ pub async fn update_contract(
     let updated = store
         .update_contract(&id, &body)
         .await
-        .map_err(|e| ApiError::bad_request(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(updated, rid)))
 }
 
@@ -478,7 +478,7 @@ pub async fn delete_contract(
     let ok = store
         .delete_contract(&id)
         .await
-        .map_err(|e| ApiError::internal(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     if !ok {
         return Err(ApiError::not_found("合同不存在", rid));
     }
@@ -587,7 +587,7 @@ pub async fn serve_file(
         Ok(b) => b,
         Err(_) => return Err(ApiError::not_found("文件不存在或已被清理", rid)),
     };
-    let rec = store.get_file(&key).await.map_err(|e| ApiError::internal(e, rid.clone()))?;
+    let rec = store.get_file(&key).await.map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     let ct = rec
         .as_ref()
         .and_then(|r| r.content_type.clone())
@@ -637,7 +637,7 @@ fn masked_s3(cfg: Option<S3Config>) -> Value {
     }
 }
 
-async fn merge_s3_config(store: &LocalStore, body: &Value) -> Result<S3Config, String> {
+async fn merge_s3_config(store: &LocalStore, body: &Value) -> DomainResult<S3Config> {
     let existing = store.get_s3_config().await?;
     let get_str = |key: &str| -> Option<String> {
         body.get(key).and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
@@ -692,7 +692,7 @@ pub async fn get_s3_config(
     let cfg = store
         .get_s3_config()
         .await
-        .map_err(|e| ApiError::internal(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(masked_s3(cfg), rid)))
 }
 
@@ -706,11 +706,11 @@ pub async fn put_s3_config(
     let _auth = authenticate_local(&store, &headers, &Method::PUT).await?;
     let cfg = merge_s3_config(&store, &body)
         .await
-        .map_err(|e| ApiError::bad_request(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     store
         .save_s3_config(&cfg)
         .await
-        .map_err(|e| ApiError::internal(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(masked_s3(Some(cfg)), rid)))
 }
 
@@ -724,7 +724,7 @@ pub async fn test_s3_config(
     let _auth = authenticate_local(&store, &headers, &Method::POST).await?;
     let cfg = merge_s3_config(&store, &body)
         .await
-        .map_err(|e| ApiError::bad_request(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     let count = test_s3_connection(cfg.clone())
         .await
         .map_err(|e| ApiError::upstream(format!("S3 连接失败: {}", e), rid.clone()))?;
@@ -760,7 +760,7 @@ pub async fn sync_status(
     let cfg = store
         .get_s3_config()
         .await
-        .map_err(|e| ApiError::internal(e, rid.clone()))?;
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     let last_sync_at = store
         .get_meta("last_sync_at")
         .await

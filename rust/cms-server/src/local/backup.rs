@@ -1,17 +1,18 @@
 //! 本地数据备份：使用 SQLite `VACUUM INTO` 做一致性数据库快照，并复制本地附件目录。
 
+use cms_domain::{DomainError, DomainResult};
 use crate::local::store::{now_ms, LocalStore};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(i64, u64), String> {
-    std::fs::create_dir_all(dst).map_err(|e| format!("创建备份目录失败: {}", e))?;
+fn copy_dir_recursive(src: &Path, dst: &Path) -> DomainResult<(i64, u64)> {
+    std::fs::create_dir_all(dst).map_err(|e| DomainError::Storage(format!("创建备份目录失败: {}", e)))?;
     if !src.exists() {
         return Ok((0, 0));
     }
     let mut files = 0i64;
     let mut bytes = 0u64;
-    let entries = std::fs::read_dir(src).map_err(|e| format!("读取附件目录失败: {}", e))?;
+    let entries = std::fs::read_dir(src).map_err(|e| DomainError::Storage(format!("读取附件目录失败: {}", e)))?;
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
@@ -21,7 +22,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(i64, u64), String> {
             files += f;
             bytes += b;
         } else if path.is_file() {
-            std::fs::copy(&path, &target).map_err(|e| format!("复制附件 {:?} 失败: {}", path, e))?;
+            std::fs::copy(&path, &target).map_err(|e| DomainError::Storage(format!("复制附件 {:?} 失败: {}", path, e)))?;
             files += 1;
             bytes += std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         }
@@ -30,7 +31,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(i64, u64), String> {
 }
 
 /// 创建一份本地备份到 `<app_data>/backups/backup-<ts>/`，返回备份信息 JSON。
-pub async fn create_backup(store: &LocalStore) -> Result<Value, String> {
+pub async fn create_backup(store: &LocalStore) -> DomainResult<Value> {
     let data_root: PathBuf = store
         .files_dir
         .parent()
@@ -39,12 +40,12 @@ pub async fn create_backup(store: &LocalStore) -> Result<Value, String> {
     let backups_root = data_root.join("backups");
     tokio::fs::create_dir_all(&backups_root)
         .await
-        .map_err(|e| format!("创建备份根目录失败: {}", e))?;
+        .map_err(|e| DomainError::Storage(format!("创建备份根目录失败: {}", e)))?;
     let stamp = now_ms();
     let dir = backups_root.join(format!("backup-{}", stamp));
     tokio::fs::create_dir_all(&dir)
         .await
-        .map_err(|e| format!("创建备份目录失败: {}", e))?;
+        .map_err(|e| DomainError::Storage(format!("创建备份目录失败: {}", e)))?;
 
     // 数据库一致性快照（SQLite VACUUM INTO）；Windows 下 SQLite 路径使用正斜杠更稳妥
     let db_dest = dir.join("cms-local.db");
@@ -52,9 +53,9 @@ pub async fn create_backup(store: &LocalStore) -> Result<Value, String> {
     sqlx::raw_sql(&format!("VACUUM INTO '{}'", escaped))
         .execute(&store.pool)
         .await
-        .map_err(|e| format!("备份 SQLite 数据库失败: {}", e))?;
+        .map_err(|e| DomainError::Storage(format!("备份 SQLite 数据库失败: {}", e)))?;
     if !db_dest.is_file() {
-        return Err(format!("SQLite 快照未生成: {}", db_dest.display()));
+        return Err(DomainError::Storage(format!("SQLite 快照未生成: {}", db_dest.display())));
     }
 
     // 复制本地附件
@@ -64,7 +65,7 @@ pub async fn create_backup(store: &LocalStore) -> Result<Value, String> {
         copy_dir_recursive(&files_src, &files_dest)
     })
     .await
-    .map_err(|e| format!("附件备份任务失败: {}", e))??;
+    .map_err(|e| DomainError::Storage(format!("附件备份任务失败: {}", e)))??;
 
     let manifest = json!({
         "schemaVersion": 1,
@@ -80,7 +81,7 @@ pub async fn create_backup(store: &LocalStore) -> Result<Value, String> {
         serde_json::to_vec_pretty(&manifest).unwrap_or_default(),
     )
     .await
-    .map_err(|e| format!("写入备份清单失败: {}", e))?;
+    .map_err(|e| DomainError::Storage(format!("写入备份清单失败: {}", e)))?;
 
     Ok(json!({
         "backupPath": dir.to_string_lossy(),

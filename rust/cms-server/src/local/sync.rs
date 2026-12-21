@@ -7,6 +7,7 @@
 //! - 附件文件：`{prefix}/files/{storageKey}`（二进制双向传输）
 //! - 快照清单：`{prefix}/manifest.json`（对象计数、设备、同步时间）
 
+use cms_domain::{DomainError, DomainResult};
 use crate::local::s3::{S3Client, S3Config, S3Object};
 use crate::local::store::{content_type_for_key, now_ms, row_to_contract, row_to_project, row_to_supplier, safe_join, FileRecord, LocalStore};
 use cms_sync_core::{
@@ -52,7 +53,7 @@ fn payload_opt_f64(payload: &Value, key: &str) -> Option<f64> {
     payload.get(key).and_then(|v| v.as_f64())
 }
 
-async fn collect_local_entities(store: &LocalStore) -> Result<Vec<LocalEntityRow>, String> {
+async fn collect_local_entities(store: &LocalStore) -> DomainResult<Vec<LocalEntityRow>> {
     let mut out = Vec::new();
     // projects
     let rows = sqlx::query(
@@ -111,7 +112,7 @@ async fn collect_local_entities(store: &LocalStore) -> Result<Vec<LocalEntityRow
     Ok(out)
 }
 
-async fn local_state_of(store: &LocalStore, entity_type: &str, id: &str) -> Result<Option<(i64, i64, bool)>, String> {
+async fn local_state_of(store: &LocalStore, entity_type: &str, id: &str) -> DomainResult<Option<(i64, i64, bool)>> {
     let Some(table) = table_of(entity_type) else { return Ok(None) };
     let sql = format!("SELECT version, updated_at, synced FROM {} WHERE id = ?", table);
     let row = sqlx::query(&sql)
@@ -128,7 +129,7 @@ async fn local_state_of(store: &LocalStore, entity_type: &str, id: &str) -> Resu
     }))
 }
 
-async fn apply_remote_to_local(store: &LocalStore, remote: &RemoteEntity) -> Result<(), String> {
+async fn apply_remote_to_local(store: &LocalStore, remote: &RemoteEntity) -> DomainResult<()> {
     let p = &remote.payload;
     let deleted: i64 = if remote.deleted { 1 } else { 0 };
     match remote.entity_type.as_str() {
@@ -227,12 +228,12 @@ async fn apply_remote_to_local(store: &LocalStore, remote: &RemoteEntity) -> Res
             .await
             .map_err(|e| e.to_string())?;
         }
-        other => return Err(format!("未知同步实体类型: {}", other)),
+        other => return Err(DomainError::BadRequest(format!("未知同步实体类型: {}", other))),
     }
     Ok(())
 }
 
-async fn mark_local_synced(store: &LocalStore, entity_type: &str, id: &str, new_version: i64) -> Result<(), String> {
+async fn mark_local_synced(store: &LocalStore, entity_type: &str, id: &str, new_version: i64) -> DomainResult<()> {
     let Some(table) = table_of(entity_type) else { return Ok(()) };
     let sql = format!("UPDATE {} SET version = ?, synced = 1 WHERE id = ?", table);
     sqlx::query(&sql)
@@ -249,7 +250,7 @@ async fn pull_files(
     client: &S3Client,
     prefix: &str,
     report: &mut SyncReport,
-) -> Result<(), String> {
+) -> DomainResult<()> {
     let files_prefix = format!("{}/files/", prefix.trim_matches('/'));
     let remote_objs: Vec<S3Object> = client.list_objects(&files_prefix).await?;
     for obj in remote_objs {
@@ -303,7 +304,7 @@ async fn push_files(
     client: &S3Client,
     prefix: &str,
     report: &mut SyncReport,
-) -> Result<(), String> {
+) -> DomainResult<()> {
     let unsynced = store.list_unsynced_files().await?;
     for rec in unsynced {
         let Some(path) = safe_join(&store.files_dir, &rec.storage_key) else { continue };
@@ -327,9 +328,9 @@ async fn push_files(
     Ok(())
 }
 
-pub async fn run_sync(store: &LocalStore) -> Result<SyncReport, String> {
+pub async fn run_sync(store: &LocalStore) -> DomainResult<SyncReport> {
     let Some(cfg) = store.get_s3_config().await? else {
-        return Err("尚未配置 S3（请先填写 endpoint/region/bucket/accessKey/secretKey）".into());
+        return Err(DomainError::BadRequest("尚未配置 S3（请先填写 endpoint/region/bucket/accessKey/secretKey）".into()));
     };
     let cfg = cfg.normalized();
     let client = S3Client::new(cfg.clone())?;
@@ -502,9 +503,9 @@ pub async fn run_sync(store: &LocalStore) -> Result<SyncReport, String> {
     Ok(report)
 }
 
-pub async fn test_s3_connection(cfg: S3Config) -> Result<usize, String> {
-    let client = S3Client::new(cfg)?;
-    client.test_connection().await
+pub async fn test_s3_connection(cfg: S3Config) -> DomainResult<usize> {
+    let client = S3Client::new(cfg).map_err(DomainError::External)?;
+    client.test_connection().await.map_err(DomainError::External)
 }
 
 #[cfg(test)]

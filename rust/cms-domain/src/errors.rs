@@ -72,6 +72,12 @@ impl fmt::Display for DomainError {
 
 impl std::error::Error for DomainError {}
 
+impl From<&str> for DomainError {
+    fn from(s: &str) -> Self {
+        Self::Internal(s.to_string())
+    }
+}
+
 /// 兼容尚未迁移的 `Result<_, String>` 调用点
 impl From<String> for DomainError {
     fn from(s: String) -> Self {

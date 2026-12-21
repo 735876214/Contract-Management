@@ -1,6 +1,7 @@
 //! 本地独立模式存储层：SQLite 表结构、本地账号/项目/供应商/合同/附件元数据与同步状态。
 
 use crate::local::s3::S3Config;
+use cms_domain::{DomainError, DomainResult};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{json, Value};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteRow};
@@ -185,18 +186,19 @@ impl LocalStore {
         db_path: &Path,
         files_dir: &Path,
         device_id_override: Option<String>,
-    ) -> Result<Self, String> {
-        std::fs::create_dir_all(files_dir).map_err(|e| format!("创建本地文件目录失败: {}", e))?;
+    ) -> DomainResult<Self> {
+        std::fs::create_dir_all(files_dir)
+            .map_err(|e| DomainError::Storage(format!("创建本地文件目录失败({}): {}", files_dir.display(), e)))?;
         let db_str = db_path.to_string_lossy().to_string();
         let pool = if db_str == ":memory:" || db_str.contains(":memory:") {
             SqlitePoolOptions::new()
                 .max_connections(1)
                 .connect("sqlite::memory:")
                 .await
-                .map_err(|e| format!("打开内存 SQLite 失败: {}", e))?
+                .map_err(|e| DomainError::Storage(format!("打开内存 SQLite 失败: {}", e)))?
         } else {
             if let Some(parent) = db_path.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| format!("创建本地数据库目录失败: {}", e))?;
+                std::fs::create_dir_all(parent).map_err(|e| DomainError::Storage(format!("创建本地数据库目录失败: {}", e)))?;
             }
             let opts = SqliteConnectOptions::new()
                 .filename(db_path)
@@ -206,7 +208,7 @@ impl LocalStore {
                 .max_connections(5)
                 .connect_with(opts)
                 .await
-                .map_err(|e| format!("打开本地 SQLite 失败: {}", e))?
+                .map_err(|e| DomainError::Storage(format!("打开本地 SQLite 失败({}): {}", db_path.display(), e)))?
         };
 
         let me = LocalStore {
@@ -242,11 +244,11 @@ impl LocalStore {
         })
     }
 
-    pub async fn open_in_memory(files_dir: &Path) -> Result<Self, String> {
+    pub async fn open_in_memory(files_dir: &Path) -> DomainResult<Self> {
         Self::open(Path::new(":memory:"), files_dir, Some("test-device".into())).await
     }
 
-    async fn migrate(&self) -> Result<(), String> {
+    async fn migrate(&self) -> DomainResult<()> {
         self.pool
             .execute(
                 r#"
@@ -335,21 +337,21 @@ impl LocalStore {
                 "#,
             )
             .await
-            .map_err(|e| format!("初始化本地 SQLite 表结构失败: {}", e))?;
+            .map_err(|e| DomainError::Storage(format!("初始化本地 SQLite 表结构失败: {}", e)))?;
         Ok(())
     }
 
-    async fn seed(&self) -> Result<(), String> {
+    async fn seed(&self) -> DomainResult<()> {
         let user_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
             .fetch_one(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         if user_count == 0 {
             let pw = std::env::var("CMS_LOCAL_ADMIN_PASSWORD")
                 .ok()
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "admin123".to_string());
-            let hash = bcrypt::hash(&pw, bcrypt::DEFAULT_COST).map_err(|e| e.to_string())?;
+            let hash = bcrypt::hash(&pw, bcrypt::DEFAULT_COST).map_err(|e| DomainError::Storage(e.to_string()))?;
             let now = now_ms();
             sqlx::query(
                 "INSERT INTO users (id, username, password_hash, real_name, is_super_admin, status, token_version, created_at, updated_at)
@@ -360,12 +362,12 @@ impl LocalStore {
             .bind(now)
             .execute(&self.pool)
             .await
-            .map_err(|e| format!("初始化本地管理员失败: {}", e))?;
+            .map_err(|e| DomainError::Storage(format!("初始化本地管理员失败: {}", e)))?;
         }
         let proj_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects")
             .fetch_one(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         if proj_count == 0 {
             let now = now_ms();
             sqlx::query(
@@ -376,21 +378,21 @@ impl LocalStore {
             .bind(now)
             .execute(&self.pool)
             .await
-            .map_err(|e| format!("初始化默认项目失败: {}", e))?;
+            .map_err(|e| DomainError::Storage(format!("初始化默认项目失败: {}", e)))?;
         }
         Ok(())
     }
 
-    pub async fn get_meta(&self, key: &str) -> Result<Option<String>, String> {
+    pub async fn get_meta(&self, key: &str) -> DomainResult<Option<String>> {
         let v: Option<String> = sqlx::query_scalar("SELECT value FROM _local_meta WHERE key = ?")
             .bind(key)
             .fetch_optional(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(v)
     }
 
-    pub async fn set_meta(&self, key: &str, value: &str) -> Result<(), String> {
+    pub async fn set_meta(&self, key: &str, value: &str) -> DomainResult<()> {
         sqlx::query(
             "INSERT INTO _local_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         )
@@ -398,11 +400,11 @@ impl LocalStore {
         .bind(value)
         .execute(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(())
     }
 
-    async fn get_or_create_meta<F: FnOnce() -> String>(&self, key: &str, gen: F) -> Result<String, String> {
+    async fn get_or_create_meta<F: FnOnce() -> String>(&self, key: &str, gen: F) -> DomainResult<String> {
         if let Some(v) = self.get_meta(key).await? {
             if !v.is_empty() {
                 return Ok(v);
@@ -415,14 +417,14 @@ impl LocalStore {
 
     // ---------- Auth ----------
 
-    pub async fn find_user_by_username(&self, username: &str) -> Result<Option<LocalUser>, String> {
+    pub async fn find_user_by_username(&self, username: &str) -> DomainResult<Option<LocalUser>> {
         let row = sqlx::query(
             "SELECT id, username, password_hash, real_name, is_super_admin, status, token_version FROM users WHERE username = ?",
         )
         .bind(username)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(row.map(|r| LocalUser {
             id: r.try_get("id").unwrap_or_default(),
             username: r.try_get("username").unwrap_or_default(),
@@ -434,14 +436,14 @@ impl LocalStore {
         }))
     }
 
-    pub async fn find_user_by_id(&self, id: &str) -> Result<Option<LocalUser>, String> {
+    pub async fn find_user_by_id(&self, id: &str) -> DomainResult<Option<LocalUser>> {
         let row = sqlx::query(
             "SELECT id, username, password_hash, real_name, is_super_admin, status, token_version FROM users WHERE id = ?",
         )
         .bind(id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(row.map(|r| LocalUser {
             id: r.try_get("id").unwrap_or_default(),
             username: r.try_get("username").unwrap_or_default(),
@@ -453,7 +455,7 @@ impl LocalStore {
         }))
     }
 
-    pub async fn update_password(&self, user_id: &str, new_hash: &str) -> Result<(), String> {
+    pub async fn update_password(&self, user_id: &str, new_hash: &str) -> DomainResult<()> {
         let now = now_ms();
         sqlx::query("UPDATE users SET password_hash = ?, token_version = token_version + 1, updated_at = ? WHERE id = ?")
             .bind(new_hash)
@@ -461,20 +463,20 @@ impl LocalStore {
             .bind(user_id)
             .execute(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(())
     }
 
     // ---------- Projects ----------
 
-    pub async fn list_projects(&self, keyword: Option<&str>, status: Option<&str>, page: u32, page_size: u32) -> Result<(Vec<Value>, i64), String> {
+    pub async fn list_projects(&self, keyword: Option<&str>, status: Option<&str>, page: u32, page_size: u32) -> DomainResult<(Vec<Value>, i64)> {
         let mut count_q: QueryBuilder<'_, Sqlite> = QueryBuilder::new("SELECT COUNT(*) FROM projects WHERE deleted = 0");
         push_project_filters(&mut count_q, keyword, status);
         let total: i64 = count_q
             .build_query_scalar()
             .fetch_one(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
 
         let mut q: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
             "SELECT id, code, name, name_abbr, status, description, self_contract_amount, version, created_at, updated_at FROM projects WHERE deleted = 0",
@@ -484,32 +486,32 @@ impl LocalStore {
         q.push_bind(page_size as i64);
         q.push(" OFFSET ");
         q.push_bind(((page.saturating_sub(1)) * page_size) as i64);
-        let rows = q.build().fetch_all(&self.pool).await.map_err(|e| e.to_string())?;
+        let rows = q.build().fetch_all(&self.pool).await.map_err(|e| DomainError::Storage(e.to_string()))?;
         let list: Vec<Value> = rows.iter().map(row_to_project).collect();
         Ok((list, total))
     }
 
-    pub async fn get_project(&self, id: &str) -> Result<Option<Value>, String> {
+    pub async fn get_project(&self, id: &str) -> DomainResult<Option<Value>> {
         let row = sqlx::query(
             "SELECT id, code, name, name_abbr, status, description, self_contract_amount, version, created_at, updated_at FROM projects WHERE id = ? AND deleted = 0",
         )
         .bind(id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(row.as_ref().map(row_to_project))
     }
 
-    pub async fn create_project(&self, input: &Value) -> Result<Value, String> {
+    pub async fn create_project(&self, input: &Value) -> DomainResult<Value> {
         let code = str_field(input, "code").ok_or_else(|| "项目编码不能为空".to_string())?;
         let name = str_field(input, "name").ok_or_else(|| "项目名称不能为空".to_string())?;
         let exists: Option<String> = sqlx::query_scalar("SELECT id FROM projects WHERE code = ? LIMIT 1")
             .bind(&code)
             .fetch_optional(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         if exists.is_some() {
-            return Err("项目编码已存在".into());
+            return Err(DomainError::Conflict("项目编码已存在".into()));
         }
         let id = Uuid::new_v4().simple().to_string();
         let now = now_ms();
@@ -530,13 +532,13 @@ impl LocalStore {
         .bind(now)
         .execute(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         self.get_project(&id).await?.ok_or_else(|| "创建项目后读取失败".into())
     }
 
-    pub async fn update_project(&self, id: &str, input: &Value) -> Result<Value, String> {
+    pub async fn update_project(&self, id: &str, input: &Value) -> DomainResult<Value> {
         let Some(existing) = self.get_project(id).await? else {
-            return Err("项目不存在".into());
+            return Err(DomainError::NotFound("项目不存在".into()));
         };
         let code = str_field(input, "code").unwrap_or_else(|| existing["code"].as_str().unwrap_or_default().to_string());
         let name = str_field(input, "name").unwrap_or_else(|| existing["name"].as_str().unwrap_or_default().to_string());
@@ -545,9 +547,9 @@ impl LocalStore {
             .bind(id)
             .fetch_optional(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         if dup.is_some() {
-            return Err("项目编码已存在".into());
+            return Err(DomainError::Conflict("项目编码已存在".into()));
         }
         let name_abbr = if input.get("nameAbbr").is_some() {
             opt_str(input, "nameAbbr")
@@ -583,24 +585,24 @@ impl LocalStore {
         .bind(id)
         .execute(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         self.get_project(id).await?.ok_or_else(|| "更新项目后读取失败".into())
     }
 
-    pub async fn delete_project(&self, id: &str) -> Result<bool, String> {
+    pub async fn delete_project(&self, id: &str) -> DomainResult<bool> {
         let now = now_ms();
         let res = sqlx::query("UPDATE projects SET deleted = 1, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND deleted = 0")
             .bind(now)
             .bind(id)
             .execute(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(res.rows_affected() > 0)
     }
 
     // ---------- Suppliers ----------
 
-    pub async fn list_suppliers(&self, keyword: Option<&str>, page: u32, page_size: u32) -> Result<(Vec<Value>, i64), String> {
+    pub async fn list_suppliers(&self, keyword: Option<&str>, page: u32, page_size: u32) -> DomainResult<(Vec<Value>, i64)> {
         let mut cq: QueryBuilder<'_, Sqlite> = QueryBuilder::new("SELECT COUNT(*) FROM suppliers WHERE deleted = 0");
         if let Some(kw) = keyword.map(|s| s.trim()).filter(|s| !s.is_empty()) {
             cq.push(" AND (name LIKE ");
@@ -609,7 +611,7 @@ impl LocalStore {
             cq.push_bind(format!("%{}%", kw));
             cq.push(")");
         }
-        let total: i64 = cq.build_query_scalar().fetch_one(&self.pool).await.map_err(|e| e.to_string())?;
+        let total: i64 = cq.build_query_scalar().fetch_one(&self.pool).await.map_err(|e| DomainError::Storage(e.to_string()))?;
         let mut q: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
             "SELECT id, name, legal_person, contact_name, contact_phone, status, version, created_at, updated_at FROM suppliers WHERE deleted = 0",
         );
@@ -624,30 +626,30 @@ impl LocalStore {
         q.push_bind(page_size as i64);
         q.push(" OFFSET ");
         q.push_bind(((page.saturating_sub(1)) * page_size) as i64);
-        let rows = q.build().fetch_all(&self.pool).await.map_err(|e| e.to_string())?;
+        let rows = q.build().fetch_all(&self.pool).await.map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok((rows.iter().map(row_to_supplier).collect(), total))
     }
 
-    pub async fn get_supplier(&self, id: &str) -> Result<Option<Value>, String> {
+    pub async fn get_supplier(&self, id: &str) -> DomainResult<Option<Value>> {
         let row = sqlx::query(
             "SELECT id, name, legal_person, contact_name, contact_phone, status, version, created_at, updated_at FROM suppliers WHERE id = ? AND deleted = 0",
         )
         .bind(id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(row.as_ref().map(row_to_supplier))
     }
 
-    pub async fn create_supplier(&self, input: &Value) -> Result<Value, String> {
+    pub async fn create_supplier(&self, input: &Value) -> DomainResult<Value> {
         let name = str_field(input, "name").ok_or_else(|| "供应商名称不能为空".to_string())?;
         let exists: Option<String> = sqlx::query_scalar("SELECT id FROM suppliers WHERE name = ? LIMIT 1")
             .bind(&name)
             .fetch_optional(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         if exists.is_some() {
-            return Err("供应商名称已存在".into());
+            return Err(DomainError::Conflict("供应商名称已存在".into()));
         }
         let id = Uuid::new_v4().simple().to_string();
         let now = now_ms();
@@ -666,13 +668,13 @@ impl LocalStore {
         .bind(now)
         .execute(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         self.get_supplier(&id).await?.ok_or_else(|| "创建供应商后读取失败".into())
     }
 
-    pub async fn update_supplier(&self, id: &str, input: &Value) -> Result<Value, String> {
+    pub async fn update_supplier(&self, id: &str, input: &Value) -> DomainResult<Value> {
         let Some(existing) = self.get_supplier(id).await? else {
-            return Err("供应商不存在".into());
+            return Err(DomainError::NotFound("供应商不存在".into()));
         };
         let name = str_field(input, "name").unwrap_or_else(|| existing["name"].as_str().unwrap_or_default().to_string());
         let dup: Option<String> = sqlx::query_scalar("SELECT id FROM suppliers WHERE name = ? AND id <> ? LIMIT 1")
@@ -680,9 +682,9 @@ impl LocalStore {
             .bind(id)
             .fetch_optional(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         if dup.is_some() {
-            return Err("供应商名称已存在".into());
+            return Err(DomainError::Conflict("供应商名称已存在".into()));
         }
         let legal = if input.get("legalPerson").is_some() { opt_str(input, "legalPerson") } else { existing["legalPerson"].as_str().map(|s| s.to_string()) };
         let contact = if input.get("contactName").is_some() { opt_str(input, "contactName") } else { existing["contactName"].as_str().map(|s| s.to_string()) };
@@ -701,27 +703,27 @@ impl LocalStore {
         .bind(id)
         .execute(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         self.get_supplier(id).await?.ok_or_else(|| "更新供应商后读取失败".into())
     }
 
-    pub async fn delete_supplier(&self, id: &str) -> Result<bool, String> {
+    pub async fn delete_supplier(&self, id: &str) -> DomainResult<bool> {
         let now = now_ms();
         let res = sqlx::query("UPDATE suppliers SET deleted = 1, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND deleted = 0")
             .bind(now)
             .bind(id)
             .execute(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(res.rows_affected() > 0)
     }
 
     // ---------- Contracts ----------
 
-    pub async fn list_contracts(&self, project_id: Option<&str>, keyword: Option<&str>, page: u32, page_size: u32) -> Result<(Vec<Value>, i64), String> {
+    pub async fn list_contracts(&self, project_id: Option<&str>, keyword: Option<&str>, page: u32, page_size: u32) -> DomainResult<(Vec<Value>, i64)> {
         let mut cq: QueryBuilder<'_, Sqlite> = QueryBuilder::new("SELECT COUNT(*) FROM contracts WHERE deleted = 0");
         push_contract_filters(&mut cq, project_id, keyword);
-        let total: i64 = cq.build_query_scalar().fetch_one(&self.pool).await.map_err(|e| e.to_string())?;
+        let total: i64 = cq.build_query_scalar().fetch_one(&self.pool).await.map_err(|e| DomainError::Storage(e.to_string()))?;
         let mut q: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
             "SELECT id, project_id, contract_code, name, supplier_id, contract_amount, status, sign_date, remark, version, created_at, updated_at FROM contracts WHERE deleted = 0",
         );
@@ -730,22 +732,22 @@ impl LocalStore {
         q.push_bind(page_size as i64);
         q.push(" OFFSET ");
         q.push_bind(((page.saturating_sub(1)) * page_size) as i64);
-        let rows = q.build().fetch_all(&self.pool).await.map_err(|e| e.to_string())?;
+        let rows = q.build().fetch_all(&self.pool).await.map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok((rows.iter().map(row_to_contract).collect(), total))
     }
 
-    pub async fn get_contract(&self, id: &str) -> Result<Option<Value>, String> {
+    pub async fn get_contract(&self, id: &str) -> DomainResult<Option<Value>> {
         let row = sqlx::query(
             "SELECT id, project_id, contract_code, name, supplier_id, contract_amount, status, sign_date, remark, version, created_at, updated_at FROM contracts WHERE id = ? AND deleted = 0",
         )
         .bind(id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(row.as_ref().map(row_to_contract))
     }
 
-    pub async fn create_contract(&self, input: &Value, header_project_id: Option<&str>) -> Result<Value, String> {
+    pub async fn create_contract(&self, input: &Value, header_project_id: Option<&str>) -> DomainResult<Value> {
         let name = str_field(input, "name").ok_or_else(|| "合同名称不能为空".to_string())?;
         let project_id = str_field(input, "projectId")
             .or_else(|| header_project_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
@@ -771,13 +773,13 @@ impl LocalStore {
         .bind(now)
         .execute(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         self.get_contract(&id).await?.ok_or_else(|| "创建合同后读取失败".into())
     }
 
-    pub async fn update_contract(&self, id: &str, input: &Value) -> Result<Value, String> {
+    pub async fn update_contract(&self, id: &str, input: &Value) -> DomainResult<Value> {
         let Some(existing) = self.get_contract(id).await? else {
-            return Err("合同不存在".into());
+            return Err(DomainError::NotFound("合同不存在".into()));
         };
         let name = str_field(input, "name").unwrap_or_else(|| existing["name"].as_str().unwrap_or_default().to_string());
         let code = if input.get("contractCode").is_some() { opt_str(input, "contractCode") } else { existing["contractCode"].as_str().map(|s| s.to_string()) };
@@ -801,24 +803,24 @@ impl LocalStore {
         .bind(id)
         .execute(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         self.get_contract(id).await?.ok_or_else(|| "更新合同后读取失败".into())
     }
 
-    pub async fn delete_contract(&self, id: &str) -> Result<bool, String> {
+    pub async fn delete_contract(&self, id: &str) -> DomainResult<bool> {
         let now = now_ms();
         let res = sqlx::query("UPDATE contracts SET deleted = 1, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND deleted = 0")
             .bind(now)
             .bind(id)
             .execute(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(res.rows_affected() > 0)
     }
 
     // ---------- Files ----------
 
-    pub async fn insert_file(&self, rec: &FileRecord) -> Result<(), String> {
+    pub async fn insert_file(&self, rec: &FileRecord) -> DomainResult<()> {
         let now = now_ms();
         sqlx::query(
             "INSERT INTO files (storage_key, project_id, file_name, size, content_type, local_path, s3_etag, sync_state, created_at, updated_at)
@@ -837,18 +839,18 @@ impl LocalStore {
         .bind(now)
         .execute(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(())
     }
 
-    pub async fn get_file(&self, key: &str) -> Result<Option<FileRecord>, String> {
+    pub async fn get_file(&self, key: &str) -> DomainResult<Option<FileRecord>> {
         let row = sqlx::query(
             "SELECT storage_key, project_id, file_name, size, content_type, local_path, s3_etag, sync_state FROM files WHERE storage_key = ?",
         )
         .bind(key)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(row.map(|r| FileRecord {
             storage_key: r.try_get("storage_key").unwrap_or_default(),
             project_id: r.try_get("project_id").unwrap_or(None),
@@ -861,13 +863,13 @@ impl LocalStore {
         }))
     }
 
-    pub async fn list_files(&self) -> Result<Vec<FileRecord>, String> {
+    pub async fn list_files(&self) -> DomainResult<Vec<FileRecord>> {
         let rows = sqlx::query(
             "SELECT storage_key, project_id, file_name, size, content_type, local_path, s3_etag, sync_state FROM files ORDER BY updated_at DESC",
         )
         .fetch_all(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(rows
             .into_iter()
             .map(|r| FileRecord {
@@ -883,7 +885,7 @@ impl LocalStore {
             .collect())
     }
 
-    pub async fn mark_file_synced(&self, key: &str, etag: &str) -> Result<(), String> {
+    pub async fn mark_file_synced(&self, key: &str, etag: &str) -> DomainResult<()> {
         let now = now_ms();
         sqlx::query("UPDATE files SET s3_etag = ?, sync_state = 'SYNCED', updated_at = ? WHERE storage_key = ?")
             .bind(etag)
@@ -891,17 +893,17 @@ impl LocalStore {
             .bind(key)
             .execute(&self.pool)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(())
     }
 
-    pub async fn list_unsynced_files(&self) -> Result<Vec<FileRecord>, String> {
+    pub async fn list_unsynced_files(&self) -> DomainResult<Vec<FileRecord>> {
         let rows = sqlx::query(
             "SELECT storage_key, project_id, file_name, size, content_type, local_path, s3_etag, sync_state FROM files WHERE sync_state <> 'SYNCED' OR s3_etag IS NULL",
         )
         .fetch_all(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(rows
             .into_iter()
             .map(|r| FileRecord {
@@ -919,12 +921,12 @@ impl LocalStore {
 
     // ---------- S3 config ----------
 
-    pub async fn get_s3_config(&self) -> Result<Option<S3Config>, String> {
+    pub async fn get_s3_config(&self) -> DomainResult<Option<S3Config>> {
         let Some(raw) = self.get_meta("s3_config").await? else {
             return Ok(None);
         };
         let mut cfg: S3Config =
-            serde_json::from_str(&raw).map_err(|e| format!("解析 S3 配置失败: {}", e))?;
+            serde_json::from_str(&raw).map_err(|e| DomainError::Storage(format!("解析 S3 配置失败: {}", e)))?;
         if cfg.secret_key.is_empty() {
             if let Some(stored) = self.get_meta("s3_secret").await? {
                 if !stored.is_empty() {
@@ -935,10 +937,10 @@ impl LocalStore {
         Ok(Some(cfg))
     }
 
-    pub async fn save_s3_config(&self, cfg: &S3Config) -> Result<(), String> {
+    pub async fn save_s3_config(&self, cfg: &S3Config) -> DomainResult<()> {
         let mut meta_cfg = cfg.clone();
         let secret = std::mem::take(&mut meta_cfg.secret_key);
-        let raw = serde_json::to_string(&meta_cfg).map_err(|e| e.to_string())?;
+        let raw = serde_json::to_string(&meta_cfg).map_err(|e| DomainError::Storage(e.to_string()))?;
         self.set_meta("s3_config", &raw).await?;
         if secret.is_empty() {
             self.set_meta("s3_secret", "").await?;
@@ -959,7 +961,7 @@ impl LocalStore {
         files_down: i64,
         conflicts: i64,
         errors: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> DomainResult<()> {
         sqlx::query(
             "INSERT INTO sync_log (started_at, finished_at, pushed, pulled, files_up, files_down, conflicts, errors) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
@@ -973,7 +975,7 @@ impl LocalStore {
         .bind(errors)
         .execute(&self.pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
         Ok(())
     }
 }
