@@ -56,7 +56,9 @@ Section "CMS 桌面端主程序" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
   File "..\src-tauri\target\release\cms-desktop.exe"
-  File "..\src-tauri\target\release\WebView2Loader.dll"
+  !ifdef WEBVIEW2_LOADER_PRESENT
+    File "..\src-tauri\target\release\WebView2Loader.dll"
+  !endif
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"

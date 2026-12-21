@@ -33,11 +33,10 @@ if (-not $SkipCargoBuild) {
 }
 
 $releaseDir = Join-Path $tauriDir 'target\release'
-foreach ($required in @('cms-desktop.exe', 'WebView2Loader.dll')) {
-    if (-not (Test-Path (Join-Path $releaseDir $required))) {
-        throw "缺少构建产物：$releaseDir\$required"
-    }
+if (-not (Test-Path (Join-Path $releaseDir 'cms-desktop.exe'))) {
+    throw "缺少构建产物：$releaseDir\cms-desktop.exe"
 }
+$webview2Loader = Join-Path $releaseDir 'WebView2Loader.dll'
 
 Write-Host '[3/3] makensis 直接编译 NSIS 安装包 ...'
 $makensis = $null
@@ -63,7 +62,15 @@ if (-not $makensis) {
 Write-Host "使用 makensis: $makensis"
 
 Push-Location $here
-& $makensis /V2 'cms-desktop.nsi'
+$nsisArgs = @('/V2')
+if (Test-Path $webview2Loader) {
+    Write-Host '检测到 WebView2Loader.dll（GNU 动态加载模式），一并打包'
+    $nsisArgs += '/DWEBVIEW2_LOADER_PRESENT'
+} else {
+    Write-Host '未发现 WebView2Loader.dll（MSVC 静态链接模式），跳过该文件'
+}
+$nsisArgs += 'cms-desktop.nsi'
+& $makensis @nsisArgs
 $code = $LASTEXITCODE
 Pop-Location
 if ($code -ne 0) { throw "makensis failed: $code" }

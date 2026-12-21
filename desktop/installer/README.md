@@ -24,7 +24,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop\installer\build-inst
 ## 安装行为
 
 - 安装目录：`%LOCALAPPDATA%\Programs\CMS-Contract-Management`（当前用户，无需管理员权限）。
-- 安装文件：`cms-desktop.exe` + `WebView2Loader.dll` + `uninstall.exe`。
+- 安装文件：`cms-desktop.exe` + `uninstall.exe`（GNU 工具链构建时会一并打包 `WebView2Loader.dll`；MSVC 工具链为静态链接，无需该 DLL）。
 - 开始菜单：`CMS 合同管理\CMS 合同管理.lnk`、`卸载 CMS 合同管理.lnk`。
 - 桌面快捷方式：`CMS 合同管理.lnk`。
 - 卸载信息写入：`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.cms.contract-management.desktop`。
