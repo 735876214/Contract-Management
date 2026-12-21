@@ -10,10 +10,14 @@ use serde_json::json;
 
 pub async fn health(State(state): State<AppState>, headers: HeaderMap) -> Json<ApiResponse<serde_json::Value>> {
     let rid = request_id_from_headers(&headers);
-    let db_ok = if let Some(pool) = &state.pool {
-        sqlx::query("SELECT 1").execute(pool).await.is_ok()
+    let (db_ok, db_mode) = if let Some(local) = &state.local {
+        let ok = sqlx::query("SELECT 1").execute(&local.pool).await.is_ok();
+        (ok, "sqlite")
+    } else if let Some(pool) = &state.pool {
+        let ok = sqlx::query("SELECT 1").execute(pool).await.is_ok();
+        (ok, "postgres")
     } else {
-        false
+        (false, "none")
     };
     Json(ApiResponse::ok_with_request_id(
         json!({
@@ -21,6 +25,8 @@ pub async fn health(State(state): State<AppState>, headers: HeaderMap) -> Json<A
             "service": "cms-server",
             "runtime": "rust",
             "dbConnected": db_ok,
+            "dbMode": db_mode,
+            "localMode": state.local.is_some(),
             "upstreamProxy": state.upstream_url.is_some(),
         }),
         rid,

@@ -56,3 +56,14 @@ Status: accepted (2026-12-21)
 Context: 现有 PostgreSQL 16 库由 `server/prisma/migrations/` 维护（72 个 model），需在 Axum 渐进式绞杀期间与原 NestJS 共享同一数据库。
 Decision: Rust 后端选用 `sqlx` 直接连接 PostgreSQL 16，复用既有表结构与迁移基线，不破坏 Prisma 迁移链，严格执行 `projectId` 项目隔离过滤。
 Consequences: 渐进迁移期间 NestJS 与 Axum 可并行读写同一数据库，零停机切换。
+
+## ADR-010: Desktop Local Standalone + S3-Compatible Sync Hub
+Status: accepted (2026-12-21)
+Context: 桌面端不能只做云端壳 + outbox 回放；需脱离云端服务器具备本地独立功能，并以云对象存储 S3 桶作为多端协同枢纽。
+Decision:
+- 桌面端（Tauri v2）内嵌 `cms-server` 本地 Axum 服务 + 本地 SQLite（默认 `cms-local.db`）+ 本地附件目录，并同源托管嵌入的 `web/dist`；
+- 本地提供登录/项目/供应商/合同/附件等核心业务接口与 S3 配置/同步接口，支持完全离线独立运行；
+- 全部同步经由通用 S3 兼容桶（AWS S3 / MinIO / 阿里云 OSS / 腾讯云 COS，可配置 endpoint/region/bucket/AK/SK/prefix/forcePathStyle）：
+  `objects/` 业务对象、`files/` 附件、`changes/` 变更日志、`conflicts/` 冲突记录、`manifest.json` 快照清单；
+- 多端直接经 S3 桶双向协同（版本号 + 时间仲裁，冲突记录落桶待人工裁决）。
+Consequences: 桌面端成为可独立运行的本地完整节点；后续业务模块按同一 SQLite 表 + S3 对象协议逐步补齐（本轮已落地登录/项目/供应商/合同/附件/S3 同步）。

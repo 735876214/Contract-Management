@@ -97,6 +97,7 @@ const CORE_MENU_CONFIG: MenuItem[] = [
   { key: 'archive', label: '项目资料归档', icon: 'FolderOpenOutlined', path: '/archive', permission: 'archive:view' },
   { key: 'offline-conflicts', label: '冲突中心', icon: 'WarningOutlined', path: '/offline/conflicts', permission: 'offline:view' },
   { key: 'offline-outbox', label: '离线队列', icon: 'SyncOutlined', path: '/offline/outbox', permission: 'offline:view' },
+  { key: 'offline-sync', label: 'S3 云同步', icon: 'SyncOutlined', path: '/offline/sync', permission: 'offline:view' },
   {
     key: 'base',
     label: '基础信息管理',

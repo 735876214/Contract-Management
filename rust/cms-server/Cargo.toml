@@ -2,13 +2,18 @@
 name = "cms-server"
 version = "0.1.0"
 edition = "2021"
-description = "CMS Rust 后端前门（Axum + SQLx），渐进式接管 /api 路由并反代未迁模块"
+description = "CMS Rust 后端前门（Axum + SQLx），支持 PostgreSQL 云端模式与 SQLite 本地独立模式"
+
+[features]
+default = []
+# 为桌面独立模式把 web/dist 嵌入服务端（桌面端依赖启用）
+embed-web = ["dep:rust-embed"]
 
 [dependencies]
-axum = "0.7"
+axum = { version = "0.7", features = ["multipart"] }
 tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "json", "chrono"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "sqlite", "json", "chrono"] }
 reqwest = { version = "0.12", default-features = false, features = ["stream", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -16,9 +21,12 @@ chrono = { version = "0.4", features = ["serde"] }
 hmac = "0.12"
 sha2 = "0.10"
 base64 = "0.22"
+hex = "0.4"
+bcrypt = "0.15"
 uuid = { version = "1", features = ["v4"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rust-embed = { version = "8", optional = true }
 cms-domain = { path = "../cms-domain" }
 cms-outbox = { path = "../cms-outbox" }
 cms-offline = { path = "../cms-offline" }

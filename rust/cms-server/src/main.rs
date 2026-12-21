@@ -43,6 +43,35 @@ async fn main() {
 
     let cfg = Config::from_env();
 
+    // 本地独立模式：设置 CMS_LOCAL_DB 后使用 SQLite + 本地文件 + S3 同步（无需 PostgreSQL / NestJS）
+    if let Ok(db_raw) = std::env::var("CMS_LOCAL_DB") {
+        let db_raw = db_raw.trim();
+        if !db_raw.is_empty() {
+            let db_path = std::path::PathBuf::from(db_raw);
+            let files_dir = std::env::var("CMS_LOCAL_FILES_DIR")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| {
+                    db_path
+                        .parent()
+                        .map(|p| p.join("files"))
+                        .unwrap_or_else(|| std::path::PathBuf::from("./local-files"))
+                });
+            let store = cms_server::local::store::LocalStore::open(&db_path, &files_dir, None)
+                .await
+                .unwrap_or_else(|e| panic!("初始化本地 SQLite 失败: {}", e));
+            let app = cms_server::build_local_router(store);
+            let addr = std::net::SocketAddr::from(([127, 0, 0, 1], cfg.port));
+            let listener = tokio::net::TcpListener::bind(addr)
+                .await
+                .unwrap_or_else(|e| panic!("绑定 {} 失败: {}", addr, e));
+            tracing::info!("CMS 本地独立模式启动: http://{}/ (SQLite + S3 同步)", addr);
+            axum::serve(listener, app).await.expect("Axum local serve failed");
+            return;
+        }
+    }
+
     let pool = match cfg.database_url.as_deref() {
         Some(url) => match PgPoolOptions::new()
             .max_connections(10)

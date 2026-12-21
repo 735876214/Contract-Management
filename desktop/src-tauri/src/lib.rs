@@ -1,29 +1,35 @@
-//! CMS 桌面客户端（Tauri v2）—— 离线同步的桌面壳，复用共享 Rust Core。
+//! CMS 桌面客户端（Tauri v2）—— **本地独立 + S3 同步** 壳。
 //!
-//! 职责：
-//! 1. 装载 web 构建产物（tauri.conf.json 的 frontendDist → ../../web/dist）；
-//! 2. 复用共享 crate `cms-outbox`（本地 SQLite 离线队列）：离线写 → 本地排队 → 联网回放 POST /api/offline/intents；
-//! 3. 暴露 Tauri 命令（invoke）：
-//!    - outbox_enqueue / outbox_list / outbox_pending / outbox_summary / outbox_mark_result / outbox_mark_failed / outbox_retry
-//!    - desktop_info（设备 id、平台、服务端地址）
-//!
-//! 平台策略：Windows 本阶段构建安装包；macOS 仅保留 `PlatformAdapter` 接口占位；HarmonyOS 由 `rust/cms-ffi` 预留 C-ABI。
+//! 架构：
+//! 1. 启动时打开本地 SQLite (`cms-local.db`) 与本地附件目录 (`files/`)；
+//! 2. 在后台线程内嵌启动 `cms-server` 本地 Axum 服务（随机 127.0.0.1 端口），
+//!    同时托管嵌入的 `web/dist` 静态资源与 `/api/*` 本地业务接口；
+//! 3. 主窗口加载 `http://127.0.0.1:<port>/`，同源访问 `/api`，脱离云端服务器也能独立使用；
+//! 4. 联网后通过「S3 云同步」页配置任意 S3 兼容桶（AWS S3 / MinIO / 阿里云 OSS / 腾讯云 COS），
+//!    将业务对象、变更日志、附件与快照清单双向同步到 S3；
+//! 5. 保留既有 `outbox_*` Tauri 命令与 `PlatformAdapter`（Windows 已实现、macOS 接口占位）。
 
 pub mod platform;
 
 /// 共享契约层（错误码 / 统一响应结构），供桌面端与 FFI/服务端保持口径一致。
 pub use cms_domain as core_contract;
 use cms_outbox::{LocalIntent, Outbox, OutboxSummary};
+use cms_server::local::store::LocalStore;
 use platform::{create_platform_adapter, parse_server_url, server_url_from_env, PlatformAdapter};
+use std::io;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
-/// 应用状态：一个进程级 Outbox（路径在 setup 时定）+ 平台适配器。
+/// 应用状态：本地独立服务信息 + 旧版 outbox + 平台适配器。
 pub struct AppState {
     pub outbox: Mutex<Outbox>,
     pub device_id: String,
     pub platform: Box<dyn PlatformAdapter>,
     pub server_url: Option<String>,
+    pub local_api_url: String,
+    pub local_db_path: String,
+    pub local_files_dir: String,
 }
 
 #[tauri::command]
@@ -32,6 +38,10 @@ fn desktop_info(state: State<'_, AppState>) -> serde_json::Value {
         "deviceId": state.device_id,
         "platform": state.platform.os_name(),
         "serverUrl": state.server_url,
+        "localMode": true,
+        "localApiUrl": state.local_api_url,
+        "localDbPath": state.local_db_path,
+        "localFilesDir": state.local_files_dir,
     })
 }
 
@@ -113,6 +123,10 @@ fn load_server_url(app: &tauri::App, platform: &dyn PlatformAdapter) -> Option<S
     parse_server_url(&text)
 }
 
+fn io_err(msg: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::Other, msg.into())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
@@ -120,12 +134,55 @@ pub fn run() {
             let outbox = open_outbox(app, platform.as_ref());
             let device_id = platform.resolve_device_id();
             let server_url = load_server_url(app, platform.as_ref());
+
+            let data_dir: PathBuf = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
+            let _ = std::fs::create_dir_all(&data_dir);
+            let db_path = std::env::var("CMS_LOCAL_DB")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| data_dir.join("cms-local.db"));
+            let files_dir = std::env::var("CMS_LOCAL_FILES_DIR")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| data_dir.join("files"));
+
+            let store = tauri::async_runtime::block_on(LocalStore::open(
+                &db_path,
+                &files_dir,
+                Some(device_id.clone()),
+            ))
+            .map_err(io_err)?;
+            let server = cms_server::local::spawn_local_server(store).map_err(io_err)?;
+            let url: tauri::Url = format!("{}/", server.base_url)
+                .parse()
+                .map_err(|e| io_err(format!("非法本地服务地址: {}", e)))?;
+
+            let local_db_path = db_path.to_string_lossy().to_string();
+            let local_files_dir = files_dir.to_string_lossy().to_string();
+            let local_api_url = server.base_url.clone();
             app.manage(AppState {
                 outbox: Mutex::new(outbox),
                 device_id,
                 platform,
                 server_url,
+                local_api_url,
+                local_db_path,
+                local_files_dir,
             });
+
+            // 创建主窗口加载本地内嵌服务（同源 /api + 嵌入的 web/dist）
+            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
+                .title("CMS 合同管理（本地端）")
+                .inner_size(1440.0, 900.0)
+                .min_inner_size(1024.0, 700.0)
+                .resizable(true)
+                .center()
+                .build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
