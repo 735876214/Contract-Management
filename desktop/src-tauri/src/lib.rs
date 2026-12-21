@@ -19,7 +19,9 @@ use platform::{create_platform_adapter, parse_server_url, server_url_from_env, P
 use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{Manager, State};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Manager, State, WindowEvent};
 
 /// 应用状态：本地独立服务信息 + 旧版 outbox + 平台适配器。
 pub struct AppState {
@@ -42,7 +44,80 @@ fn desktop_info(state: State<'_, AppState>) -> serde_json::Value {
         "localApiUrl": state.local_api_url,
         "localDbPath": state.local_db_path,
         "localFilesDir": state.local_files_dir,
+        "autostartSupported": state.platform.autostart_supported(),
+        "autostartEnabled": state.platform.is_autostart_enabled(),
     })
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// Windows 系统托盘：显示主窗口 / 打开数据目录 / 开机自启开关 / 退出。
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    let (autostart_supported, autostart_enabled) = {
+        let state = app.state::<AppState>();
+        (
+            state.platform.autostart_supported(),
+            state.platform.is_autostart_enabled(),
+        )
+    };
+    let show_item = MenuItem::with_id(app, "tray_show", "显示主窗口", true, None::<&str>)?;
+    let data_item = MenuItem::with_id(app, "tray_data", "打开本地数据目录", true, None::<&str>)?;
+    let autostart_item = CheckMenuItem::with_id(
+        app,
+        "tray_autostart",
+        "开机自动启动",
+        autostart_supported,
+        autostart_enabled,
+        None::<&str>,
+    )?;
+    let quit_item = MenuItem::with_id(app, "tray_quit", "退出 CMS 合同管理", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show_item, &data_item, &autostart_item, &quit_item])?;
+    let auto_toggle = autostart_item.clone();
+    let mut builder = TrayIconBuilder::with_id("cms-main-tray")
+        .tooltip("CMS 合同管理（本地独立端）")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| match event.id().as_ref() {
+            "tray_show" => show_main_window(app),
+            "tray_data" => {
+                if let Ok(dir) = app.path().app_data_dir() {
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = app.state::<AppState>().platform.open_in_file_manager(&dir);
+                }
+            }
+            "tray_autostart" => {
+                let next = !auto_toggle.is_checked().unwrap_or(false);
+                match app.state::<AppState>().platform.set_autostart(next) {
+                    Ok(()) => {
+                        let _ = auto_toggle.set_checked(next);
+                    }
+                    Err(e) => eprintln!("切换开机自启失败: {}", e),
+                }
+            }
+            "tray_quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+    builder.build(app)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -129,6 +204,9 @@ fn io_err(msg: impl Into<String>) -> io::Error {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .setup(|app| {
             let platform = create_platform_adapter();
             let outbox = open_outbox(app, platform.as_ref());
@@ -176,13 +254,22 @@ pub fn run() {
             });
 
             // 创建主窗口加载本地内嵌服务（同源 /api + 嵌入的 web/dist）
-            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
+            let main_window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
                 .title("CMS 合同管理（本地端）")
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(1024.0, 700.0)
                 .resizable(true)
                 .center()
                 .build()?;
+            // Windows 桌面习惯：点关闭按钮隐藏到系统托盘，托盘菜单「退出」才真正退出
+            let win_for_close = main_window.clone();
+            main_window.on_window_event(move |event| {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = win_for_close.hide();
+                }
+            });
+            setup_tray(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

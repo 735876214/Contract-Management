@@ -21,6 +21,15 @@ ShowUnInstDetails show
 
 Function .onInit
   SetShellVarContext current
+  ; Windows 本地化体验：检测 Microsoft Edge WebView2 Runtime（Windows 11 自带；Windows 10 可能缺失）
+  ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  StrCmp $0 "" 0 wv2_ready
+  ReadRegStr $0 HKCU "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  StrCmp $0 "" wv2_missing wv2_ready
+wv2_missing:
+  MessageBox MB_YESNO|MB_ICONEXCLAMATION "未检测到 Microsoft Edge WebView2 Runtime，${PRODUCT_NAME} 需要它才能显示界面。$\n$\n是否打开微软官方下载页面？" IDNO wv2_ready
+  ExecShell "open" "https://developer.microsoft.com/microsoft-edge/webview2/"
+wv2_ready:
 FunctionEnd
 
 Function un.onInit

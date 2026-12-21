@@ -15,7 +15,8 @@ crate-type = ["staticlib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # 共享 Rust Core：本地离线队列（SQLite outbox）与统一契约常量
@@ -23,6 +24,9 @@ cms-outbox = { path = "../../rust/cms-outbox" }
 cms-domain = { path = "../../rust/cms-domain" }
 # 内嵌本地独立服务：SQLite 业务库 + 本地文件 + S3 同步 + 嵌入 web/dist
 cms-server = { path = "../../rust/cms-server", features = ["embed-web"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
 
 [profile.release]
 panic = "abort"

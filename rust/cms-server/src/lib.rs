@@ -149,6 +149,7 @@ pub fn build_router(state: AppState, cors_origins: &[String]) -> Router {
             .route("/local/s3/test", post(local::handlers::test_s3_config))
             .route("/local/sync/run", post(local::handlers::run_sync_handler))
             .route("/local/sync/status", get(local::handlers::sync_status))
+            .route("/local/backup", post(local::handlers::local_backup))
             .route("/notifications/unread-count", get(local::handlers::unread_count))
             .route("/dict/options/:type_code", get(local::handlers::dict_options))
             .route("/dict/options", get(local::handlers::dict_options_batch))

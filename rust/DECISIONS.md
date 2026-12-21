@@ -67,3 +67,13 @@ Decision:
   `objects/` 业务对象、`files/` 附件、`changes/` 变更日志、`conflicts/` 冲突记录、`manifest.json` 快照清单；
 - 多端直接经 S3 桶双向协同（版本号 + 时间仲裁，冲突记录落桶待人工裁决）。
 Consequences: 桌面端成为可独立运行的本地完整节点；后续业务模块按同一 SQLite 表 + S3 对象协议逐步补齐（本轮已落地登录/项目/供应商/合同/附件/S3 同步）。
+
+## ADR-011: Windows-First Local Desktop, Cross-Platform Core Boundaries
+Status: accepted (2026-12-21)
+Context: 现阶段集中打磨 Windows 本地化体验，同时避免把同步/S3/平台能力绑死在 Windows 桌面壳里，未来可接入 macOS 与 HarmonyOS。
+Decision:
+- 抽出 `cms-sync-core`（纯协议/键布局/合并判定，零网络零 DB）与 `cms-s3`（SigV4 通用 S3 客户端，native-tls 支持 HTTPS）；
+- `cms-ffi` 新增 `cms_sync_decide_merge` / `cms_sync_object_key` C-ABI，供 HarmonyOS NAPI / macOS 原生壳直接复用同一同步口径；
+- Windows 桌面端补齐本地化能力：单实例、系统托盘、关闭到托盘、开机自启（HKCU Run）、DPAPI 加密 S3 密钥、本地备份（VACUUM INTO + 附件）、NSIS WebView2 检测；
+- 平台差异收敛在 `PlatformAdapter`（desktop）与 `local/secret.rs` 前缀分支（`dpapi:` / 未来 `keychain:` / `asset:`）。
+Consequences: macOS / HarmonyOS 仅保留接口与构建位（本轮不构建），后续接入不需改动同步协议、合并规则或存储模型。

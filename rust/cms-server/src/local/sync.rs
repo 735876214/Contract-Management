@@ -9,41 +9,13 @@
 
 use crate::local::s3::{S3Client, S3Config, S3Object};
 use crate::local::store::{content_type_for_key, now_ms, row_to_contract, row_to_project, row_to_supplier, safe_join, FileRecord, LocalStore};
-use cms_offline::{off_pick_default, PICK_THEIRS};
-use serde::{Deserialize, Serialize};
+use cms_sync_core::{
+    decide_merge, file_key, file_name_from_storage_key, manifest_key, object_key,
+    project_id_from_storage_key, strip_etag, RemoteEntity, SyncReport, SCHEMA_VERSION,
+};
 use serde_json::{json, Value};
 use sqlx::Row;
 use std::collections::HashSet;
-
-pub const SCHEMA_VERSION: u32 = 1;
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteEntity {
-    pub schema_version: u32,
-    pub entity_type: String,
-    pub entity_id: String,
-    pub version: i64,
-    pub updated_at: i64,
-    pub device_id: String,
-    pub deleted: bool,
-    pub payload: Value,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct SyncReport {
-    pub last_sync_at: i64,
-    pub pushed: i64,
-    pub pulled: i64,
-    pub files_uploaded: i64,
-    pub files_downloaded: i64,
-    pub conflicts: i64,
-    pub manifest_key: String,
-    pub endpoint: String,
-    pub bucket: String,
-    pub errors: Vec<String>,
-}
 
 struct LocalEntityRow {
     entity_type: String,
@@ -53,57 +25,6 @@ struct LocalEntityRow {
     synced: bool,
     deleted: bool,
     payload: Value,
-}
-
-pub fn object_key(prefix: &str, entity_type: &str, id: &str) -> String {
-    format!("{}/objects/{}/{}.json", prefix.trim_matches('/'), entity_type, id)
-}
-
-pub fn file_key(prefix: &str, storage_key: &str) -> String {
-    format!("{}/files/{}", prefix.trim_matches('/'), storage_key)
-}
-
-pub fn manifest_key(prefix: &str) -> String {
-    format!("{}/manifest.json", prefix.trim_matches('/'))
-}
-
-fn strip_etag(e: &str) -> String {
-    e.trim().trim_matches('"').to_string()
-}
-
-/// 合并决策：返回 (remote_wins, conflict)。
-pub fn decide_merge(
-    local_version: i64,
-    local_updated_at: i64,
-    local_synced: bool,
-    remote_version: i64,
-    remote_updated_at: i64,
-) -> (bool, bool) {
-    if remote_version > local_version {
-        return (true, false);
-    }
-    if local_version > remote_version {
-        return (false, false);
-    }
-    if local_synced && local_updated_at <= remote_updated_at {
-        return (true, false);
-    }
-    if remote_updated_at > local_updated_at {
-        return (true, false);
-    }
-    if local_updated_at > remote_updated_at {
-        return (false, false);
-    }
-    let pick = off_pick_default(local_updated_at as f64, remote_updated_at as f64);
-    if pick == PICK_THEIRS {
-        (true, false)
-    } else if pick > 0 {
-        (false, false)
-    } else if local_synced {
-        (true, false)
-    } else {
-        (false, true)
-    }
 }
 
 fn table_of(entity_type: &str) -> Option<&'static str> {
@@ -321,20 +242,6 @@ async fn mark_local_synced(store: &LocalStore, entity_type: &str, id: &str, new_
         .await
         .map_err(|e| e.to_string())?;
     Ok(())
-}
-
-fn project_id_from_storage_key(key: &str) -> Option<String> {
-    let mut parts = key.split('/');
-    let first = parts.next()?;
-    if first == "p" {
-        parts.next().filter(|s| !s.is_empty()).map(|s| s.to_string())
-    } else {
-        None
-    }
-}
-
-fn file_name_from_storage_key(key: &str) -> String {
-    key.rsplit('/').next().unwrap_or(key).to_string()
 }
 
 async fn pull_files(
@@ -681,24 +588,6 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/xml")
             .body(xml)
             .unwrap()
-    }
-
-    #[test]
-    fn merge_prefers_higher_version_and_later_timestamp() {
-        assert_eq!(decide_merge(1, 100, true, 2, 90), (true, false));
-        assert_eq!(decide_merge(3, 100, false, 2, 90), (false, false));
-        assert_eq!(decide_merge(2, 100, false, 2, 200), (true, false));
-        assert_eq!(decide_merge(2, 200, false, 2, 100), (false, false));
-        assert_eq!(decide_merge(2, 100, true, 2, 100), (true, false));
-    }
-
-    #[test]
-    fn key_layout_is_stable() {
-        assert_eq!(object_key("cms/v1/", "project", "p1"), "cms/v1/objects/project/p1.json");
-        assert_eq!(file_key("cms/v1", "p/p1/2026-12/a.pdf"), "cms/v1/files/p/p1/2026-12/a.pdf");
-        assert_eq!(manifest_key("cms/v1"), "cms/v1/manifest.json");
-        assert_eq!(project_id_from_storage_key("p/p1/2026-12/a.pdf").as_deref(), Some("p1"));
-        assert_eq!(project_id_from_storage_key("signed/a.pdf"), None);
     }
 
     #[tokio::test]

@@ -786,6 +786,19 @@ pub async fn sync_status(
     )))
 }
 
+pub async fn local_backup(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<Value>>, ApiError> {
+    let store = require_local(&state, &headers)?;
+    let rid = request_id_from_headers(&headers);
+    let _auth = authenticate_local(&store, &headers, &Method::POST).await?;
+    let info = crate::local::backup::create_backup(&store)
+        .await
+        .map_err(|e| ApiError::internal(format!("本地备份失败: {}", e), rid.clone()))?;
+    Ok(Json(ApiResponse::ok_with_request_id(info, rid)))
+}
+
 // ---------- UI bootstrap stubs ----------
 
 pub async fn unread_count(headers: HeaderMap) -> Json<ApiResponse<Value>> {
