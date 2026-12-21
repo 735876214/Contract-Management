@@ -97,6 +97,50 @@ services:
       timeout: 3s
       retries: 20
 
+  # MinIO 对象存储（可选，2026-12-20）：只有显式 --profile minio 才启动（默认 local 盘，不参与）。
+  # 用法：docker compose -f docker-compose.dev.yml --profile minio up -d
+  #       然后在 server 容器里设 STORAGE_DRIVER=minio（见 server.environment 的注释）。
+  minio:
+    profiles: ["minio"]
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: cms-minio-dev
+    init: true
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: cms
+      MINIO_ROOT_PASSWORD: cms-minio-dev
+    ports:
+      - "9000:9000"            # S3 API：宿主机可用 http://localhost:9000
+      - "9001:9001"            # 控制台：http://localhost:9001（账号 cms / 口令见本文件 MINIO_ROOT_PASSWORD）
+    volumes:
+      - minio-dev:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # 一次性建桶（--profile minio 才跑）
+  minio-init:
+    profiles: ["minio"]
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    container_name: cms-minio-init-dev
+    init: true
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    environment:
+      MINIO_ROOT_USER: cms
+      MINIO_ROOT_PASSWORD: cms-minio-dev
+      MINIO_BUCKET: cms-files
+    command:
+      - >
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+        mc mb --ignore-existing local/$$MINIO_BUCKET &&
+        mc anonymous set none local/$$MINIO_BUCKET
+
   server:
     image: node:24              # 完整版（含 openssl）：prisma generate 需要；与 CI 的 node 24 对齐（.mts 测试必需）
     container_name: cms-server-dev
@@ -123,6 +167,13 @@ services:
       JWT_SECRET: "dev-only-secret-do-not-use-in-production"
       JWT_EXPIRES_IN: "7d"
       UPLOAD_DIR: "/data/uploads"
+      # 存储驱动：默认 local（本地盘）。要用 MinIO 时：`--profile minio up -d` 后把这里改成 minio
+      # （或 docker compose run -e STORAGE_DRIVER=minio ...）；下面几个是 MinIO 的容器内地址。
+      STORAGE_DRIVER: "${STORAGE_DRIVER:-local}"
+      MINIO_ENDPOINT: "http://minio:9000"
+      MINIO_ACCESS_KEY: "cms"
+      MINIO_SECRET_KEY: "cms-minio-dev"
+      MINIO_BUCKET: "cms-files"
       # 默认不配（vite 把 /api 代理到本服务，同源）。要用独立源的页面联调时临时填
       # CORS_ORIGINS: "http://localhost:5174"
       DEFAULT_ADMIN_USERNAME: "admin"
@@ -209,3 +260,4 @@ volumes:
   pgdata-dev:
   server-node-modules:
   web-node-modules:
+  minio-dev:

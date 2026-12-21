@@ -6,7 +6,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { StorageService } from '../../common/services/storage.service';
 import { ProjectAccessService } from '../../common/services/project-access.service';
 import { JwtUser } from '../../common/decorators/user.decorator';
-import { projectIdOfStorageKey } from '../../common/utils/storage-keys';
+import { projectIdOfStorageKey, storageKeyFromWildcardParam } from '../../common/utils/storage-keys';
 import { resolveLegacyKeyOwner } from './legacy-key-owner';
 
 /**
@@ -33,13 +33,18 @@ export class FileServeController {
 
   // 通配键（含 `/` 的多段路径，如 p/<projectId>/xxx.pdf）。
   // Nest 12 底层升级到 path-to-regexp v8：旧写法 `:key(*)` 已不再支持（会抛 PathError 致启动崩溃），
-  // 新语法用命名通配 `{*key}`（可选通配，覆盖范围与旧 `(*)` 一致）。@Param('key') 仍拿到完整相对键。
+  // 新语法用命名通配 `{*key}`。⚠️ path-to-regexp v8 的通配捕获是**数组**（Express 的 req.params.key = ['p','<pid>','2026-12','x.pdf']），
+  // 而 Nest 的 @Param('key') 会把它 String() 成 **逗号拼接** 的 'p,<pid>,2026-12,x.pdf' —— 不是相对键，
+  // projectIdOfStorageKey 会判成「无项目归属」→ 403（2026-12-20 本地 docker 验证发现）。
+  // 修复：从 req.params.key 取原始数组，用 '/' 拼回相对键。
   @Get('{*key}')
   async serve(@Param('key') key: string, @Req() req: Request, @Res() res: Response) {
-    await this.assertOwnership(key, req);
-    const buffer = await this.storage.read(key);
-    const total = buffer.length;
-    res.setHeader('Content-Type', contentTypeOf(key));
+    const raw = (req.params as Record<string, unknown>)?.key;
+    const normalizedKey = storageKeyFromWildcardParam(raw, key);
+    await this.assertOwnership(normalizedKey, req);
+    // 先只要大小：Range 请求只读需要的字节（对象存储走 S3 Range 头，不回整包）
+    const total = await this.storage.size(normalizedKey);
+    res.setHeader('Content-Type', contentTypeOf(normalizedKey));
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'private, max-age=0');
     /**
@@ -50,6 +55,12 @@ export class FileServeController {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
 
+    if (total === null) {
+      // 走原来的 read() 让它抛 400（"文件不存在或已被清理"），经 AllExceptionsFilter 统一包成信封
+      await this.storage.read(normalizedKey);
+      return;
+    }
+
     const range = parseRange(req.headers.range, total);
     if (range === 'invalid') {
       res.status(416);
@@ -59,13 +70,15 @@ export class FileServeController {
     }
     if (range) {
       const { start, end } = range;
+      const chunk = await this.storage.readRange(normalizedKey, start, end);
       res.status(206);
       res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
       res.setHeader('Content-Length', String(end - start + 1));
-      res.end(buffer.subarray(start, end + 1));
+      res.end(chunk);
       return;
     }
-    res.setHeader('Content-Length', String(total));
+    const buffer = await this.storage.read(normalizedKey);
+    res.setHeader('Content-Length', String(buffer.length));
     res.end(buffer);
   }
 

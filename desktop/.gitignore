@@ -1,0 +1,9 @@
+# Tauri 构建产物 / 生成物
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# 依赖
+node_modules/
+
+# 本地 outbox 库（如放仓库内）
+*.db

@@ -60,6 +60,10 @@ const SystemUsersPage = lazy(() => import('@/pages/System').then((m) => ({ defau
 const SystemRolesPage = lazy(() => import('@/pages/System').then((m) => ({ default: m.SystemRolesPage })));
 const SystemParamsPage = lazy(() => import('@/pages/System').then((m) => ({ default: m.SystemParamsPage })));
 const SystemLogsPage = lazy(() => import('@/pages/System').then((m) => ({ default: m.SystemLogsPage })));
+// 离线同步冲突中心（P3）：离线写回放的版本冲突 / 归档锁冲突，人工裁决
+const OfflineConflicts = lazy(() => import('@/pages/OfflineConflicts').then((m) => ({ default: m.OfflineConflicts })));
+// 离线队列（P7 · 桌面端）：本地 SQLite outbox —— 仅 Tauri 内可用（非 Tauri 显示「仅桌面客户端」）
+const OfflineOutbox = lazy(() => import('@/pages/OfflineOutbox').then((m) => ({ default: m.OfflineOutbox })));
 // 采购管理（批次一：采购模板 + 七个阶段模块）
 const ProcurementTemplates = lazy(() => import('@/pages/Procurement/Templates').then((m) => ({ default: m.ProcurementTemplates })));
 const ProcurementInitiate = lazy(() => import('@/pages/Procurement/Initiate').then((m) => ({ default: m.Initiate })));
@@ -179,6 +183,10 @@ export const routes: RouteObject[] = [
       { path: 'cost/labor-receiving', element: perm('/cost/labor-receiving', <CostLaborReceiving />) },
       { path: 'cost/profit-loss', element: perm('/cost/profit-loss', <CostProfitLoss />) },
       { path: 'archive', element: perm('/archive', <Archive />) },
+      // 冲突中心（P3）：离线同步的冲突链列表 + 裁决
+      { path: 'offline/conflicts', element: perm('/offline/conflicts', <OfflineConflicts />) },
+      // 离线队列（P7 · 桌面端 outbox）
+      { path: 'offline/outbox', element: perm('/offline/outbox', <OfflineOutbox />) },
       { path: 'ai/assistant', element: perm('/ai/assistant', <AiAssistant />) },
       // 结算/付款异常预警（课题 6-9）：独立页，入口在侧边栏「结算异常预警」
       { path: 'ai/anomaly', element: perm('/ai/anomaly', <AnomalyPanel />) },

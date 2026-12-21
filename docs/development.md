@@ -81,7 +81,9 @@ curl -s localhost:3000/api/health                   # 看 redis / redisBackend �
 | `JWT_SECRET` | `cms-super-secret-key` | 生产必改（`openssl rand -base64 48`） |
 | `JWT_EXPIRES_IN` | `7d` | Token 有效期 |
 | `PORT` | `3000` | 后端端口 |
-| `UPLOAD_DIR` | `./uploads` | 上传目录（静态映射 `/api/files`） |
+| `UPLOAD_DIR` | `./uploads` | 上传目录（本地磁盘模式 `STORAGE_DRIVER=local` 时的落盘根；`/api/files` 由 `FileServeController` 鉴权代理，不是静态映射） |
+| `STORAGE_DRIVER` | `local` | 存储驱动：`local`（本地磁盘，默认）或 `minio`（对象存储）。见 [local-storage-structure.md](local-storage-structure.md) §10 |
+| `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | — / — / — / `cms-files` | `STORAGE_DRIVER=minio` 时必填（缺则启动 fail-fast）；另有 `MINIO_REGION`、`MINIO_FORCE_PATH_STYLE` |
 | `DEFAULT_ADMIN_USERNAME/PASSWORD` | `admin`/（未设则随机生成并打印一次；生产未设则拒绝播种） | 空库启动自动建管理员 |
 | `REDIS_URL` | 未设 | **可选**连接串（dev compose 已给 `redis://redis:6379/0`）；未设 → 进程内后端 |
 | `REDIS_KEY_PREFIX` | `cms:` | 与其它系统共用同一 Redis 实例时用来隔离键空间 |
@@ -122,7 +124,7 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
 | server | `npm run start:dev` | 开发热重载 |
 | server | `npm run start:prod` | `node dist/src/main` |
 | server | `npm run seed` | 写入演示数据（字典/角色/项目/合同/…） |
-| server | `npm run test` | node:test **纯函数单测**（150 个 spec，无 DB，**CI 门禁**） |
+| server | `npm run test` | node:test **纯函数单测**（157 个 spec，无 DB，**CI 门禁**） |
 | server | `npm run test:int` | **DB 集成测试**（50 个 spec，需 `DATABASE_URL` 指向测试库，**CI 门禁**） |
 | server | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，见 §7「静态门禁」） |
 | web | `npm run lint` | **ESLint 静态门禁**（0 error / 0 warning，预算已收到 0） |
@@ -218,7 +220,14 @@ NAS 上实际生效的那份在 `deploy/nas/`（与该目录的 `.env` 一起被
   | `test/storageKeys.spec.mts` | 存储键纯逻辑（相对键规范化 / 越权路径 `..`·绝对路径拦截 / 绝对路径与对外 URL） |
   | `test/storageUrl.spec.mts` | **文件引用归一化**：相对键 / `/api/files/...` / 完整 URL / 双前缀 → 相对键；绝对路径与 `..` 保留以交给安全校验 |
   | `test/storageAudit.spec.mts` | **本地文件审计（只读）**：missing / orphans / duplicates / invalid 分类与计数；空引用跳过；文件键归一 |
-  | `test/uploadRules.spec.mts` | **上传类型规则**：拦截 html/svg/js/exe 等可执行/可脚本类型；pdf/office/图片/压缩包/dwg 等业务格式放行 |
+  | `test/storageMinio.spec.mts` | **MinIO 对象存储纯函数层**：env → 配置（缺省值/必填 fail-fast/forcePathStyle 开关）· S3「不存在」判定只认 404/NotFound（5xx/超时/凭证错不算，防 exists 把故障报成缺失）· 键扩展名 → Content-Type 与 FileServeController 的 MIME 表一致 |
+  | `test/offlineEntity.spec.mts` | **离线可写白名单 + delegate 名 + 归档锁关联**：`isOfflineEntity` 白名单（有 version 的业务实体才可离线写；日志/系统表不在列）· 无重复 · `delegateNameOf`（Prisma model 名 → camelCase delegate）· `contractIdOf`（实体 → 所属合同：Contract 自身 id / contractId / ReceiptOrder 的 materialContractId） |
+| `test/cookieSecure.spec.mts` | **文件 Cookie Secure 判定 · 离线同步 P6**（`server/src/common/cookie-secure.ts`）：`parseCookieSecureMode` 认 true/false/auto 与 1/0/on/off/yes/no（其余回落 auto）· `isHttpsRequest` 看 `req.secure` 或 `x-forwarded-proto` 最左格为 https · `decideCookieSecure` 默认按请求协议（**回归：production + 明文 HTTP 不再强塞 Secure**）· `CMS_COOKIE_SECURE=true` 强制 Secure / `=false` 强制不 Secure · `describeCookieSecurePolicy` 三种描述 |
+| `test/offlineOutboxUi.spec.mts` | **离线同步 P7 · 桌面 outbox UI 纯函数**（`web/src/utils/offlineOutboxUi.ts`）：`outboxStatusMeta` PENDING/SENT/FAILED → 颜色/文案（未知原样）· `describeOutboxSummary` 一句人话 · `canRetryOutbox` 只有 FAILED 可重试 · `countOutbox` 按状态计数 · `formatOutboxClientAt` 毫秒→本地时间（非法 → —）· `filterOutboxByStatus` 空/ALL/`__ALL__` = 全部 · `sortOutboxForDisplay` 待发→失败→已发、同组 clientAt 升序 |
+| `test/offlineOutbox.spec.mts` | **离线同步 P5 · 桌面 outbox 前端纯函数**（`web/src/utils/offlineOutbox.ts`）：normalizeOp 只认 UPDATE/CREATE/DELETE · makeIdempotencyKey 段命名 `deviceId:entityType:entityId:nonce` · toEnqueueIntent 草稿→LocalIntent（payload JSON 串、PENDING、非法 op 抛错）· localStatusFor APPLIED/CONFLICT→SENT 其余→FAILED · orderPending clientAt 升序同刻 id 升序 · clockFields 未校准/已校准 · 非 Tauri 环境 tauriInvoke 返回 null · toWireIntent payload 解回对象 · matchResults 按 idempotencyKey 对回 |
+| `test/offlineClock.spec.mts` | **离线同步 P4 时钟校验组装**：`judgeClock` 合并「偏差 > 5min SKEW / 同设备 clientAt 回退 REGRESSED / 未校准 UNCALIBRATED」三种可疑原因 · 多因同时命中都列出 · `effectiveDefaultPick` 可疑 → 强制 `PICK_MANUAL`，否则 clientAt 更晚者胜 |
+| `test/offlineKernel.spec.mts` | **离线冲突判定内核 + 占位锁**（Rust `cms-offline` ↔ TS 参考实现逐例相等）：整行冲突判定 `judge`（`serverVersion===baseVersion` 才 OK）· 默认选边 `pickDefault`（**客户端时钟** clientAt 更晚者胜，同刻→强制人工）· 时钟可疑 `clockSuspicious`（偏差 > 容忍值）· 单调性 · round/最后一条 · 幂等命中 · 占位锁 `claimState`（FREE/OWNED/HELD）· `claimAlive` · `claimRenewExpiresAt` |
+| `test/uploadRules.spec.mts` | **上传类型规则**：拦截 html/svg/js/exe 等可执行/可脚本类型；pdf/office/图片/压缩包/dwg 等业务格式放行 |
   | `test/importTemplateCascade.spec.ts` | **导入模板级联下拉**（2026-10-18）：命名区域名合法化（非法字符→`_`、中文保留）· `INDIRECT` 区域名 = 前缀_父级 · 同名子选项跨父级各自成组不去重 · 真实 xlsx 序列化读回逐项断言 |
   | `test/milestone.spec.mts` | **履约节点逾期派生**（四域扩展按需项 2026-10-18）：到期日当天不逾期、过期未完成=逾期 · DONE/SKIPPED 不逾期 · 无/非法 planDate 不逾期 |
   | `test/templatePlaceholderSyntax.spec.mts` | **种子模板占位符语法漂移锁**（`prisma/seed.ts` 与模板文件不得出现单花括号；内容能被渲染器吃干净） |
@@ -554,7 +563,7 @@ docker compose up -d
 bash scripts/nas-deploy.sh
 ```
 
-- 单容器镜像 `ghcr.io/735876214/cms-single` 由 CI 构建：push `main` / tag `v*` 触发，
+- 单容器镜像 `ghcr.io/stromboid/cms-single` 由 CI 构建：push `main` / tag `v*` 触发，
   **仅 linux/amd64**，输出 `latest` 与 `sha-<sha>` 两种 tag。
 - 镜像内 `nginx.conf` 托管前端并把 `/api` 反代到同容器后端；`start.sh` 用 bash `wait -n`
   实现「任一进程退出即整体退出」由重启策略自愈。
@@ -580,9 +589,9 @@ bash scripts/nas-deploy.sh
   把一批文件里所有 `（` 替换成了别的字（连"压缩多余空格"的正则也把行首 2 空格缩进一起压掉，
   12 个文件被整体改写）。恢复正常的方式是 `git show HEAD:<路径> > <路径>`（比 `git checkout --` 更不容易被权限拦），
   然后用 Edit 重做。
-- **推送只走 SSH**：`git push git@github.com:735876214/Contract-Management.git main`
+- **推送只走 SSH**：`git push git@github.com:Stromboid/Contract-Management.git main`
   （本机 HTTPS 的 POST 被阻断）。推完 `git status` 可能仍显示 `ahead 1`，需用同址
-  `git fetch git@github.com:735876214/Contract-Management.git main:refs/remotes/origin/main` 复核远端。
+  `git fetch git@github.com:Stromboid/Contract-Management.git main:refs/remotes/origin/main` 复核远端。
 - **Prisma 命令的非交互姿势**：`prisma migrate dev` 在非交互 shell 直接拒绝。改完 schema 生成迁移用
   ``bash
   npx prisma migrate diff --from-migrations prisma/migrations \

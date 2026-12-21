@@ -1,0 +1,12 @@
+[package]
+name = "cms-domain"
+version = "0.1.0"
+edition = "2021"
+description = "CMS 领域契约、统一响应包、状态常量与业务原语（前后端/多端共享）"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+cms-calc = { path = "../cms-calc" }
+
+[dev-dependencies]
+serde_json = "1"

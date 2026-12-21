@@ -1,0 +1,20 @@
+[package]
+name = "cms-ffi"
+version = "0.1.0"
+edition = "2021"
+description = "CMS 多平台 FFI 接口边界预留（供未来 HarmonyOS NAPI / macOS C-FFI 接入，暂不构建产物）"
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+default = []
+# 未来接入 HarmonyOS (ohos-rs / napi-ohos) 时启用
+ohos = []
+# 未来接入 macOS Swift/ObjC 桥接时启用
+macos = []
+
+[dependencies]
+cms-outbox = { path = "../cms-outbox" }
+cms-offline = { path = "../cms-offline" }
+serde_json = "1"

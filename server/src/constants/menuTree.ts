@@ -139,6 +139,10 @@ const CORE_MENU_TREE: MenuNode[] = [
   { key: 'statistics', label: '统计报表', icon: 'BarChartOutlined', path: '/statistics', permission: 'dashboard:view' },
   // 项目资料归档（附件需求 2026-10-17）：按需求目录树一键打包 ZIP
   { key: 'archive', label: '项目资料归档', icon: 'FolderOpenOutlined', path: '/archive', permission: 'archive:view' },
+  // 离线同步冲突中心（P3，2026-12-20）：离线写回放时的版本冲突 / 归档锁冲突，人工裁决
+  { key: 'offline-conflicts', label: '冲突中心', icon: 'WarningOutlined', path: '/offline/conflicts', permission: 'offline:view' },
+  // 离线队列（P7，2026-12-20）：桌面端本地 SQLite outbox（仅 Tauri 内可用；浏览器里显示「仅桌面客户端」）
+  { key: 'offline-outbox', label: '离线队列', icon: 'SyncOutlined', path: '/offline/outbox', permission: 'offline:view' },
   {
     key: 'base',
     label: '基础信息管理',

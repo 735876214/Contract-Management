@@ -1,0 +1,94 @@
+# GitHub Actions：Rust 工作区单测 + Tauri 桌面端测试 + Windows NSIS 安装包自动编译
+#
+# 触发：push 到 main / 打 v* 标签 / PR 到 main / 手动 Run workflow。
+# 与 build.yml（NestJS+Web+MCP+Docker）互补：本 workflow 专注 Rust 重写底座与桌面包，
+# 使用 desktop/installer/build-installer.ps1（cargo build --release + makensis 直编），
+# 不依赖 Tauri CLI 的 WiX 在线下载。
+name: Build Rust Desktop Installer
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> rust/target
+            desktop/src-tauri -> desktop/src-tauri/target
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+
+      - name: Build web（供 Tauri frontendDist 嵌入）
+        working-directory: web
+        run: npm run build
+
+      - name: Rust workspace tests
+        working-directory: rust
+        run: cargo test --workspace
+
+      - name: Desktop shell tests
+        working-directory: desktop/src-tauri
+        run: cargo test
+
+      - name: Ensure NSIS (makensis)
+        shell: pwsh
+        run: |
+          $has = (Get-Command makensis -ErrorAction SilentlyContinue) -or
+                 (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe') -or
+                 (Test-Path 'C:\Program Files\NSIS\makensis.exe')
+          if (-not $has) {
+            choco install nsis -y --no-progress
+          }
+
+      - name: Build cms-server (release)
+        working-directory: rust
+        run: cargo build --release -p cms-server
+
+      - name: Build Windows installer (direct NSIS)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1 -SkipWebBuild
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cms-windows-installer
+          path: desktop/installer/dist/*.exe
+          if-no-files-found: error
+
+      - name: Upload cms-server artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cms-server-windows-x64
+          path: rust/target/release/cms-server.exe
+          if-no-files-found: error

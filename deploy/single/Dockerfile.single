@@ -11,11 +11,18 @@
 #
 # 构建（本地验证）：
 #   docker build -f deploy/single/Dockerfile.single -t cms-single:local .
-# 或由 CI（.github/workflows/build.yml）推送到 ghcr.io/735876214/cms-single:latest
+# 或由 CI（.github/workflows/build.yml）推送到 ghcr.io/stromboid/cms-single:latest
 # ============================================================================
 
 # ---------- 后端：全量依赖 ----------
 FROM node:20-slim AS backend-deps
+# 可选：npm registry 镜像源（构建机连 registry.npmjs.org 不稳时用 --build-arg 指定，如 https://registry.npmmirror.com）
+ARG npm_config_registry
+ENV npm_config_registry=${npm_config_registry:-https://registry.npmjs.org/}
+# 可选：prisma 引擎下载镜像（构建机连 binaries.prisma.sh 不稳时用 --build-arg 指定）
+#   例：https://registry.npmmirror.com/-/binary/prisma
+ARG PRISMA_ENGINES_MIRROR
+ENV PRISMA_ENGINES_MIRROR=${PRISMA_ENGINES_MIRROR}
 WORKDIR /app/server
 # 依赖锁定：仓库统一用 npm（package-lock.json + `npm ci`），不再使用 pnpm。
 # 2026-10 统一的原因：此前 package.json 声明 pnpm@12.3.4 且留有 pnpm-lock.yaml，
@@ -38,6 +45,10 @@ RUN ./node_modules/.bin/prisma generate \
 
 # ---------- 后端：生产依赖（含 prisma CLI，启动时 migrate deploy 必需） ----------
 FROM node:20-slim AS backend-proddeps
+ARG npm_config_registry
+ENV npm_config_registry=${npm_config_registry:-https://registry.npmjs.org/}
+ARG PRISMA_ENGINES_MIRROR
+ENV PRISMA_ENGINES_MIRROR=${PRISMA_ENGINES_MIRROR}
 WORKDIR /app/server
 # node:20-slim 不带 openssl/libssl → prisma generate 会误判为 debian-openssl-1.1.x，
 # 而运行镜像装了 openssl 3.0，目标不一致会让运行期所有 DB 查询报 "could not locate the Query Engine"。
@@ -88,6 +99,8 @@ RUN set -eux; \
 
 # ---------- 前端：构建 ----------
 FROM node:20-slim AS frontend-build
+ARG npm_config_registry
+ENV npm_config_registry=${npm_config_registry:-https://registry.npmjs.org/}
 WORKDIR /app/web
 # 共享计算引擎 `@cms/calc` 是 web 的 `file:` 依赖：npm ci 前需要 package.json 就位，
 # 装完之后再把源码/产物补全（vite 与 tsc 都从 node_modules 解析，不再读 web/ 之外的相对路径）。

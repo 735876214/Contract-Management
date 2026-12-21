@@ -1,0 +1,10 @@
+[package]
+name = "cms-outbox"
+version = "0.1.0"
+edition = "2021"
+description = "CMS 跨平台本地离线队列（SQLite outbox），供桌面端与鸿蒙 FFI 共用"
+
+[dependencies]
+# 与 sqlx 0.8.6（sqlx-sqlite → libsqlite3-sys ^0.30.1）保持同版本的 native sqlite3 链接，避免双份 sqlite3 链接冲突
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }

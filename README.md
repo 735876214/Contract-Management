@@ -106,17 +106,19 @@ server/src/
   `/app/packages/calc` 时 npm 建的软链是断的，src 里所有 `@cms/calc/*` 全部报错。
   另外**改过挂载必须 `up -d` 重建容器**：`restart` 只重启进程，不会应用新挂载
   （2026-11-24 实测，旧容器里根本没有 `/packages/calc`）。
-- **本地文件存储**：默认落 `server/uploads`，由 `/api/files/**` 静态映射；
-  **落盘统一走 `server/src/common/services/storage.service.ts`（`StorageService`）**。
+- **文件存储（双驱动）**：默认落 `server/uploads`（`STORAGE_DRIVER=local`，行为不变）；
+  设 `STORAGE_DRIVER=minio` 后附件对象存 MinIO 桶（对象名 = 同一套相对键，对外仍走 `/api/files/<key>`）。
+  **落盘统一走 `server/src/common/services/storage.service.ts`（`StorageService`）**，
+  MinIO 实现见 `server/src/common/services/storage.minio.ts`（`MinioStorageService`）。
   通用上传经 `save()` 落盘（单文件 ≤50MB、单请求 ≤10 个，拒绝 html/svg/js/exe 等危险类型）。
-  **本项目附件只存本地，不引入对象存储**；目录结构、数据库字段映射、生命周期与只读审计脚本
-  见 [docs/local-storage-structure.md](docs/local-storage-structure.md)。
+  目录结构、数据库字段映射、生命周期、只读审计脚本与对象存储模式见
+  [docs/local-storage-structure.md](docs/local-storage-structure.md) §10。
 
 更多说明见 `docs/` 目录。
 
 ## Docker 部署
 
-镜像由 GitHub Actions 在 push 到 `main`（或打 `v*` 标签）时自动构建并推送到 `ghcr.io/735876214/cms-single`
+镜像由 GitHub Actions 在 push 到 `main`（或打 `v*` 标签）时自动构建并推送到 `ghcr.io/stromboid/cms-single`
 （目前是**私有包**：NAS 上要么先 `docker login ghcr.io -u <用户名>` 用带 `read:packages` 的 PAT 登录后拉取，
 要么用 `docker compose up -d --build` 本地构建兜底）；每次推送同时产出 `latest` 与 `sha-<commit sha>` 两种 tag。
 
@@ -143,6 +145,32 @@ docker compose up -d
 对外端口 `9080`（被占用就改 `.env` 里的 `CMS_PORT`）；PostgreSQL 数据与上传附件分别落在
 compose 里指定的两个 NAS 绝对路径（bind mount，NAS 文件管理器直接可见、可纳入 NAS 备份计划），
 容器重建不丢数据。
+
+### 可选 · HTTPS（离线同步 P6）
+
+默认部署是明文 HTTP。文件 Cookie（`cms_token`，httpOnly，给 `/api/files/**` 与导出 GET 下载用）的
+Secure 标志默认**按请求协议**：HTTPS 才带 Secure。**之前 `NODE_ENV=production` 无条件强塞 Secure
+→ 明文 HTTP 下浏览器丢掉 Cookie → 下载/导出 401「登录失效」的坑已修**（`server/src/common/cookie-secure.ts`
+的 `decideCookieSecure`）。三种 HTTPS 姿势任选：
+
+1. **NAS 反向代理终止 TLS**（推荐）——让反代传 `X-Forwarded-Proto: https`
+   （nginx: `proxy_set_header X-Forwarded-Proto $scheme;`）→ auto 判对，不用改任何变量。
+   反代终止 TLS 但不传该头：在 `.env` 设 `CMS_COOKIE_SECURE=true` 强制 Secure。
+2. **容器内建 HTTPS**——`bash scripts/gen-selfsigned-cert.sh <目录> <主机名或IP>` 生成自签证书，
+   `.env` 设 `CMS_TLS_DIR=<目录>`、`CMS_TLS_CERT=/certs/fullchain.pem`、`CMS_TLS_KEY=/certs/privkey.pem`、
+   `CMS_HTTPS_PORT=9443` → `docker compose up -d` → `https://<主机>:9443`（nginx 8443 TLS 终止）。
+3. **显式开关** `CMS_COOKIE_SECURE=true|false|auto`（默认 auto；false 仅限本地调试）。
+
+> 自签证书浏览器会提示「不受信任」；正式对外请用 Let's Encrypt 或 NAS 自带证书。启用 HTTPS 后
+> 统一用 https 访问（nginx 全站带 `Strict-Transport-Security`，浏览器会用 HSTS 把该 host 的
+> http 自动升级成 https）。
+
+**可选 · MinIO 对象存储**：`docker-compose.yml` 里已带 `minio` 服务（`minio/minio`，数据落
+`${MINIO_DATA_DIR:-/volume1/docker/cms/minio}`）与一次性的 `minio-init`（建桶 `cms-files`）。
+默认 `STORAGE_DRIVER=local` 走本地盘；要切对象存储就在 `.env` 里设
+`STORAGE_DRIVER=minio`、`MINIO_ACCESS_KEY`、`MINIO_SECRET_KEY`（`docker compose up -d` 后生效），
+再用 `node server/scripts/storage-to-minio.mjs --apply` 把存量文件搬进桶，
+`storage-audit.mjs --s3` 对账。细节与回退见 [docs/local-storage-structure.md](docs/local-storage-structure.md) §10。
 容器设置 `restart: unless-stopped`、`healthcheck`、`init: true`，被平台回收后会自动重启并正确回收僵尸进程。
 
 首次启动（空库）会自动创建一个默认管理员账号 `admin`（口令由 `.env` 的 `DEFAULT_ADMIN_PASSWORD` 注入；未配置时由启动日志随机生成并打印一次），以及默认项目
@@ -176,7 +204,7 @@ docker compose pull && docker compose up -d     # 升级前建议先跑一次备
 本地构建（镜像不可访问时的兜底，仓库根目录执行；compose 已内置 `build:` 段）：
 
 ```bash
-docker compose up -d --build    # 构建并启动，产出同一个 ghcr.io/735876214/cms-single:latest tag
+docker compose up -d --build    # 构建并启动，产出同一个 ghcr.io/stromboid/cms-single:latest tag
 ```
 
 内部 `start.sh` 让后端与 nginx 任一进程退出即整体退出，由重启策略自愈。

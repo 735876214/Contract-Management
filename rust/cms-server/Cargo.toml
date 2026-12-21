@@ -1,0 +1,30 @@
+[package]
+name = "cms-server"
+version = "0.1.0"
+edition = "2021"
+description = "CMS Rust 后端前门（Axum + SQLx），渐进式接管 /api 路由并反代未迁模块"
+
+[dependencies]
+axum = "0.7"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "json", "chrono"] }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+cms-domain = { path = "../cms-domain" }
+cms-outbox = { path = "../cms-outbox" }
+cms-offline = { path = "../cms-offline" }
+cms-calc = { path = "../cms-calc" }
+cms-ffi = { path = "../cms-ffi" }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

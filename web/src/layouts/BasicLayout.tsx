@@ -14,6 +14,7 @@ import { useTabsStore } from '@/store/tabs';
 import { cacheKeyOf, editorIdOf, tabKeyOf, HOME_TAB_KEY } from '@/utils/tabs';
 import { TabScopeProvider, type TabScope } from './tabScope';
 import { TagsView } from './TagsView';
+import { OutboxIndicator } from '@/components/OutboxIndicator';
 
 const { Header, Content } = Layout;
 
@@ -175,6 +176,7 @@ export function BasicLayout() {
           <Space size={isMobile ? 8 : 16}>
             {/* ⚠️ Tooltip 必须放在 **Badge/Dropdown 的内侧**：这两者都会 clone 自己的 child 挂事件，
                 若把它们套在 Tooltip 外面，事件会挂在 Tooltip 上而不落到按钮，点击将静默失效。 */}
+            <OutboxIndicator />
             <Badge count={unread}>
               <Tooltip title="消息中心">
                 <Button type="text" aria-label="消息中心" icon={<BellOutlined />} onClick={() => navigate('/message')} />

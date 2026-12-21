@@ -54,6 +54,15 @@ const ALLOWED_DANGLING: Record<string, string[]> = {
   // 领用单位是多态（分包商 / 本项目 / 其他项目），无法用单值外键表达
   // supplyUnitId 同理：按 supplierType 指向 Supplier / Subcontractor / OtherProject / 项目
   ReceiptOrder: ['supplyUnitId', 'receivingUnitId'],
+  // ---- 离线同步（2026-12-20，P1）----
+  // projectId 同全仓：业务行必带做隔离，但不指向 Project 表（同 OperationLog / AiChatRun）
+  // entityId 是按 entityType 多态的源记录主键（同 AiEmbedding.refId，无法建单值外键）
+  // conflictId / groupId 是 ChangeIntent 自己的分组指针（不建 FK：删冲突不连锁删账本）
+  // userId / mineUserId 操作者弱关联；deviceId / holderDeviceId 设备标识（不是外键）
+  ChangeIntent: ['conflictId', 'deviceId', 'entityId', 'groupId', 'projectId', 'userId'],
+  ConflictChain: ['entityId', 'projectId'],
+  ConflictEntry: ['intentId', 'mineUserId'],
+  EditClaim: ['entityId', 'holderDeviceId', 'holderUserId', 'projectId'],
 };
 
 const SCHEMA_PATH = path.resolve(

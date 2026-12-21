@@ -41,9 +41,22 @@ derive_data_dir() {
 }
 DATA_DIR="$(derive_data_dir)"
 
+# MinIO 数据目录（仅 STORAGE_DRIVER=minio 时存在）：显式 MINIO_DATA_DIR > compose 的 minio /data 挂载 > 空（跳过）
+derive_minio_dir() {
+  if [ -n "${MINIO_DATA_DIR:-}" ]; then printf '%s' "${MINIO_DATA_DIR}"; return; fi
+  local compose="${CMS_DIR}/docker-compose.yml" host=""
+  if [ -f "${compose}" ]; then
+    # 只认 minio 服务里的 `- <宿主路径>:/data`（用 awk 只看 minio: 之后、下一个服务前那一段）
+    host="$(awk '/^  minio:/{f=1;next} f&&/^  [a-z]/{exit} f' "${compose}" | sed -n -E 's/^[[:space:]]*-[[:space:]]*([^:#[:space:]]+):\/data[[:space:]]*(#.*)?$/\1/p' | head -1)"
+  fi
+  printf '%s' "${host}"
+}
+MINIO_DATA_DIR="$(derive_minio_dir)"
+
 DATE="$(date +%F)"
 TODAY_DB="${BACKUP_DIR}/db/${DATE}"
 TODAY_FILES="${BACKUP_DIR}/files/${DATE}"
+TODAY_MINIO="${BACKUP_DIR}/minio/${DATE}"
 
 log() { echo "[$(date '+%F %T')] $*"; }
 
@@ -109,7 +122,7 @@ fi
 
 # ---------------- 3. 滚动清理（保留最近 RETAIN_DAYS 天；防呆：目录数 < 2 不清） ----------------
 PRUNED=0
-for sub in db files; do
+for sub in db files minio; do
   COUNT="$(ls -1 "${BACKUP_DIR}/${sub}" 2>/dev/null | grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || true)"
   if [ "${COUNT}" -ge 2 ]; then
     OLD="$(find "${BACKUP_DIR}/${sub}" -maxdepth 1 -mindepth 1 -type d -name '20*' -mtime +"${RETAIN_DAYS}" 2>/dev/null || true)"
@@ -121,5 +134,15 @@ for sub in db files; do
   fi
 done
 
+MINIO_OK=0
+if [ -d "${MINIO_DATA_DIR:-}" ] && [ -n "$(ls -A "${MINIO_DATA_DIR}" 2>/dev/null | head -1)" ]; then
+  mkdir -p "${TODAY_MINIO}"
+  M_PREV="$(ls -1 "${BACKUP_DIR}/minio" 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | grep -v "^${DATE}$" | sort | tail -1)"
+  if [ -n "${M_PREV}" ]; then M_LINK="--link-dest=${BACKUP_DIR}/minio/${M_PREV}"; else M_LINK=""; fi
+  rsync -a --delete ${M_LINK} "${MINIO_DATA_DIR}/" "${TODAY_MINIO}/"
+  MINIO_OK=1
+  log "MinIO 数据目录已备份：${MINIO_DATA_DIR} → ${TODAY_MINIO}（$(find "${TODAY_MINIO}" -type f | wc -l) 个文件）"
+fi
+
 # ---------------- 4. 日志 ----------------
-log "备份完成：${MODE} · db ${DB_SIZE} · files 新建 $(find "${TODAY_FILES}" -type f | wc -l) 个（硬链接复用 ${LINKED} 个）· 清理 ${PRUNED} 个过期目录"
+log "备份完成：${MODE} · db ${DB_SIZE} · files 新建 $(find "${TODAY_FILES}" -type f | wc -l) 个（硬链接复用 ${LINKED} 个）· minio ${MINIO_OK} · 清理 ${PRUNED} 个过期目录"

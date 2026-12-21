@@ -85,6 +85,8 @@ const CORE_PERMISSIONS: PermissionDef[] = [
   // AI 助手（2026-10-19）：view = 看入口与字段目录；use = 真正消耗配额的扫描与回填
   { code: 'ai:view', name: '查看 AI 助手', module: 'AI 助手' },
   { code: 'ai:use', name: '使用 AI 助手', module: 'AI 助手' },
+  // 离线同步冲突中心（P3）：看冲突列表/详情、裁决冲突
+  { code: 'offline:view', name: '查看离线同步冲突', module: '离线同步' },
 ];
 
 /**

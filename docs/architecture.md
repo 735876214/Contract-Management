@@ -347,7 +347,7 @@ postgres:16-alpine (容器 cms-postgres, 卷 = NAS 数据目录 bind mount, heal
         ▲ depends_on service_healthy
 redis:7-alpine (可选，容器 cms-redis；设 REDIS_URL 启用，否则后端自动降级进程内实现)
         ▲ depends_on（启用时）
-cms 单容器 (ghcr.io/735876214/cms-single):
+cms 单容器 (ghcr.io/stromboid/cms-single):
   node:20-slim 内 nginx(8080) ── 静态前端 + /api 反代 127.0.0.1:3000
   后端 Node(3000)，start.sh(tini/PID1; bash wait -n) 任一进程退出即整体退出 → restart 自愈
   对外 9080 → 容器 8080；上传落 NAS 附件目录（bind mount）
@@ -360,6 +360,6 @@ cms 单容器 (ghcr.io/735876214/cms-single):
 后端启动自动幂等 seed：`seedAdmin` → `seedDefaultProject` → `seedDictAndParams`。
 
 **CI/CD**：push `main`/`v*` → `.github/workflows/build.yml`（buildx，**仅 linux/amd64**，GHA 层缓存）
-→ 公开镜像 `ghcr.io/735876214/cms-single`（tag `latest` + `sha-<sha>`）→ NAS `docker compose pull`。
+→ 公开镜像 `ghcr.io/stromboid/cms-single`（tag `latest` + `sha-<sha>`）→ NAS `docker compose pull`。
 
 详见 [development.md](development.md) 与 [../README.md](../README.md)。

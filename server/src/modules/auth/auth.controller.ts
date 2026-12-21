@@ -5,6 +5,7 @@ import { AuthService } from './auth.service';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser, ClientIp, JwtUser } from '../../common/decorators/user.decorator';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { decideCookieSecure } from '../../common/cookie-secure';
 
 class LoginDto {
   @IsString()
@@ -84,18 +85,23 @@ export class AuthController {
 /**
  * 文件读取 Cookie（httpOnly）：`/api/files/**` 与 GET 下载链接无法携带 Authorization 头，
  * 由浏览器自动带上该 Cookie。**JwtStrategy 只对 GET 请求接受它**，POST/PUT/DELETE 仍必须 Bearer，
- * 避免引入 CSRF 面。生产 HTTPS 下自动加 Secure。
+ * 避免引入 CSRF 面。HTTPS 请求自动加 Secure。
  */
 function setFileCookie(res: Response, token: string): void {
   const req: any = res.req;
   /**
-   * 生产环境**强制 Secure**（2026-12-12 安全审计第 8 项）：生产一定是 HTTPS，不能因为反向代理
-   * 没传 `x-forwarded-proto`（或 `req.secure` 未经 trust proxy 判定）就把这个 7 天有效的下载
-   * Cookie 降级成可经明文 HTTP 传输的不安全 Cookie。非生产维持原推断（本地 http 调试需要能回传）。
+   * Secure 判定走 `common/cookie-secure.ts` 的纯函数（2026-12-20 · 离线同步 P6）：
+   * 原先是 `NODE_ENV=production` 就**无条件** Secure —— 但默认单容器部署是**明文 HTTP**
+   * （nginx 只 listen 8080），浏览器会直接丢掉 Secure Cookie → `/api/files/**`、
+   * `window.open` 导出的 GET 下载全部 401，症状像「登录失效」。
+   * 现在默认 auto：按本次请求协议（trust proxy=1 已采信 nginx 的 X-Forwarded-Proto）。
+   * 显式覆盖：`CMS_COOKIE_SECURE=true|false|auto`（true 用于反代终止 TLS 但不传 XFP 的部署）。
    * ⚠️ 有效期仍是 7 天：下载链接需长期可用是既定业务，不在本次加固范围内。
    */
-  const isProd = (process.env.NODE_ENV || '').toLowerCase() === 'production';
-  const secure = isProd || !!req?.secure || req?.headers?.['x-forwarded-proto'] === 'https';
+  const secure = decideCookieSecure(
+    { reqSecure: !!req?.secure, xForwardedProto: req?.headers?.['x-forwarded-proto'] },
+    process.env.CMS_COOKIE_SECURE,
+  );
   res.cookie('cms_token', token, {
     httpOnly: true,
     sameSite: 'lax',
