@@ -39,6 +39,26 @@ pub struct SyncReport {
     pub errors: Vec<String>,
 }
 
+/// 本地待同步实体快照（与具体数据库实现解耦）
+#[derive(Debug, Clone, PartialEq)]
+pub struct LocalSyncRecord {
+    pub entity_type: String,
+    pub id: String,
+    pub version: i64,
+    pub updated_at: i64,
+    pub synced: bool,
+    pub deleted: bool,
+    pub payload: Value,
+}
+
+/// 本地实体同步元数据（用于合并判定）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalSyncState {
+    pub version: i64,
+    pub updated_at: i64,
+    pub synced: bool,
+}
+
 pub fn object_key(prefix: &str, entity_type: &str, id: &str) -> String {
     format!("{}/objects/{}/{}.json", prefix.trim_matches('/'), entity_type, id)
 }
@@ -49,6 +69,27 @@ pub fn file_key(prefix: &str, storage_key: &str) -> String {
 
 pub fn manifest_key(prefix: &str) -> String {
     format!("{}/manifest.json", prefix.trim_matches('/'))
+}
+
+pub fn change_log_key(prefix: &str, device_id: &str, ts_ms: i64, entity_type: &str, id: &str) -> String {
+    format!(
+        "{}/changes/{}/{}-{}-{}.json",
+        prefix.trim_matches('/'),
+        device_id,
+        ts_ms,
+        entity_type,
+        id
+    )
+}
+
+pub fn conflict_key(prefix: &str, ts_ms: i64, entity_type: &str, id: &str) -> String {
+    format!(
+        "{}/conflicts/{}-{}-{}.json",
+        prefix.trim_matches('/'),
+        ts_ms,
+        entity_type,
+        id
+    )
 }
 
 pub fn strip_etag(e: &str) -> String {
@@ -126,6 +167,14 @@ mod tests {
         assert_eq!(object_key("cms/v1/", "project", "p1"), "cms/v1/objects/project/p1.json");
         assert_eq!(file_key("cms/v1", "p/p1/2026-12/a.pdf"), "cms/v1/files/p/p1/2026-12/a.pdf");
         assert_eq!(manifest_key("cms/v1"), "cms/v1/manifest.json");
+        assert_eq!(
+            change_log_key("cms/v1/", "dev-1", 12345, "project", "p1"),
+            "cms/v1/changes/dev-1/12345-project-p1.json"
+        );
+        assert_eq!(
+            conflict_key("cms/v1/", 12345, "contract", "c1"),
+            "cms/v1/conflicts/12345-contract-c1.json"
+        );
         assert_eq!(project_id_from_storage_key("p/p1/2026-12/a.pdf").as_deref(), Some("p1"));
         assert_eq!(project_id_from_storage_key("signed/a.pdf"), None);
         assert_eq!(file_name_from_storage_key("p/p1/2026-12/a.pdf"), "a.pdf");
