@@ -1,13 +1,13 @@
 //! CMS Rust 后端前门（Axum + SQLx）。
 //!
-//! 职责：
-//! 1. 统一 `/api` 前缀与 `x-request-id` 链路头；
-//! 2. 已迁移路由直接由 Rust 处理（health / meta / projects）；
-//! 3. 未迁移路由通过 [`proxy::proxy_to_upstream`] 透明反代至原 NestJS（Strangler-Fig）。
+//! 两种运行模式：
+//! 1. 云端前门模式（PostgreSQL + 反代原 NestJS）：已迁移路由由 Rust 处理，其余透明反代；
+//! 2. 本地独立模式（SQLite + 本地文件 + S3 同步 + 可选嵌入 web/dist）：桌面端独立运行，无需云端服务器。
 
 pub mod auth;
 pub mod config;
 pub mod handlers;
+pub mod local;
 pub mod proxy;
 
 use axum::body::Body;
@@ -15,7 +15,7 @@ use axum::extract::{DefaultBodyLimit, Request};
 use axum::http::{HeaderValue, Method};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use sqlx::PgPool;
 use std::time::Duration;
@@ -26,6 +26,7 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct AppState {
     pub pool: Option<PgPool>,
+    pub local: Option<local::store::LocalStore>,
     pub upstream_url: Option<String>,
     pub jwt_secret: Option<String>,
     pub http: reqwest::Client,
@@ -44,7 +45,24 @@ impl AppState {
             .expect("init reqwest client");
         Self {
             pool,
+            local: None,
             upstream_url,
+            jwt_secret,
+            http,
+        }
+    }
+
+    pub fn new_local(local_store: local::store::LocalStore) -> Self {
+        let jwt_secret = Some(local_store.jwt_secret.clone());
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(120))
+            .build()
+            .expect("init reqwest client");
+        Self {
+            pool: None,
+            local: Some(local_store),
+            upstream_url: None,
             jwt_secret,
             http,
         }
@@ -72,12 +90,72 @@ async fn request_id_middleware(mut req: Request<Body>, next: Next) -> Response {
 }
 
 pub fn build_router(state: AppState, cors_origins: &[String]) -> Router {
-    let api = Router::new()
+    let is_local = state.local.is_some();
+
+    let projects_route = if is_local {
+        get(handlers::projects::list_projects).post(local::handlers::create_project)
+    } else {
+        get(handlers::projects::list_projects)
+            .post(proxy::proxy_to_upstream)
+            .put(proxy::proxy_to_upstream)
+            .delete(proxy::proxy_to_upstream)
+            .patch(proxy::proxy_to_upstream)
+    };
+    let project_id_route = if is_local {
+        get(handlers::projects::get_project)
+            .put(local::handlers::update_project)
+            .delete(local::handlers::delete_project)
+    } else {
+        get(handlers::projects::get_project)
+            .put(proxy::proxy_to_upstream)
+            .delete(proxy::proxy_to_upstream)
+            .patch(proxy::proxy_to_upstream)
+    };
+
+    let mut api = Router::new()
         .route("/health", get(handlers::health::health))
         .route("/meta/rust", get(handlers::health::rust_info))
-        .route("/projects", get(handlers::projects::list_projects))
-        .route("/projects/:id", get(handlers::projects::get_project))
-        .fallback(proxy::proxy_to_upstream);
+        .route("/time", get(local::handlers::server_time))
+        .route("/projects", projects_route)
+        .route("/projects/:id", project_id_route);
+
+    if is_local {
+        api = api
+            .route("/auth/login", post(local::handlers::login))
+            .route("/auth/profile", get(local::handlers::profile))
+            .route("/auth/file-session", get(local::handlers::file_session))
+            .route("/auth/logout", post(local::handlers::logout))
+            .route("/auth/password", post(local::handlers::change_password))
+            .route("/suppliers", get(local::handlers::list_suppliers).post(local::handlers::create_supplier))
+            .route(
+                "/suppliers/:id",
+                get(local::handlers::get_supplier)
+                    .put(local::handlers::update_supplier)
+                    .delete(local::handlers::delete_supplier),
+            )
+            .route("/contracts", get(local::handlers::list_contracts).post(local::handlers::create_contract))
+            .route(
+                "/contracts/:id",
+                get(local::handlers::get_contract)
+                    .put(local::handlers::update_contract)
+                    .delete(local::handlers::delete_contract),
+            )
+            .route("/files/upload", post(local::handlers::upload_files))
+            .route("/files/*key", get(local::handlers::serve_file))
+            .route(
+                "/local/s3/config",
+                get(local::handlers::get_s3_config).put(local::handlers::put_s3_config),
+            )
+            .route("/local/s3/test", post(local::handlers::test_s3_config))
+            .route("/local/sync/run", post(local::handlers::run_sync_handler))
+            .route("/local/sync/status", get(local::handlers::sync_status))
+            .route("/notifications/unread-count", get(local::handlers::unread_count))
+            .route("/dict/options/:type_code", get(local::handlers::dict_options))
+            .route("/dict/options", get(local::handlers::dict_options_batch))
+            .route("/dict/items", get(local::handlers::dict_items));
+    }
+
+    let api = api.fallback(proxy::proxy_to_upstream);
 
     let mut router = Router::new()
         .nest("/api", api)
@@ -85,6 +163,11 @@ pub fn build_router(state: AppState, cors_origins: &[String]) -> Router {
         .layer(middleware::from_fn(request_id_middleware))
         .layer(TraceLayer::new_for_http())
         .with_state(state);
+
+    #[cfg(feature = "embed-web")]
+    {
+        router = router.fallback(local::web::serve_web);
+    }
 
     if !cors_origins.is_empty() {
         let cors = if cors_origins.iter().any(|o| o == "*") {
@@ -106,6 +189,11 @@ pub fn build_router(state: AppState, cors_origins: &[String]) -> Router {
     }
 
     router
+}
+
+/// 本地独立模式 Router（SQLite + 本地文件 + S3 同步）。
+pub fn build_local_router(local_store: local::store::LocalStore) -> Router {
+    build_router(AppState::new_local(local_store), &[])
 }
 
 #[cfg(test)]

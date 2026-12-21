@@ -64,6 +64,8 @@ const SystemLogsPage = lazy(() => import('@/pages/System').then((m) => ({ defaul
 const OfflineConflicts = lazy(() => import('@/pages/OfflineConflicts').then((m) => ({ default: m.OfflineConflicts })));
 // 离线队列（P7 · 桌面端）：本地 SQLite outbox —— 仅 Tauri 内可用（非 Tauri 显示「仅桌面客户端」）
 const OfflineOutbox = lazy(() => import('@/pages/OfflineOutbox').then((m) => ({ default: m.OfflineOutbox })));
+// 本地独立模式 · S3 云同步配置与状态
+const LocalSync = lazy(() => import('@/pages/LocalSync').then((m) => ({ default: m.LocalSync })));
 // 采购管理（批次一：采购模板 + 七个阶段模块）
 const ProcurementTemplates = lazy(() => import('@/pages/Procurement/Templates').then((m) => ({ default: m.ProcurementTemplates })));
 const ProcurementInitiate = lazy(() => import('@/pages/Procurement/Initiate').then((m) => ({ default: m.Initiate })));
@@ -187,6 +189,8 @@ export const routes: RouteObject[] = [
       { path: 'offline/conflicts', element: perm('/offline/conflicts', <OfflineConflicts />) },
       // 离线队列（P7 · 桌面端 outbox）
       { path: 'offline/outbox', element: perm('/offline/outbox', <OfflineOutbox />) },
+      // 本地独立模式 · S3 云同步
+      { path: 'offline/sync', element: perm('/offline/sync', <LocalSync />) },
       { path: 'ai/assistant', element: perm('/ai/assistant', <AiAssistant />) },
       // 结算/付款异常预警（课题 6-9）：独立页，入口在侧边栏「结算异常预警」
       { path: 'ai/anomaly', element: perm('/ai/anomaly', <AnomalyPanel />) },

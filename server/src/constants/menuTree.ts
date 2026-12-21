@@ -143,6 +143,8 @@ const CORE_MENU_TREE: MenuNode[] = [
   { key: 'offline-conflicts', label: '冲突中心', icon: 'WarningOutlined', path: '/offline/conflicts', permission: 'offline:view' },
   // 离线队列（P7，2026-12-20）：桌面端本地 SQLite outbox（仅 Tauri 内可用；浏览器里显示「仅桌面客户端」）
   { key: 'offline-outbox', label: '离线队列', icon: 'SyncOutlined', path: '/offline/outbox', permission: 'offline:view' },
+  // 本地独立模式 · S3 兼容桶云同步（2026-12-21）：与前端 MENU_CONFIG 保持同序同项
+  { key: 'offline-sync', label: 'S3 云同步', icon: 'SyncOutlined', path: '/offline/sync', permission: 'offline:view' },
   {
     key: 'base',
     label: '基础信息管理',

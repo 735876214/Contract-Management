@@ -1,10 +1,14 @@
-# CMS 桌面客户端（Tauri v2）· P5
+# CMS 桌面客户端（Tauri v2）· 本地独立 + S3 云同步
 
-离线同步的**桌面壳**：复用既有 `web/` 的 React 前端（构建产物 `web/dist`），外加一个
-**本地离线队列（SQLite outbox）**。断网也能写，联网后按 `clientAt` 升序回放 `POST /api/offline/intents`。
+桌面端**不依赖云端服务器即可独立运行**：
 
-> 口径见 [docs/offline-sync-rust-plan.md §3](../../docs/offline-sync-rust-plan.md) 与
-> [.claude/rules/product-decisions.md](../../.claude/rules/product-decisions.md)「离线同步」。
+- 启动时打开本地 SQLite（`%APPDATA%\com.cms.contract-management.desktop\cms-local.db`）与本地附件目录（`files/`）；
+- 后台线程内嵌启动 `cms-server` 本地 Axum 服务（`127.0.0.1` 随机端口），同源托管嵌入的 `web/dist` 与 `/api/*` 本地接口（本地登录/项目/供应商/合同/附件/权限）；
+- 主窗口加载 `http://127.0.0.1:<port>/`，完全本地可用（首次默认管理员：`admin` / `admin123`，可用环境变量 `CMS_LOCAL_ADMIN_PASSWORD` 覆盖）；
+- 联网后通过页面「S3 云同步」(`/offline/sync`) 配置任意 **S3 兼容桶**（AWS S3 / MinIO / 阿里云 OSS / 腾讯云 COS，可配 endpoint/region/bucket/accessKey/secretKey/prefix/forcePathStyle），将业务对象、变更日志、附件与快照清单双向同步，多端直接经 S3 协同。
+
+> 旧版离线队列（SQLite outbox）仍保留在 `cms-outbox` / Tauri 命令中供兼容使用；口径见
+> [docs/offline-sync-rust-plan.md](../../docs/offline-sync-rust-plan.md)。
 
 ## 目录
 
@@ -44,6 +48,18 @@ cargo check                     # 先不打包，只验 Rust 编译
 - **先决**：Rust 工具链（本机 x86_64-pc-windows-gnu，见 docs/rust-wasm-toolchain.md）、
   WebView2 Runtime（Win10/11 自带 Edge 即有）、Node ≥ 22。
 - 首次 `cargo check` 要下载 tauri 依赖（377 crates，本机实测慢网络 ~14 分钟，之后走本地缓存）。
+
+## 本地独立模式 + S3 同步
+
+- 本地数据库：`%APPDATA%\com.cms.contract-management.desktop\cms-local.db`（可用 `CMS_LOCAL_DB` 覆盖）
+- 本地附件目录：`%APPDATA%\com.cms.contract-management.desktop\files`（可用 `CMS_LOCAL_FILES_DIR` 覆盖）
+- S3 配置与状态接口：`GET/PUT /api/local/s3/config`、`POST /api/local/s3/test`、`POST /api/local/sync/run`、`GET /api/local/sync/status`
+- S3 桶内布局（前缀默认 `cms/v1`）：
+  - `objects/<entityType>/<id>.json` 业务对象（项目/供应商/合同，含版本号与软删除）
+  - `files/<storageKey>` 附件二进制
+  - `changes/<deviceId>/<ts>-<entityType>-<id>.json` 变更日志
+  - `conflicts/<ts>-<entityType>-<id>.json` 冲突记录
+  - `manifest.json` 快照清单
 
 ## 本地离线队列（`offline_queue.rs`）
 

@@ -58,6 +58,8 @@ const CORE_ROUTE_PERMISSIONS: Record<string, string[]> = {
   '/offline/conflicts': ['offline:view'],
   // 离线队列（P7 · 桌面端 outbox）：与冲突中心同码 offline:view
   '/offline/outbox': ['offline:view'],
+  // 本地独立模式 · S3 云同步配置页：与离线同步同码 offline:view
+  '/offline/sync': ['offline:view'],
   // AI 助手（2026-10-19）：入口与「能不能用」统一按 ai:view 放行，
   // 真正的 ai:use 由后端 403 兜底（菜单可见、点进去能用，符合「守卫不得比菜单更严」）
   '/ai/assistant': ['ai:view'],
