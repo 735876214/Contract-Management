@@ -1,252 +1,25 @@
 //! 本地端 ↔ S3 兼容桶双向同步引擎。
 //!
 //! 同步范围（全部经 S3 桶，多端直接经 S3 协同）：
-//! - 业务对象：`{prefix}/objects/{entityType}/{entityId}.json`（项目 / 供应商 / 合同，含软删除与版本号）
+//! - 业务对象：`{prefix}/objects/{entityType}/{entityId}.json`（经 [`SyncRegistry`] 分发，含软删除与版本号）
 //! - 变更日志：`{prefix}/changes/{deviceId}/{ts}-{entityType}-{entityId}.json`（本设备推送事件）
 //! - 冲突记录：`{prefix}/conflicts/{ts}-{entityType}-{entityId}.json`（版本冲突待人工裁决）
 //! - 附件文件：`{prefix}/files/{storageKey}`（二进制双向传输）
 //! - 快照清单：`{prefix}/manifest.json`（对象计数、设备、同步时间）
 
-use cms_domain::{DomainError, DomainResult};
+pub mod adapter;
+pub mod entities;
+
 use crate::local::s3::{S3Client, S3Config, S3Object};
-use crate::local::store::{content_type_for_key, now_ms, row_to_contract, row_to_project, row_to_supplier, safe_join, FileRecord, LocalStore};
+use crate::local::store::{content_type_for_key, now_ms, safe_join, FileRecord, LocalStore};
+use crate::local::sync::adapter::SyncRegistry;
+use cms_domain::{DomainError, DomainResult};
 use cms_sync_core::{
-    decide_merge, file_key, file_name_from_storage_key, manifest_key, object_key,
-    project_id_from_storage_key, strip_etag, RemoteEntity, SyncReport, SCHEMA_VERSION,
+    change_log_key, conflict_key, decide_merge, file_key, file_name_from_storage_key, manifest_key,
+    object_key, project_id_from_storage_key, strip_etag, RemoteEntity, SyncReport, SCHEMA_VERSION,
 };
-use serde_json::{json, Value};
-use sqlx::Row;
+use serde_json::{json, Map, Value};
 use std::collections::HashSet;
-
-struct LocalEntityRow {
-    entity_type: String,
-    id: String,
-    version: i64,
-    updated_at: i64,
-    synced: bool,
-    deleted: bool,
-    payload: Value,
-}
-
-fn table_of(entity_type: &str) -> Option<&'static str> {
-    match entity_type {
-        "project" => Some("projects"),
-        "supplier" => Some("suppliers"),
-        "contract" => Some("contracts"),
-        _ => None,
-    }
-}
-
-fn payload_str(payload: &Value, key: &str, default: &str) -> String {
-    payload
-        .get(key)
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| default.to_string())
-}
-
-fn payload_opt_str(payload: &Value, key: &str) -> Option<String> {
-    payload.get(key).and_then(|v| v.as_str()).map(|s| s.to_string())
-}
-
-fn payload_opt_f64(payload: &Value, key: &str) -> Option<f64> {
-    payload.get(key).and_then(|v| v.as_f64())
-}
-
-async fn collect_local_entities(store: &LocalStore) -> DomainResult<Vec<LocalEntityRow>> {
-    let mut out = Vec::new();
-    // projects
-    let rows = sqlx::query(
-        "SELECT id, code, name, name_abbr, status, description, self_contract_amount, version, synced, deleted, created_at, updated_at FROM projects",
-    )
-    .fetch_all(&store.pool)
-    .await
-    .map_err(|e| e.to_string())?;
-    for r in rows {
-        out.push(LocalEntityRow {
-            entity_type: "project".into(),
-            id: r.try_get::<String, _>("id").map_err(|e| e.to_string())?,
-            version: r.try_get("version").unwrap_or(0),
-            updated_at: r.try_get("updated_at").unwrap_or(0),
-            synced: r.try_get::<i64, _>("synced").unwrap_or(0) != 0,
-            deleted: r.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
-            payload: serde_json::to_value(row_to_project(&r)?)
-                .map_err(|e| DomainError::Internal(e.to_string()))?,
-        });
-    }
-    // suppliers
-    let rows = sqlx::query(
-        "SELECT id, name, legal_person, contact_name, contact_phone, status, version, synced, deleted, created_at, updated_at FROM suppliers",
-    )
-    .fetch_all(&store.pool)
-    .await
-    .map_err(|e| e.to_string())?;
-    for r in rows {
-        out.push(LocalEntityRow {
-            entity_type: "supplier".into(),
-            id: r.try_get::<String, _>("id").map_err(|e| e.to_string())?,
-            version: r.try_get("version").unwrap_or(0),
-            updated_at: r.try_get("updated_at").unwrap_or(0),
-            synced: r.try_get::<i64, _>("synced").unwrap_or(0) != 0,
-            deleted: r.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
-            payload: serde_json::to_value(row_to_supplier(&r)?)
-                .map_err(|e| DomainError::Internal(e.to_string()))?,
-        });
-    }
-    // contracts
-    let rows = sqlx::query(
-        "SELECT id, project_id, contract_code, name, supplier_id, contract_amount, status, sign_date, remark, version, synced, deleted, created_at, updated_at FROM contracts",
-    )
-    .fetch_all(&store.pool)
-    .await
-    .map_err(|e| e.to_string())?;
-    for r in rows {
-        out.push(LocalEntityRow {
-            entity_type: "contract".into(),
-            id: r.try_get::<String, _>("id").map_err(|e| e.to_string())?,
-            version: r.try_get("version").unwrap_or(0),
-            updated_at: r.try_get("updated_at").unwrap_or(0),
-            synced: r.try_get::<i64, _>("synced").unwrap_or(0) != 0,
-            deleted: r.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
-            payload: serde_json::to_value(row_to_contract(&r)?)
-                .map_err(|e| DomainError::Internal(e.to_string()))?,
-        });
-    }
-    Ok(out)
-}
-
-async fn local_state_of(store: &LocalStore, entity_type: &str, id: &str) -> DomainResult<Option<(i64, i64, bool)>> {
-    let Some(table) = table_of(entity_type) else { return Ok(None) };
-    let sql = format!("SELECT version, updated_at, synced FROM {} WHERE id = ?", table);
-    let row = sqlx::query(&sql)
-        .bind(id)
-        .fetch_optional(&store.pool)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(row.map(|r| {
-        (
-            r.try_get("version").unwrap_or(0),
-            r.try_get("updated_at").unwrap_or(0),
-            r.try_get::<i64, _>("synced").unwrap_or(0) != 0,
-        )
-    }))
-}
-
-async fn apply_remote_to_local(store: &LocalStore, remote: &RemoteEntity) -> DomainResult<()> {
-    let p = &remote.payload;
-    let deleted: i64 = if remote.deleted { 1 } else { 0 };
-    match remote.entity_type.as_str() {
-        "project" => {
-            sqlx::query(
-                r#"INSERT INTO projects (id, code, name, name_abbr, status, description, self_contract_amount, version, synced, deleted, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
-                   ON CONFLICT(id) DO UPDATE SET
-                     code = excluded.code,
-                     name = excluded.name,
-                     name_abbr = excluded.name_abbr,
-                     status = excluded.status,
-                     description = excluded.description,
-                     self_contract_amount = excluded.self_contract_amount,
-                     version = excluded.version,
-                     synced = 1,
-                     deleted = excluded.deleted,
-                     updated_at = excluded.updated_at"#,
-            )
-            .bind(&remote.entity_id)
-            .bind(payload_str(p, "code", &remote.entity_id))
-            .bind(payload_str(p, "name", &remote.entity_id))
-            .bind(payload_opt_str(p, "nameAbbr"))
-            .bind(payload_opt_str(p, "status"))
-            .bind(payload_opt_str(p, "description"))
-            .bind(payload_opt_f64(p, "selfContractAmount"))
-            .bind(remote.version)
-            .bind(deleted)
-            .bind(remote.updated_at)
-            .bind(remote.updated_at)
-            .execute(&store.pool)
-            .await
-            .map_err(|e| e.to_string())?;
-        }
-        "supplier" => {
-            sqlx::query(
-                r#"INSERT INTO suppliers (id, name, legal_person, contact_name, contact_phone, status, version, synced, deleted, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
-                   ON CONFLICT(id) DO UPDATE SET
-                     name = excluded.name,
-                     legal_person = excluded.legal_person,
-                     contact_name = excluded.contact_name,
-                     contact_phone = excluded.contact_phone,
-                     status = excluded.status,
-                     version = excluded.version,
-                     synced = 1,
-                     deleted = excluded.deleted,
-                     updated_at = excluded.updated_at"#,
-            )
-            .bind(&remote.entity_id)
-            .bind(payload_str(p, "name", &remote.entity_id))
-            .bind(payload_opt_str(p, "legalPerson"))
-            .bind(payload_opt_str(p, "contactName"))
-            .bind(payload_opt_str(p, "contactPhone"))
-            .bind(payload_opt_str(p, "status"))
-            .bind(remote.version)
-            .bind(deleted)
-            .bind(remote.updated_at)
-            .bind(remote.updated_at)
-            .execute(&store.pool)
-            .await
-            .map_err(|e| e.to_string())?;
-        }
-        "contract" => {
-            sqlx::query(
-                r#"INSERT INTO contracts (id, project_id, contract_code, name, supplier_id, contract_amount, status, sign_date, remark, version, synced, deleted, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
-                   ON CONFLICT(id) DO UPDATE SET
-                     project_id = excluded.project_id,
-                     contract_code = excluded.contract_code,
-                     name = excluded.name,
-                     supplier_id = excluded.supplier_id,
-                     contract_amount = excluded.contract_amount,
-                     status = excluded.status,
-                     sign_date = excluded.sign_date,
-                     remark = excluded.remark,
-                     version = excluded.version,
-                     synced = 1,
-                     deleted = excluded.deleted,
-                     updated_at = excluded.updated_at"#,
-            )
-            .bind(&remote.entity_id)
-            .bind(payload_str(p, "projectId", "local-default-project"))
-            .bind(payload_opt_str(p, "contractCode"))
-            .bind(payload_str(p, "name", &remote.entity_id))
-            .bind(payload_opt_str(p, "supplierId"))
-            .bind(payload_opt_f64(p, "contractAmount"))
-            .bind(payload_opt_str(p, "status"))
-            .bind(payload_opt_str(p, "signDate"))
-            .bind(payload_opt_str(p, "remark"))
-            .bind(remote.version)
-            .bind(deleted)
-            .bind(remote.updated_at)
-            .bind(remote.updated_at)
-            .execute(&store.pool)
-            .await
-            .map_err(|e| e.to_string())?;
-        }
-        other => return Err(DomainError::BadRequest(format!("未知同步实体类型: {}", other))),
-    }
-    Ok(())
-}
-
-async fn mark_local_synced(store: &LocalStore, entity_type: &str, id: &str, new_version: i64) -> DomainResult<()> {
-    let Some(table) = table_of(entity_type) else { return Ok(()) };
-    let sql = format!("UPDATE {} SET version = ?, synced = 1 WHERE id = ?", table);
-    sqlx::query(&sql)
-        .bind(new_version)
-        .bind(id)
-        .execute(&store.pool)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
 
 async fn pull_files(
     store: &LocalStore,
@@ -332,8 +105,15 @@ async fn push_files(
 }
 
 pub async fn run_sync(store: &LocalStore) -> DomainResult<SyncReport> {
+    let registry = SyncRegistry::default_registry();
+    run_sync_with_registry(store, &registry).await
+}
+
+pub async fn run_sync_with_registry(store: &LocalStore, registry: &SyncRegistry) -> DomainResult<SyncReport> {
     let Some(cfg) = store.get_s3_config().await? else {
-        return Err(DomainError::BadRequest("尚未配置 S3（请先填写 endpoint/region/bucket/accessKey/secretKey）".into()));
+        return Err(DomainError::BadRequest(
+            "尚未配置 S3（请先填写 endpoint/region/bucket/accessKey/secretKey）".into(),
+        ));
     };
     let cfg = cfg.normalized();
     let client = S3Client::new(cfg.clone())?;
@@ -360,26 +140,26 @@ pub async fn run_sync(store: &LocalStore) -> DomainResult<SyncReport> {
                 continue;
             }
         };
-        if table_of(&remote.entity_type).is_none() {
+        let Some(adapter) = registry.get(&remote.entity_type) else {
             continue;
-        }
-        match local_state_of(store, &remote.entity_type, &remote.entity_id).await? {
+        };
+        match adapter.local_state(store, &remote.entity_id).await? {
             None => {
-                apply_remote_to_local(store, &remote).await?;
+                adapter.apply_remote(store, &remote).await?;
                 report.pulled += 1;
             }
-            Some((lv, lu, lsynced)) => {
-                let (remote_wins, conflict) = decide_merge(lv, lu, lsynced, remote.version, remote.updated_at);
+            Some(state) => {
+                let (remote_wins, conflict) = decide_merge(
+                    state.version,
+                    state.updated_at,
+                    state.synced,
+                    remote.version,
+                    remote.updated_at,
+                );
                 if conflict {
                     report.conflicts += 1;
                     conflicts.insert((remote.entity_type.clone(), remote.entity_id.clone()));
-                    let ck = format!(
-                        "{}/conflicts/{}-{}-{}.json",
-                        prefix.trim_matches('/'),
-                        now_ms(),
-                        remote.entity_type,
-                        remote.entity_id
-                    );
+                    let ck = conflict_key(&prefix, now_ms(), &remote.entity_type, &remote.entity_id);
                     let cbody = serde_json::to_vec(&json!({
                         "detectedAt": now_ms(),
                         "deviceId": store.device_id,
@@ -388,7 +168,7 @@ pub async fn run_sync(store: &LocalStore) -> DomainResult<SyncReport> {
                     .unwrap_or_default();
                     let _ = client.put_object(&ck, cbody, Some("application/json")).await;
                 } else if remote_wins {
-                    apply_remote_to_local(store, &remote).await?;
+                    adapter.apply_remote(store, &remote).await?;
                     report.pulled += 1;
                 }
             }
@@ -396,51 +176,45 @@ pub async fn run_sync(store: &LocalStore) -> DomainResult<SyncReport> {
     }
 
     // 2. 推送本地有改动的业务对象（version+1）
-    let locals = collect_local_entities(store).await?;
-    for local in locals.into_iter().filter(|e| !e.synced) {
-        if conflicts.contains(&(local.entity_type.clone(), local.id.clone())) {
-            continue;
-        }
-        let new_version = local.version + 1;
-        let remote = RemoteEntity {
-            schema_version: SCHEMA_VERSION,
-            entity_type: local.entity_type.clone(),
-            entity_id: local.id.clone(),
-            version: new_version,
-            updated_at: local.updated_at,
-            device_id: store.device_id.clone(),
-            deleted: local.deleted,
-            payload: local.payload.clone(),
-        };
-        let key = object_key(&prefix, &local.entity_type, &local.id);
-        let body = serde_json::to_vec(&remote).map_err(|e| e.to_string())?;
-        match client.put_object(&key, body, Some("application/json")).await {
-            Ok(_) => {
-                mark_local_synced(store, &local.entity_type, &local.id, new_version).await?;
-                report.pushed += 1;
-                // 变更日志
-                let ck = format!(
-                    "{}/changes/{}/{}-{}-{}.json",
-                    prefix.trim_matches('/'),
-                    store.device_id,
-                    now_ms(),
-                    local.entity_type,
-                    local.id
-                );
-                let clog = serde_json::to_vec(&json!({
-                    "action": "push",
-                    "at": now_ms(),
-                    "entityType": remote.entity_type,
-                    "entityId": remote.entity_id,
-                    "version": remote.version,
-                    "updatedAt": remote.updated_at,
-                    "deviceId": remote.device_id,
-                    "deleted": remote.deleted,
-                }))
-                .unwrap_or_default();
-                let _ = client.put_object(&ck, clog, Some("application/json")).await;
+    for adapter in registry.iter() {
+        let locals = adapter.list_local(store).await?;
+        for local in locals.into_iter().filter(|e| !e.synced) {
+            if conflicts.contains(&(local.entity_type.clone(), local.id.clone())) {
+                continue;
             }
-            Err(e) => report.errors.push(format!("推送 {} 失败: {}", key, e)),
+            let new_version = local.version + 1;
+            let remote = RemoteEntity {
+                schema_version: SCHEMA_VERSION,
+                entity_type: local.entity_type.clone(),
+                entity_id: local.id.clone(),
+                version: new_version,
+                updated_at: local.updated_at,
+                device_id: store.device_id.clone(),
+                deleted: local.deleted,
+                payload: local.payload.clone(),
+            };
+            let key = object_key(&prefix, &local.entity_type, &local.id);
+            let body = serde_json::to_vec(&remote).map_err(|e| e.to_string())?;
+            match client.put_object(&key, body, Some("application/json")).await {
+                Ok(_) => {
+                    adapter.mark_synced(store, &local.id, new_version).await?;
+                    report.pushed += 1;
+                    let ck = change_log_key(&prefix, &store.device_id, now_ms(), &local.entity_type, &local.id);
+                    let clog = serde_json::to_vec(&json!({
+                        "action": "push",
+                        "at": now_ms(),
+                        "entityType": remote.entity_type,
+                        "entityId": remote.entity_id,
+                        "version": remote.version,
+                        "updatedAt": remote.updated_at,
+                        "deviceId": remote.device_id,
+                        "deleted": remote.deleted,
+                    }))
+                    .unwrap_or_default();
+                    let _ = client.put_object(&ck, clog, Some("application/json")).await;
+                }
+                Err(e) => report.errors.push(format!("推送 {} 失败: {}", key, e)),
+            }
         }
     }
 
@@ -451,23 +225,22 @@ pub async fn run_sync(store: &LocalStore) -> DomainResult<SyncReport> {
     // 4. 写入快照清单 manifest.json
     let now = now_ms();
     report.last_sync_at = now;
-    let counts = (
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM projects WHERE deleted = 0").fetch_one(&store.pool).await.unwrap_or(0),
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM suppliers WHERE deleted = 0").fetch_one(&store.pool).await.unwrap_or(0),
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM contracts WHERE deleted = 0").fetch_one(&store.pool).await.unwrap_or(0),
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM files").fetch_one(&store.pool).await.unwrap_or(0),
-    );
+    let mut counts = Map::new();
+    for adapter in registry.iter() {
+        let count = adapter.count_active(store).await.unwrap_or(0);
+        counts.insert(adapter.manifest_count_key().to_string(), json!(count));
+    }
+    let files_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM files")
+        .fetch_one(&store.pool)
+        .await
+        .unwrap_or(0);
+    counts.insert("files".to_string(), json!(files_count));
     let manifest = json!({
         "schemaVersion": SCHEMA_VERSION,
         "updatedAt": now,
         "deviceId": store.device_id,
         "prefix": prefix,
-        "counts": {
-            "projects": counts.0,
-            "suppliers": counts.1,
-            "contracts": counts.2,
-            "files": counts.3,
-        },
+        "counts": Value::Object(counts),
         "lastReport": {
             "pushed": report.pushed,
             "pulled": report.pulled,
@@ -519,11 +292,25 @@ mod tests {
     use axum::http::{header, Response as HttpResponse, StatusCode};
     use axum::routing::{get, put};
     use axum::Router;
+    use cms_domain::entities::SyncEntityKind;
     use sha2::{Digest, Sha256};
     use sqlx::sqlite::SqlitePoolOptions;
     use std::collections::HashMap;
     use std::path::Path;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn default_registry_covers_all_sync_entity_kinds() {
+        let reg = SyncRegistry::default_registry();
+        for kind in SyncEntityKind::ALL {
+            assert!(
+                reg.get(kind.as_str()).is_some(),
+                "missing adapter for {}",
+                kind.as_str()
+            );
+        }
+        assert!(reg.get("unknown").is_none());
+    }
 
     #[derive(Clone, Default)]
     struct MockS3 {
