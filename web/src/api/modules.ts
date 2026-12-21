@@ -1,4 +1,5 @@
 import { http } from './http';
+import type { ConflictDetail, ConflictDecision, ConflictListParams, ConflictListResponse, ConflictResolveResult, ServerTimeInfo, IntentInput, ApplyIntentsResult } from './types/offline';
 import type {
   LedgerColumn,
   LedgerColumnsConfig,
@@ -1676,4 +1677,20 @@ export const aiApi = {
   /** 用当前（或刚填还没保存的）配置真打一次上游；失败原因在返回值里，不抛错 */
   testSetting: (body: AiSettingTestInput) =>
     http.post<any, AiSettingTestResult>('/ai/setting/test', body, { timeout: 30000 } as any),
+};
+
+// ---------------- 离线同步（离线写 + 冲突解决，P3 冲突中心 UI） ----------------
+export const offlineApi = {
+  /** 冲突列表：status=OPEN|RESOLVED 可筛 */
+  listConflicts: (params?: ConflictListParams) =>
+    http.get<any, ConflictListResponse>('/offline/conflicts', { params }),
+  /** 单个冲突详情（链 + entries + 默认推荐 defaultPick） */
+  getConflict: (id: string) => http.get<any, ConflictDetail>(`/offline/conflicts/${id}`),
+  /** 裁决：TAKE_MINE = 用最后一次我方快照写回；TAKE_THEIRS = 丢弃我方修改 */
+  resolveConflict: (id: string, decision: ConflictDecision) =>
+    http.post<any, ConflictResolveResult>(`/offline/conflicts/${id}/resolve`, { decision }),
+  /** 服务器时间（客户端时钟校准用，P4）：客户端用 serverNow 算 clockOffset = serverNow − localNow */
+  serverTime: () => http.get<any, ServerTimeInfo>('/time'),
+  /** 回放一批离线变更单（P5 桌面端 outbox 同步用）：POST /offline/intents */
+  applyIntents: (intents: IntentInput[]) => http.post<any, ApplyIntentsResult>('/offline/intents', { intents }),
 };

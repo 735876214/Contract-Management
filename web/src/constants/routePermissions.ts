@@ -54,6 +54,10 @@ const CORE_ROUTE_PERMISSIONS: Record<string, string[]> = {
   '/cost/labor-receiving': ['cost:view'],
   '/cost/profit-loss': ['cost:view'],
   '/archive': ['archive:view'],
+  // 离线同步冲突中心（P3）：菜单 permission=offline:view，后端同码；守卫不得比菜单更严
+  '/offline/conflicts': ['offline:view'],
+  // 离线队列（P7 · 桌面端 outbox）：与冲突中心同码 offline:view
+  '/offline/outbox': ['offline:view'],
   // AI 助手（2026-10-19）：入口与「能不能用」统一按 ai:view 放行，
   // 真正的 ai:use 由后端 403 兜底（菜单可见、点进去能用，符合「守卫不得比菜单更严」）
   '/ai/assistant': ['ai:view'],

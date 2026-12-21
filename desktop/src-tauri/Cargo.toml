@@ -1,0 +1,30 @@
+[package]
+name = "cms-desktop"
+version = "1.0.0"
+description = "CMS 离线协同桌面客户端（Tauri v2 壳）"
+authors = ["CMS"]
+edition = "2021"
+
+[lib]
+# Tauri v2 惯例：逻辑在 lib.rs（可被单元测试 import），main.rs 只调 run()
+name = "cms_desktop_lib"
+# 桌面端（Windows）仅需 rlib/staticlib；GNU ld 在 Windows 下导出 cdylib 的符号表超 16 位序号上限
+crate-type = ["staticlib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 共享 Rust Core：本地离线队列（SQLite outbox）与统一契约常量
+cms-outbox = { path = "../../rust/cms-outbox" }
+cms-domain = { path = "../../rust/cms-domain" }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

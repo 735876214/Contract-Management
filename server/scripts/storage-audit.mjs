@@ -11,10 +11,12 @@
  *   --json         输出机器可读 JSON（完整结果）
  *   --limit=50     每类最多展示多少条（默认 50）
  *   --strict       发现 missing / orphans 时退出码 1（供巡检任务使用）
+ *   --s3           改为扫描 MinIO 桶（列对象名）而不是本地 UPLOAD_DIR（需 STORAGE_DRIVER=minio 的同一组
+ *                  MINIO_* 环境变量；对账逻辑完全相同）
  *
  * 说明：
  * - 读取数据库里所有已知文件字段（键 / `/api/files/...` URL / JSON 内 URL）；
- * - 递归扫描 UPLOAD_DIR，键为相对存储根目录的 POSIX 路径；
+ * - 递归扫描 UPLOAD_DIR（或 --s3 时列桶对象），键为相对存储根目录的 POSIX 路径；
  * - 清理由人工确认后手动执行，本脚本不做任何删除。
  */
 import { PrismaClient } from '@prisma/client';
@@ -26,12 +28,20 @@ import { resolveUploadRoot } from '../dist/src/common/utils/storage-keys.js';
 const args = process.argv.slice(2);
 const asJson = args.includes('--json');
 const strict = args.includes('--strict');
+const useS3 = args.includes('--s3');
 const limitArg = args.find((a) => a.startsWith('--limit='));
 const limit = Math.max(1, Number(limitArg?.split('=')[1] || 50) || 50);
 
 const prisma = new PrismaClient();
 const root = resolveUploadRoot(process.env.UPLOAD_DIR);
 const refs = [];
+
+/** --s3：列桶内全部对象名（动态 import dist 的 MinioStorageService → 用同一套 SDK/配置解析） */
+async function listBucketKeys() {
+  const mod = await import('../dist/src/common/services/storage.minio.js');
+  const svc = new mod.MinioStorageService();
+  return svc.listKeys();
+}
 
 const add = (source, id, field, raw) => {
   if (raw === null || raw === undefined || String(raw).trim() === '') return;
@@ -124,18 +134,18 @@ async function main() {
     addJson('InspectionReport', r.id, 'photos', r.photos),
   );
 
-  // 2) 扫描磁盘
-  const files = await walk(root);
+  // 2) 扫描文件：本地磁盘（默认）或 MinIO 桶（--s3）
+  const files = useS3 ? await listBucketKeys() : await walk(root);
 
   // 3) 对比
   const result = buildStorageAudit(refs, files);
-  const payload = { root, ...result };
+  const payload = useS3 ? { backend: 'minio', bucket: process.env.MINIO_BUCKET || 'cms-files', ...result } : { root, ...result };
 
   if (asJson) {
     console.log(JSON.stringify(payload, null, 2));
   } else {
-    console.log(`本地文件审计（只读）`);
-    console.log(`存储根目录: ${root}`);
+    console.log(useS3 ? `MinIO 对象存储审计（只读）` : `本地文件审计（只读）`);
+    console.log(useS3 ? `桶: ${process.env.MINIO_BUCKET || 'cms-files'}` : `存储根目录: ${root}`);
     console.log(`数据库引用: ${result.referenceCount} 条；磁盘文件: ${result.fileCount} 个`);
     console.log(`缺失引用（库有、盘无）: ${result.missing.length}`);
     result.missing.slice(0, limit).forEach((m) => console.log(`  - ${m.source}#${m.id} ${m.field} → ${m.raw}`));

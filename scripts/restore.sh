@@ -24,6 +24,16 @@ derive_data_dir() {
   printf '%s' "${CMS_DIR}/data"
 }
 DATA_DIR="$(derive_data_dir)"
+# MinIO 数据目录（与 backup.sh 同口径：显式 MINIO_DATA_DIR > compose 的 minio /data 挂载 > 空）
+derive_minio_dir() {
+  if [ -n "${MINIO_DATA_DIR:-}" ]; then printf '%s' "${MINIO_DATA_DIR}"; return; fi
+  local compose="${CMS_DIR}/docker-compose.yml" host=""
+  if [ -f "${compose}" ]; then
+    host="$(awk '/^  minio:/{f=1;next} f&&/^  [a-z]/{exit} f' "${compose}" | sed -n -E 's/^[[:space:]]*-[[:space:]]*([^:#[:space:]]+):\/data[[:space:]]*(#.*)?$/\1/p' | head -1)"
+  fi
+  printf '%s' "${host}"
+}
+MINIO_DATA_DIR="$(derive_minio_dir)"
 PG_CONTAINER="${PG_CONTAINER:-cms-postgres}"
 PG_USER="${PG_USER:-cms}"
 PG_DB="${CMS_DB:-cms}"
@@ -40,6 +50,7 @@ done
 
 DB_FILE="${BACKUP_DIR}/db/${DATE}/cms.dump"
 FILES_DIR="${BACKUP_DIR}/files/${DATE}"
+MINIO_FILES_DIR="${BACKUP_DIR}/minio/${DATE}"
 
 [ -f "${DB_FILE}" ] || { echo "ERROR: 找不到 ${DB_FILE}"; exit 1; }
 [ -d "${FILES_DIR}" ] || echo "WARN: 无 ${FILES_DIR}（当天的附件备份不存在，只恢复数据库）"
@@ -89,6 +100,11 @@ if [ -d "${FILES_DIR}" ]; then
   echo "[2/3] 恢复附件 → ${DATA_DIR} ..."
   mkdir -p "${DATA_DIR}"
   rsync -a "${FILES_DIR}/" "${DATA_DIR}/"
+fi
+if [ -d "${MINIO_FILES_DIR}" ] && [ -n "${MINIO_DATA_DIR}" ]; then
+  echo "[2/3] 恢复 MinIO 数据 → ${MINIO_DATA_DIR} ..."
+  mkdir -p "${MINIO_DATA_DIR}"
+  rsync -a "${MINIO_FILES_DIR}/" "${MINIO_DATA_DIR}/"
 fi
 
 # ---------------- 3. 冒烟验证 ----------------

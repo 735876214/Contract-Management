@@ -24,9 +24,9 @@
 1. **救活僵尸部署**：升级前 `cms` / `cms-postgres` 状态是 `Up` 但 `docker exec` / healthcheck 全部报
    `NotFound: task ... not found`，9080 连接被 RST，日志里 Prisma 报 `P1001`（连不上库）——
    容器进程实际已死，只是 daemon 还显示 Up。`docker restart` 两个容器后恢复。
-2. **换镜像**：按最新代码本地构建 `ghcr.io/735876214/cms-single:latest`
+2. **换镜像**：按最新代码本地构建 `ghcr.io/stromboid/cms-single:latest`
    （`docker build -f deploy/single/Dockerfile.single .`，产物 `ea4da13aac96`，461MB）。
-   旧镜像保留为 `ghcr.io/735876214/cms-single:rollback-20261018`（`32010fa731ae`）。
+   旧镜像保留为 `ghcr.io/stromboid/cms-single:rollback-20261018`（`32010fa731ae`）。
 3. **补 JWT_SECRET**：新代码在 `JwtStrategy` 里 fail-fast——`JWT_SECRET` 缺省或以 `change-me` 开头
    直接抛错拒绝启动。旧部署用的正是占位值 `change-me-openssl-rand-base64-48`，
    所以第一次重建后容器 crash-loop。已用 `crypto.randomBytes(48)` 生成随机值写回宿主 compose。
@@ -43,7 +43,7 @@
 
 ```bash
 # 1) 把 compose 里的 image 换回 rollback 标签，或直接：
-docker tag ghcr.io/735876214/cms-single:rollback-20261018 ghcr.io/735876214/cms-single:latest
+docker tag ghcr.io/stromboid/cms-single:rollback-20261018 ghcr.io/stromboid/cms-single:latest
 docker compose -p cms-backend \
   --project-directory /tmp/zfsv3/nvme13/13573503798a/data/Docker/CMS \
   -f /workspace/Contract-Management/deploy/nas/docker-compose.yml \
@@ -57,7 +57,7 @@ docker compose -p cms-backend \
 
 ```bash
 cd /workspace/Contract-Management && git pull --ff-only
-docker build -f deploy/single/Dockerfile.single -t ghcr.io/735876214/cms-single:latest .
+docker build -f deploy/single/Dockerfile.single -t ghcr.io/stromboid/cms-single:latest .
 export HOSTDIR=/tmp/zfsv3/nvme13/13573503798a/data/Docker/CMS
 docker compose -p cms-backend --project-directory "$HOSTDIR" \
   -f /workspace/Contract-Management/deploy/nas/docker-compose.yml \

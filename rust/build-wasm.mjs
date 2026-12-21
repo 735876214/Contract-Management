@@ -44,9 +44,11 @@ function build(crate, target, subdir) {
 if (wantWeb) {
   build('cms-calc', 'web', 'calc');
   build('cms-csv', 'web', 'csv');
+  build('cms-offline', 'web', 'offline');
 }
 if (wantNode) {
   build('cms-calc', 'nodejs', 'calc-node');
   build('cms-csv', 'nodejs', 'csv-node');
+  build('cms-offline', 'nodejs', 'offline-node');
 }
 console.log('[wasm] 完成。产物在 ' + path.relative(HERE, OUT_ROOT));

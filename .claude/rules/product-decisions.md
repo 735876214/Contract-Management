@@ -133,15 +133,20 @@
 - **单轨委托**：跨项目事实层与 analytics 事实层共用 `ai/common/*` 纯函数，`scm-facts.ts` 改为委托；不维护两套聚合。
 - **不新增权限码**：数据集权限复用既有 `*:view`；`DELETE` 记录用 `ai:use`。
 
-## 本地文件存储（2026-10-18 业务确认）
+## 文件存储：本地磁盘 / MinIO 对象存储 双驱动（2026-12-20 修订，原 2026-10-18 业务确认）
 
-- **附件只保存在本地磁盘**，不引入 S3/MinIO 等对象存储；对外 URL 固定 `/api/files/<相对键>`，
-  不改数据库字段/前端链接。
+- **存储后端可切**：`STORAGE_DRIVER=local`（默认，行为不变）或 `minio`（对象存储，桶内键 = 相对键）。
+  实现统一走 `StorageLike`（`server/src/common/services/storage.service.ts` 的接口），
+  MinIO 实现是 `server/src/common/services/storage.minio.ts` 的 `MinioStorageService`。
+  默认 `local`：没配 `STORAGE_DRIVER` 的部署完全不受影响。
+- **对外 URL 固定 `/api/files/<相对键>` 不变**（仍经 `FileServeController` 鉴权 + Range 代理，
+  不改成对象存储直链）；**不改数据库字段/前端链接**。
 - **文件清理采用「只读审计 + 人工确认」**：不自动删除任何文件；重签/删除业务行产生的孤儿文件
-  由 `server/scripts/storage-audit.mjs` 盘点后人工处理。结构说明见
-  [docs/local-storage-structure.md](../../docs/local-storage-structure.md)。
+  由 `server/scripts/storage-audit.mjs` 盘点后人工处理（`--s3` 可审计 MinIO 桶）。
+  结构说明见 [docs/local-storage-structure.md](../../docs/local-storage-structure.md)。
 - 通用上传收敛到 `StorageService.save()`：单文件 ≤50MB、单请求 ≤10 个，拦截 html/svg/js/exe 等
   可执行/可脚本类型。
+- `readLocalFile()`（PDF 中文字体等固定只读资源）**仍读本地盘**，与存储后端无关。
 
 ## 合同台账「开累发票税前金额 / 开累发票进项税额」由发票派生（2026-11-18 业务确认）
 
@@ -187,3 +192,18 @@
   财务口径会变，写死等于「谁都不敢调」。上限被配得小于默认值时抬到默认并留 `problems`。
 - **只收口取数范围，不物化事实层**：物化降的是 IO 不是行数（规则必须逐单判定），
   收益远小于把区间限死。量测与对比见 [docs/ai-anomaly-input-cost.md](../../docs/ai-anomaly-input-cost.md)。
+
+## 离线同步：桌面客户端离线写 + 冲突解决（2026-12-20 业务确认）
+
+- **服务器是权威数据**；客户端离线编辑的结果须**用户确认后**才可同步回服务器。
+- **冲突粒度 = 整行**（不做字段级自动合并）：`serverVersion === baseVersion` 才无冲突。
+- **同一条记录不允许两台同时改**（在线占位 `EditClaim` 租约；`baseVersion` 为兜底）。
+- **按客户端时钟判先后**：默认取 `clientAt` 更晚的一方；同一时刻 / 时钟可疑 → **强制人工**。
+- **默认按操作者（最后编辑者）来定**，**人可改选**。
+- **冲突未解决时仍可离线继续改** → 新 intent 挂同一条 ConflictChain，解决以最后一次为准。
+- **客户端记录并校验时钟**：`clockOffset`（serverNow − localNow）+ 标记 `clockSkewKnown`；
+  偏差 > 5 分钟 → `clockSuspicious`（标红、强制人工，不拒收）；同设备 `clientAt` 不得回退。
+- 纯函数内核用 **Rust（`rust/cms-offline` → wasm）** 实现，`server/src/common/offline/offline-engine.ts`
+  是开关层（`CMS_OFFLINE_ENGINE=ts|wasm`，默认 ts，wasm 失败自动回退），差分由
+  `server/test/offlineKernel.spec.mts` 锁 ts↔wasm 逐例相等。计划见
+  [docs/offline-sync-rust-plan.md](../../docs/offline-sync-rust-plan.md)。

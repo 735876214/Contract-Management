@@ -34,8 +34,7 @@
   **有数据时**的手机端排版（演示库样本为 0，目前只验证过空态；表结构已补 `scroll`）。
 - **LLM 措辞质量人工评分**：网关一直没配密钥，目前只验证了模板降级链路；配好密钥后补一次人工打分
   （结论是否点名到单据、动作是否可执行、有没有编数字）。
-- **HTTPS 部署**：NAS 反代 + 证书。当前 JWT 走 httpOnly Cookie，无 HTTPS 时既有安全面问题，
-  也拿不到 `getUserMedia`（现场拍照）。见
+- **HTTPS 部署（证书就绪）**：代码侧已就绪（2026-12-20 · 离线同步 P6）——可选内建 HTTPS（`scripts/gen-selfsigned-cert.sh` + `.env` 的 `CMS_TLS_CERT/KEY`，nginx 8443 TLS）、NAS 反代传 `X-Forwarded-Proto`、`CMS_COOKIE_SECURE` 显式开关，见 README「可选 · HTTPS」。**还差真实证书**（Let's Encrypt / NAS 证书）才能对外启用；启用后顺带解锁 `getUserMedia`（现场拍照）。见
   [docs/09-移动端可行性评估-375px实测.md](docs/09-移动端可行性评估-375px实测.md) §4 阶段 C。
 
 ## 可直接开工（工程项，按性价比排序）

@@ -118,7 +118,7 @@ node scripts/check-import-integrity.mjs
 - 提交粒度 = 一个逻辑变更组；**不要把别的模块的改动 `git add -A` 卷进来**。
 - 提交信息沿用仓库风格：英文前缀 + scope、中文 body（`-` bullet，含"验收：…"），
   尾部 `Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>`。
-- 推送只走 SSH：`git push git@github.com:735876214/Contract-Management.git <branch>`。
+- 推送只走 SSH：`git push git@github.com:Stromboid/Contract-Management.git <branch>`。
 
 ## 7. 已知冲突热点（合并前先 rebase）
 

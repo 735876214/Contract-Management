@@ -22,8 +22,8 @@ Contract-Management/
 ├── CLAUDE.md  DESIGN.md  TODO.md  README.md  docs/
 ├── .claude/rules/      # 规则与产品口径（按需加载，先读 rules-index.md）
 ├── server/             # NestJS 后端
-│   ├── prisma/schema.prisma        # 全量数据模型（68 个 model）
-│   ├── prisma/migrations/          # 折叠基线 20260901000000_init + 54 个增量迁移
+│   ├── prisma/schema.prisma        # 全量数据模型（72 个 model）
+│   ├── prisma/migrations/          # 折叠基线 20260901000000_init + 56 个增量迁移
 │   │                               #   （p1_consistency / site_confirmation / scrub_log_secrets
 │   │                               #    / import_task_recovery / canonicalize_template_placeholders
 │   │                               #    / tender_bidder_and_evaluation / contract_change_and_snapshot
@@ -48,7 +48,8 @@ Contract-Management/
 │   │                               #    / subcontractor_other_project_libs / user_token_version
 │   │                               #    / lib_permission_canonical_labels / operation_log_actor_tool
 │   │                               #    / ai_analytics_answer_mode / operation_log_request_id / ai_chat_run
-│   │                               #    / contract_supplement_seq_unique / ai_embedding_vector / contract_code_global_unique）
+│   │                               #    / contract_supplement_seq_unique / ai_embedding_vector / contract_code_global_unique
+│   │                               #    / offline_sync / offline_conflict_permission）
 │   ├── src/common/     # 通用层（仅基础设施）：统一响应/异常/装饰器/Excel/导入/日志/系统参数/存储
 │   │                   #   common/utils 是**白名单制**，不放业务口径（见 .claude/rules/module-boundaries.md §2.5）
 │   ├── src/domain/     # 业务口径**纯函数原语**（零 DB/零装饰器）：合同链算式、结算期、金额上限…
@@ -56,16 +57,17 @@ Contract-Management/
 │   ├── src/query/      # 跨域**只读**查询层（read model）：<域>-queries.ts，只读、不带事务、显式 projectId
 │   ├── src/constants/  # 单一事实源：procurementFlow.ts（采购工作流）、permissions.ts（权限码目录）、
 │   │                   #   statuses.ts、metrics.ts（指标口径登记）、workflowGuards.ts
-│   ├── src/modules/    # 33 个业务模块（AI 按职责拆成 ai / ai-core / ai-insight / ai-fill）
+│   ├── src/modules/    # 34 个业务模块（AI 按职责拆成 ai / ai-core / ai-insight / ai-fill）
 │   ├── src/plugins/    # 构建期插件（B 档）：清单驱动 + 生成装配，**不是**运行时热插拔
 │   │                   #   plugin.json 唯一事实源；生成物在 generated/；启停 = enabledByDefault
 │   │                   #   + CMS_PLUGINS_DISABLED + 重启。规范见 server/src/plugins/README.md
-│   ├── test/           # node:test 纯函数单测（150 个 spec，无 DB；清单见 docs/development.md §5）
+│   ├── test/           # node:test 纯函数单测（157 个 spec，无 DB；清单见 docs/development.md §5）
 │   └── test-integration/ # DB 集成测试（50 个 spec，需 PostgreSQL：npm run test:int）
 ├── packages/calc/      # 前后端共享计算引擎 @cms/calc（file: 依赖；产物入库，CI 查新鲜度）
 │                       #   详见 packages/calc/README.md 与 docs/04 §2.2
 ├── web/                # React 前端（src/{api,components,constants,hooks,layouts,pages,store,utils}）
 ├── mcp/                # 独立 MCP 服务端：外部 AI 经 MCP 协议查询/导出/导入（走既有 /api，复用 RBAC）
+├── desktop/            # Tauri v2 桌面客户端（离线同步 P5）：壳 + 本地 SQLite outbox（见 desktop/README.md）
 ├── deploy/single/  docker-compose.yml  docker-compose.dev.yml  scripts/  .github/
 ```
 
@@ -87,7 +89,7 @@ docker compose -f docker-compose.dev.yml up     # 本地开发（前端 :5173 / 
 # 验收（改完必做）
 cd web    && npm run build     # = tsc --noEmit && vite build
 cd server && npm run build     # = nest build
-cd server && npm test          # node:test 纯函数单测（150 个 spec，无 DB）
+cd server && npm test          # node:test 纯函数单测（157 个 spec，无 DB）
 cd server && npm run test:int  # DB 集成测试（50 个 spec，改金额/状态/导入必跑）
 ```
 

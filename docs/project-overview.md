@@ -97,7 +97,7 @@
 - **形态**：前后端分离的 Web 系统。后端 REST API（`/api`），前端单页应用。
 - **部署**：**单容器**（内部 nginx 托管前端并把 `/api` 反代到同容器后端）+ 独立 PostgreSQL 服务，
   由 `docker-compose.yml` 一键拉起，对外单端口（默认 `9080`）。
-- **发布**：push `main` → GitHub Actions 构建 `ghcr.io/735876214/cms-single` → NAS `docker compose pull`。
+- **发布**：push `main` → GitHub Actions 构建 `ghcr.io/stromboid/cms-single` → NAS `docker compose pull`。
 - **快速体验**：`docker compose -f docker-compose.dev.yml up`（源码热重载，前端 :5173）。
 
 ## 7. 默认账号与入口

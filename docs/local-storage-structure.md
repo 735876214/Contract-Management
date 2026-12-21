@@ -1,11 +1,14 @@
-# 本地文件存储结构（附件只存本地）
+# 文件存储结构（本地磁盘 / MinIO 对象存储 双驱动）
 
 迁移脚本只搬**能确定项目归属**的引用（合同签章件、合同附件、收领单扫描、发票图片、付款凭证、
 总结算附件、投标文件、分包证件/授权书，以及考察照片/询价单/框架说明等 JSON 附件）；
 合同模板文件、导入错误报告属全局资源，保持原键不动（读取端按「无项目」放行）。
 
-> **决策**：本项目附件**只保存在本地磁盘**，不引入 S3/MinIO 等对象存储（业务 2026-10-18 确认）。
-> 本文记录目录结构、命名规则、数据库字段映射、读写路径、生命周期与审计方式。
+> **决策（2026-12-20 修订）**：存储后端由 `STORAGE_DRIVER` 决定 —— `local`（默认，本地磁盘，行为不变）
+> 或 `minio`（MinIO 对象存储）。两种后端**共用同一套相对键**（键就是对象名），对外 URL 仍是
+> `/api/files/<相对键>`（经 `FileServeController` 鉴权 + Range 代理），数据库字段与前端链接不改。
+> 本文记录目录结构、命名规则、数据库字段映射、读写路径、生命周期与审计方式；
+> 第 10 节是对象存储模式的配置与运维。
 
 ## 1. 存储根目录
 
@@ -97,7 +100,7 @@
 
 | 路径 | 实现 | 权限 |
 |---|---|---|
-| `GET /api/files/**` | `FileServeController`（`server/src/modules/file/file-serve.controller.ts`）先 `assertOwnership()` 复核归属，再代理 `storage.read()`，支持单段 Range（206） | **需登录**（`JwtAuthGuard`；Bearer 或 httpOnly Cookie，GET 接受 Cookie）；键为 `p/<projectId>/…` 时**还须是该项目成员**（超管放行，否则 403「无权访问该项目」）。历史键（无前缀）走 `resolveLegacyKeyOwner()` 反查归属：有项目 → 同样按成员校验；无项目（全局资源）→ 登录即可；查不到引用 → 403 |
+| `GET /api/files/**` | `FileServeController`（`server/src/modules/file/file-serve.controller.ts`）先 `assertOwnership()` 复核归属，再代理 `storage.read()`，支持单段 Range（206）⚠️ Nest 12 `{*key}` 通配参数是数组，`@Param('key')` 会是逗号串 → 必须先 `storageKeyFromWildcardParam(req.params.key)` 还原成相对键（2026-12-20 docker 验证发现） | **需登录**（`JwtAuthGuard`；Bearer 或 httpOnly Cookie，GET 接受 Cookie）；键为 `p/<projectId>/…` 时**还须是该项目成员**（超管放行，否则 403「无权访问该项目」）。历史键（无前缀）走 `resolveLegacyKeyOwner()` 反查归属：有项目 → 同样按成员校验；无项目（全局资源）→ 登录即可；查不到引用 → 403 |
 | `GET /contracts/:id/signed-file` | `storage.exists` + `storage.read`，Buffer 返回并设 `attachment` | `contract:view` |
 | `GET /archive/download` | 逐文件读取/图片转 PDF，`archiver` 流式打包（内存只留当前文件） | `archive:view` |
 | 单据模板生成 | 读取 xlsx 模板后渲染 | 各生成端点权限 |
@@ -124,13 +127,15 @@ UPLOAD_DIR="/data/uploads" node scripts/storage-audit.mjs
 - **重复引用**（同一键多条记录，信息项）；
 - **非法引用**（`..`、绝对路径等）。
 
-可选参数：`--json`（机器可读）、`--limit=50`（每类展示条数）、`--strict`（有 missing/orphans 时退出码 1）。
+可选参数：`--json`（机器可读）、`--limit=50`（每类展示条数）、`--strict`（有 missing/orphans 时退出码 1）、
+`--s3`（改为列 MinIO 桶对象对账：`MINIO_ENDPOINT/MINIO_ACCESS_KEY/MINIO_SECRET_KEY/MINIO_BUCKET` 与线上同组变量）。
 
 ## 7. 备份与恢复
 
 - `scripts/backup.sh`：`pg_dump` + 对 `DATA_DIR`（默认 `${CMS_DIR}/data`）做 `rsync --link-dest` 增量；
   **附件就在该目录下**，必须与数据库一起备份/恢复。
-- `scripts/restore.sh`：恢复数据库 + 反向 rsync 文件目录。
+- 对象存储模式：同一脚本还会（存在 MinIO 数据目录时）把 `MINIO_DATA_DIR`（compose 解析或显式变量）
+  rsync 到 `backups/minio/<日期>`（同样的硬链接增量），`restore.sh` 反向恢复；`local` 模式无此目录则跳过（零影响）。
 - 迁移机器：直接复制 `UPLOAD_DIR` 即可；键是相对路径，换挂载点不影响库里的引用。
 - 注意大小写差异：服务端生成的文件名全小写；手工放文件需保持一致。
 
@@ -158,6 +163,39 @@ DATABASE_URL="postgresql://..." UPLOAD_DIR="/data/uploads" node scripts/storage-
 
 ## 9. 明确不做
 
-- 不引入对象存储/CDN；不改变 `/api/files/<key>` 形态。
+- 不引入 CDN；**不改变 `/api/files/<key>` 形态**（对象存储模式同样走 `/api/files/<key>` 代理，不发直链）。
 - 不自动清理文件；不做去重、版本管理、行级文件权限、病毒扫描。
-- 多副本部署的共享文件问题未解决（本地盘仍是单机依赖）。
+- 本地盘模式（`STORAGE_DRIVER=local`）下多副本部署的共享文件问题未解决；用 `minio` 驱动时需要
+  所有副本指向同一个 MinIO（见 §10）。
+
+## 10. 对象存储模式（MinIO，`STORAGE_DRIVER=minio`）
+
+后端实现是 `server/src/common/services/storage.minio.ts` 的 `MinioStorageService`
+（`StorageLike` 接口的又一个实现，调用方零改动）。
+
+| 环境变量 | 缺省 | 说明 |
+|---|---|---|
+| `STORAGE_DRIVER` | `local` | `local` / `minio`；缺省即本地盘（与切换前完全一致） |
+| `MINIO_ENDPOINT` | — | 如 `http://minio:9000`（compose 内用服务名） |
+| `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` | — | 访问凭证（即 MinIO 的 root 账号 / 新建的 svc 账号） |
+| `MINIO_BUCKET` | `cms-files` | 桶名 |
+| `MINIO_REGION` | `us-east-1` | 签名 region（MinIO 默认） |
+| `MINIO_FORCE_PATH_STYLE` | `true` | MinIO 需 path-style 访问 |
+
+- **对象名 = 相对键**：`p/<projectId>/YYYY-MM/<file>`、`p/<projectId>/signed/<file>`、`import-errors/…`
+  与本地目录结构完全一致（§2）。切过去以后库里的键**不用改**。
+- **读写全走 `/api/files/<key>`**：`FileServeController` 照旧 `assertOwnership` + Range（206）；
+  `StorageService.read()` 的「找不到 → 400」在 MinIO 上同样成立（NoSuchKey → 400）。
+- **建桶**：compose 里的一次性 `minio-init` 会 `mc mb` 出 `${MINIO_BUCKET}`（已存在则跳过），
+  桶策略保持私有（不经 MinIO 直出，所有下载仍由 `/api/files` 鉴权代理）。
+- **存量搬迁**：先 `node scripts/storage-to-minio.mjs`（预演）→ `--apply` 把 `UPLOAD_DIR` 下的文件按
+  同键 `PutObject` 到桶里（幂等，可重跑）→ `node scripts/storage-audit.mjs --s3` 对账
+  （missing / orphans / duplicates / invalid 口径与本地一致）。
+- **回退**：把 `STORAGE_DRIVER` 改回 `local`（或删掉）并重启后端即可，原 `UPLOAD_DIR` 里的文件
+  别删，留到确认切换稳定（建议 ≥7 天）后再清。
+- **备份**：MinIO 的数据目录也落在 NAS（`${MINIO_DATA_DIR:-/volume1/docker/cms/minio}`），
+  `scripts/backup.sh` 的 `derive_minio_dir` 会把 MinIO 数据卷一并 rsync 进 `backups/files/<日期>`；
+  恢复同 `scripts/restore.sh`（`MINIO_DATA_DIR`）。MinIO 是普通目录结构（`<bucket>/…`），
+  rsync 可直接备份（**建议停 MinIO 或确认没有写入时做**）。
+- **dev 形态**：`docker-compose.dev.yml` 的 `minio` 服务映射 `:9000`/`:9001`（控制台），
+  `server` 容器只当 `STORAGE_DRIVER` 被显式设成 `minio` 时才用；默认仍为 `local`。

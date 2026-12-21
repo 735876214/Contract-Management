@@ -52,9 +52,12 @@
   读取/归档/导出前一律走 `common/utils/storage-url.ts` 的 `storageKeyFromUrl()`，**不要各写一份解析**。
 - **上传入口**：通用上传已改 `memoryStorage()` + `save()`（单文件 ≤50MB、单请求 ≤10 个），
   并由 `common/utils/upload-rules.ts` 拦截 html/svg/js/exe 等危险类型。
-- **附件只存本地**（业务 2026-10-18）：不引入对象存储；文件清理采用“只读审计 + 人工确认”，
-  不自动删除。审计脚本 `server/scripts/storage-audit.mjs`，结构说明见
-  [docs/local-storage-structure.md](../../docs/local-storage-structure.md)。
+- **存储双驱动**（2026-12-20 修订）：`STORAGE_DRIVER=local`（默认，本地磁盘）或 `minio`
+  （`common/services/storage.minio.ts` 的 `MinioStorageService`，同一 `StorageLike`）。
+  两种后端共用相对键、对外仍是 `/api/files/<键>`。文件清理采用“只读审计 + 人工确认”，
+  不自动删除。审计脚本 `server/scripts/storage-audit.mjs`（`--s3` 审计桶），存量搬迁
+  `server/scripts/storage-to-minio.mjs`；结构说明见
+  [docs/local-storage-structure.md](../../docs/local-storage-structure.md)（§10 对象存储模式）。
 
 ## 采购工作流与合同联动
 

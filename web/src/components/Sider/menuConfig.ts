@@ -95,6 +95,8 @@ const CORE_MENU_CONFIG: MenuItem[] = [
   },
   { key: 'statistics', label: '统计报表', icon: 'BarChartOutlined', path: '/statistics', permission: 'dashboard:view' },
   { key: 'archive', label: '项目资料归档', icon: 'FolderOpenOutlined', path: '/archive', permission: 'archive:view' },
+  { key: 'offline-conflicts', label: '冲突中心', icon: 'WarningOutlined', path: '/offline/conflicts', permission: 'offline:view' },
+  { key: 'offline-outbox', label: '离线队列', icon: 'SyncOutlined', path: '/offline/outbox', permission: 'offline:view' },
   {
     key: 'base',
     label: '基础信息管理',

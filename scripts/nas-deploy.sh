@@ -3,7 +3,7 @@
 # NAS 部署脚本：从 ghcr.io 拉镜像 + up，无需在 NAS 上放源码 / 本地构建。
 #
 # ⚠ 前提：cms-single 目前【不是公开包】，NAS 上首次必须先登录 ghcr.io：
-#     docker login ghcr.io -u 735876214   # 密码填带 read:packages 的 PAT
+#     docker login ghcr.io -u Stromboid   # 密码填带 read:packages 的 PAT
 #   （或者去 GitHub → Your packages → cms-single → Package settings 把包改为 Public，
 #     之后就永远免登录。）
 #

@@ -104,3 +104,16 @@ export function publicUrlOf(key: string, prefix = '/api/files'): string {
   const normalized = normalizeStorageKey(key);
   return normalized ? `${prefix}/${normalized}` : prefix;
 }
+
+/**
+ * Nest 12 / path-to-regexp v8 的 `{*key}` 通配参数是**数组**（`['p','<pid>','2026-12','x.pdf']`）
+ * 而 Nest 的 `@Param('key')` 会把它 String() 成逗号串。本函数把原始 req.params.key 还原为相对键：
+ * - 数组 → `join('/')`；
+ * - 字符串 → 原样（已是正常相对键）。
+ * 2026-12-20 本地 docker 验证发现：未还原时 projectIdOfStorageKey 判「无项目归属」→ 403。
+ */
+export function storageKeyFromWildcardParam(raw: unknown, fallback?: string): string {
+  if (Array.isArray(raw)) return raw.map((s) => String(s ?? '')).join('/');
+  if (typeof raw === 'string') return raw;
+  return String(fallback ?? '');
+}

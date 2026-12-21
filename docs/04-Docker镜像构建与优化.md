@@ -21,7 +21,7 @@
 docker-compose.yml
 ├── postgres:16-alpine     卷 = NAS 路径（如 /volume1/docker/cms/pgdata），healthcheck pg_isready
 ├── redis:7-alpine         （可选，2026-11-24 引入；设 REDIS_URL 启用，否则后端降级进程内实现）
-└── cms (ghcr.io/735876214/cms-single)
+└── cms (ghcr.io/stromboid/cms-single)
       node:20-slim 内：nginx :8080（静态 + /api 反代） + Node :3000
       对外 9080 → 8080；上传落 NAS 路径（如 /volume1/docker/cms/data）
 ```

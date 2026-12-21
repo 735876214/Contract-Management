@@ -7,9 +7,11 @@ import {
   assertSafeStorageKey,
   defaultSubDir,
   normalizeStorageKey,
+  projectIdOfStorageKey,
   publicUrlOf,
   resolveUploadRoot,
   storageFileName,
+  storageKeyFromWildcardParam,
 } from '../src/common/utils/storage-keys.ts';
 
 /**
@@ -113,5 +115,24 @@ describe('absPathOf / publicUrlOf：绝对路径与对外 URL', () => {
     assert.equal(publicUrlOf('2026-10/x.png'), '/api/files/2026-10/x.png');
     assert.equal(publicUrlOf('signed\\x.pdf'), '/api/files/signed/x.pdf');
     assert.equal(publicUrlOf('', '/api/files'), '/api/files');
+  });
+});
+
+describe('storageKeyFromWildcardParam：Nest 12 通配参数数组 → 相对键', () => {
+  it('数组按 / join 成相对键（Nest 12 path-to-regexp v8 的通配捕获）', () => {
+    assert.equal(storageKeyFromWildcardParam(['p', 'proj1', '2026-12', 'a.txt']), 'p/proj1/2026-12/a.txt');
+    assert.equal(storageKeyFromWildcardParam(['x.pdf']), 'x.pdf');
+  });
+
+  it('字符串原样返回；非数组/字符串回退到 fallback（@Param 的逗号串不再被当键）', () => {
+    assert.equal(storageKeyFromWildcardParam('p/proj1/a.txt'), 'p/proj1/a.txt');
+    assert.equal(storageKeyFromWildcardParam(undefined, 'p/p1/a.txt'), 'p/p1/a.txt');
+    assert.equal(storageKeyFromWildcardParam(null, ''), '');
+  });
+
+  it('还原后的键能过 projectIdOfStorageKey（未还原时「无项目归属」→ 403）', () => {
+    const k = storageKeyFromWildcardParam(['p', 'proj1', '2026-12', 'a.txt']);
+    assert.equal(projectIdOfStorageKey(k), 'proj1');
+    assert.equal(projectIdOfStorageKey('p,proj1,2026-12,a.txt'), null);
   });
 });

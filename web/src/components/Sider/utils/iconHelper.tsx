@@ -47,6 +47,10 @@ import {
   EditOutlined,
   // AI 助手（2026-10-19）
   RobotOutlined,
+  // 离线同步冲突中心（P3，2026-12-20）
+  WarningOutlined,
+  // 离线队列（P7，2026-12-20）
+  SyncOutlined,
 } from '@ant-design/icons';
 
 /**
@@ -98,6 +102,8 @@ const ICON_MAP: Record<string, React.ComponentType> = {
   CalculatorOutlined,
   EditOutlined,
   RobotOutlined,
+  WarningOutlined,
+  SyncOutlined,
 };
 
 /** 图标兜底组件（需求 11：图标名不存在时使用 FileOutlined） */

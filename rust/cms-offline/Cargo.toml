@@ -1,0 +1,14 @@
+[package]
+name = "cms-offline"
+version = "0.1.0"
+edition = "2021"
+description = "CMS 离线同步冲突判定内核（纯函数），编译为 WASM"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

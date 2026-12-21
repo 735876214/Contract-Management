@@ -2002,3 +2002,130 @@ model AiEmbedding {
   @@index([projectId, source])
   @@index([model])
 }
+
+// ---------------- 离线同步（离线写 + 冲突解决，2026-12-20） ----------------
+// 设计见 docs/offline-sync-rust-plan.md；判定内核见 rust/cms-offline（wasm）。
+// 这三张表是「客户端离线写的变更单 + 冲突链 + 占位锁」的账本，均带 projectId（项目隔离铁律）。
+
+model ChangeIntent {
+  id             String   @id @default(cuid())
+  /// 设备标识（同一台电脑的客户端）
+  deviceId       String
+  /// 操作者（提交该 intent 的登录用户）
+  userId         String
+  username       String?
+  projectId      String
+  /// 目标实体：Prisma model 名（如 Contract / DailyReport）
+  entityType     String
+  /// 目标主键
+  entityId       String
+  /// UPDATE | CREATE | DELETE
+  op             String
+  /// 客户端离线时读到的乐观锁版本（UPDATE/DELETE 必填）
+  baseVersion    Int?
+  /// 稀疏字段快照：只放改过的字段（JSON）
+  payload        Json
+  /// 客户端本地时钟（ms，裁决时间——「按客户端时钟判先后」）
+  clientAt       DateTime
+  /// 提交时的校准偏移（serverNow − localNow，ms）
+  clockOffsetMs  Int      @default(0)
+  /// 是否已校准过时钟（false → 该 intent 不能自动裁决）
+  clockSkewKnown Boolean  @default(false)
+  /// 服务器收到时间
+  receivedAt     DateTime @default(now())
+  /// 幂等键（deviceId + 本地递增序号，@unique）→ 重复提交不重复写
+  idempotencyKey String   @unique
+  /// PENDING | APPLIED | CONFLICT | REJECTED | SUPERSEDED
+  status         String   @default("PENDING")
+  conflictId     String?
+  /// APPLIED 后服务器的新版本号
+  resultVersion  Int?
+  /// 同一次业务动作（多表 intent）的组 id → 同事务整组回放
+  groupId        String?
+  /// 前置 intent 的 id（依赖链）→ 前任被拒则本 intent SUPERSEDED
+  dependsOn      String?
+  /// 时钟可疑（偏差过大/回退）→ 强制人工
+  clockSuspicious Boolean @default(false)
+  errorCode      String?
+  message        String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([projectId, status])
+  @@index([entityType, entityId])
+  @@index([deviceId])
+  @@index([conflictId])
+  @@index([groupId])
+}
+
+model ConflictChain {
+  id           String   @id @default(cuid())
+  projectId    String
+  entityType   String
+  entityId     String
+  /// OPEN | RESOLVED
+  status       String   @default("OPEN")
+  /// 冲突类型：VERSION_MISMATCH | CONCURRENT_DELETE | ARCHIVED | STATE_CHANGED | UNIQUE_KEY
+  conflictType String
+  /// 当前轮次（冲突链上最新的 round）
+  currentRound Int      @default(1)
+  /// 冲突时服务器快照（整行 JSON）
+  serverSnapshot Json
+  /// 冲突时服务器 version
+  serverVersion  Int?
+  /// 默认推荐：PICK_MINE | PICK_THEIRS | PICK_MANUAL（-1 = 强制人工）
+  defaultPick   Int?
+  resolvedBy    String?
+  resolvedAt    DateTime?
+  /// TAKE_MINE | TAKE_THEIRS | MERGE | DISCARD
+  resolution    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  entries ConflictEntry[]
+
+  @@index([projectId, status])
+  @@index([entityType, entityId])
+}
+
+model ConflictEntry {
+  id           String   @id @default(cuid())
+  chainId      String
+  /// 链上第几轮（未解决时客户端继续改，每改一次 round+1）
+  round        Int
+  /// 该轮的变更单
+  intentId     String?
+  /// 我方快照（整行 JSON）
+  mine         Json
+  /// 操作者
+  mineUserId   String?
+  mineUsername String?
+  mineClientAt DateTime
+  /// 服务器快照（整行 JSON）
+  theirs       Json?
+  createdAt    DateTime @default(now())
+
+  chain ConflictChain @relation(fields: [chainId], references: [id], onDelete: Cascade)
+
+  @@unique([chainId, round])
+  @@index([chainId])
+}
+
+model EditClaim {
+  id              String   @id @default(cuid())
+  projectId       String
+  entityType      String
+  entityId        String
+  holderUserId    String
+  holderUsername  String?
+  holderDeviceId  String?
+  claimedAt       DateTime @default(now())
+  lastHeartbeatAt DateTime @default(now())
+  expiresAt       DateTime
+  /// SAVED | CANCELLED | EXPIRED | KICKED
+  releaseReason   String?
+
+  @@unique([entityType, entityId])
+  @@index([projectId])
+  @@index([expiresAt])
+}

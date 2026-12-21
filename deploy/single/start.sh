@@ -15,7 +15,30 @@ fi
 ./node_modules/.bin/prisma migrate deploy
 
 # 2) 确保上传目录存在（给默认值，避免环境变量缺失时 mkdir 空串报错）
+#    STORAGE_DRIVER=minio 时这一目录不再承载附件（对象在桶里），建空目录无害、留着兼容回退。
 mkdir -p "${UPLOAD_DIR:-/data/uploads}"
+
+# 2.5) 可选 HTTPS（离线同步 P6）：nginx.conf 里有一行 `include /tmp/nginx/cms-tls-listen.conf;`。
+#   这里按是否给了证书生成这个片段：给了 → 追加 `listen 8443 ssl` + 证书（同一 server 块，所有
+#   location / 安全头复用，不重复一份）；没给 → 空文件（= 只有 8080 明文 HTTP，行为与之前完全一致）。
+#   ⚠ 同一 server 块内 `listen 8443 ssl` 时 nginx 的 $scheme 就是 https → proxy_set_header
+#   X-Forwarded-Proto $scheme → 后端 decideCookieSecure 按请求协议判定为 true（Secure）✅
+ls /tmp/nginx >/dev/null 2>&1 || mkdir -p /tmp/nginx
+TLS_LISTEN_CONF=/tmp/nginx/cms-tls-listen.conf
+: > "$TLS_LISTEN_CONF"
+if [ -n "${CMS_TLS_CERT:-}" ] || [ -n "${CMS_TLS_KEY:-}" ]; then
+  if [ -n "${CMS_TLS_CERT:-}" ] && [ -n "${CMS_TLS_KEY:-}" ] && [ -f "${CMS_TLS_CERT}" ] && [ -f "${CMS_TLS_KEY}" ]; then
+    {
+      echo "listen 8443 ssl;"
+      echo "ssl_certificate ${CMS_TLS_CERT};"
+      echo "ssl_certificate_key ${CMS_TLS_KEY};"
+      echo "ssl_protocols TLSv1.2 TLSv1.3;"
+    } > "$TLS_LISTEN_CONF"
+    echo "[start] 已启用 HTTPS：nginx 监听 8443（证书 $CMS_TLS_CERT）"
+  else
+    echo "[start] ⚠ CMS_TLS_CERT/CMS_TLS_KEY 不完整或文件不存在 → 不启用 HTTPS（继续 8080 明文 HTTP）" >&2
+  fi
+fi
 
 # 3) 后端后台启动
 node dist/src/main &

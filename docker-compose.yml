@@ -14,14 +14,14 @@
 #      想固定版本就把 image 的 tag 换成 CI 产出的 sha-<commit sha>。
 #   2. 本地构建（镜像不可访问时的兜底，推荐本机/无 PAT 场景）：
 #        docker compose up -d --build
-#      构建出来的就是同一个 ghcr.io/735876214/cms-single:latest tag；
+#      构建出来的就是同一个 ghcr.io/stromboid/cms-single:latest tag；
 #      因为 pull_policy 是 missing，本地已有该 tag 时不会再尝试去远端拉。
 #
-# ⚠ ghcr.io/735876214/cms-single 目前【不是公开包】，匿名 pull 会报
+# ⚠ ghcr.io/stromboid/cms-single 目前【不是公开包】，匿名 pull 会报
 #   `error from registry: denied`。两种解法二选一：
 #   a) 登录 ghcr.io（需要有 read:packages 权限的 PAT）：
 #        docker logout ghcr.io
-#        docker login ghcr.io -u 735876214   # 密码填 PAT（勾选 read:packages）
+#        docker login ghcr.io -u Stromboid   # 密码填 PAT（勾选 read:packages）
 #      之后再 docker compose pull
 #   b) 永久解绑：GitHub → 个人头像 → Your packages → cms-single →
 #      Package settings → Danger Zone → Change visibility → Public
@@ -76,8 +76,60 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # MinIO（可选，2026-12-20 引入）：对象存储后端，**只有显式启用才启动**。
+  # 用 compose profile "minio" 隔开：不启用（默认 local）时本服务根本不创建容器。
+  #   启用：在 .env 设 STORAGE_DRIVER=minio + MINIO_ACCESS_KEY/MINIO_SECRET_KEY，
+  #         然后 `docker compose --profile minio up -d`（带 profile 的 cms 依赖也一起生效）。
+  # 数据落在 NAS 的 ${MINIO_DATA_DIR}（bind mount，与 pgdata/data 同父目录便于一起备份）。
+  # 不对外暴露 9000/9001：只有 compose 内网可达（cms 通过服务名 minio:9000 访问）。
+  minio:
+    profiles: ["minio"]
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z   # 固定版本，避免 latest 漂移；升级前看 release notes
+    container_name: cms-minio
+    init: true
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-}
+      TZ: Asia/Shanghai
+    volumes:
+      - ${MINIO_DATA_DIR:-/volume1/docker/cms/minio}:/data   # ← NAS 绝对路径（建议写进 .env 的 MINIO_DATA_DIR）
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # 一次性初始化：建桶（已存在则跳过）。退出后不再重启（restart: "no"）。
+  # 与 minio 同 profile：只有 --profile minio 才执行。
+  minio-init:
+    profiles: ["minio"]
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    container_name: cms-minio-init
+    init: true
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+        (mc mb --ignore-existing local/$${MINIO_BUCKET:-cms-files}) &&
+        mc anonymous set none local/$${MINIO_BUCKET:-cms-files}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET: ${MINIO_BUCKET:-cms-files}
+
   cms:
-    image: ghcr.io/735876214/cms-single:latest
+    image: ghcr.io/stromboid/cms-single:latest
     pull_policy: missing         # 本地已有同名 tag（含本地构建产物）就不拉远端；取最新请显式 docker compose pull
     # 本地构建：docker compose up -d --build
     build:
@@ -92,8 +144,15 @@ services:
         condition: service_healthy
       redis:
         condition: service_started   # 只等服务启动：Redis 不可用时后端要能降级起来，不能被它拖住
+      # 不把 minio 写进 depends_on：minio 服务带 profile（只有 --profile minio 才存在），
+      # depends_on 引用一个「被 profile 过滤掉」的服务会让默认 `docker compose up` 直接报错。
+      # 因此 `--profile minio up` 时 minio-init 会先建桶；cms 启动时 ensureRoot() 会 HeadBucket 探活，
+      # 桶还没就绪只在日志里告警、不阻断启动。
     ports:
       - "${CMS_PORT:-9080}:8080"   # 对外端口：宿主机 → 容器 8080；改 .env 的 CMS_PORT
+      # 可选 HTTPS（离线同步 P6）：只有 .env 给了 CMS_TLS_CERT/CMS_TLS_KEY 时容器才在 8443 上 TLS；
+      # 没给时该端口没人监听（连上会被拒），不影响默认的 9080 明文用法。
+      - "${CMS_HTTPS_PORT:-9443}:8443"
     environment:
       NODE_ENV: production
       PORT: "3000"               # 容器内后端端口，nginx /api 固定反代到这里
@@ -105,12 +164,29 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET 未设置：用 openssl rand -base64 48 生成后写进 .env}
       JWT_EXPIRES_IN: "7d"
       UPLOAD_DIR: "/data/uploads"
+      # 存储驱动：local（默认，本地磁盘，与切换前一致）| minio（对象存储，见下）
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      # MinIO 对象存储（仅 STORAGE_DRIVER=minio 时生效；变量在 .env 的「对象存储 MinIO」段）
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET: ${MINIO_BUCKET:-cms-files}
       # Redis（可选）：连不上会自动降级进程内实现，登录/问数照常可用（只是没有跨实例语义）。
       # 不想用 Redis 就把这行注释掉 / 删掉 redis 服务。
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       # 跨源访问（可选）：一个来源都不列 = 同源部署，不回 CORS 头（默认就是最安全的）。
       # 前端放到别的源时在 .env 里写 CORS_ORIGINS=https://cms.example.com（逗号分隔）。
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # ── HTTPS / Cookie Secure（离线同步 P6）─────────────────────────────────
+      # 文件 Cookie 的 Secure 默认 auto = 按请求协议（HTTPS 才带 Secure；明文 HTTP 不带，浏览器才会收）。
+      #   · 用本容器内建 HTTPS：在 .env 设 CMS_TLS_CERT / CMS_TLS_KEY（容器内路径，见下面证书卷），
+      #     然后 https://<host>:${CMS_HTTPS_PORT:-9443} 访问；
+      #   · 用 NAS 反向代理终止 TLS：务必让它传 X-Forwarded-Proto: https（nginx: proxy_set_header
+      #     X-Forwarded-Proto $scheme;）→ auto 就能判对；
+      #   · 反代终止 TLS 但不传该头时：设 CMS_COOKIE_SECURE=true 强制 Secure。
+      CMS_COOKIE_SECURE: ${CMS_COOKIE_SECURE:-auto}
+      CMS_TLS_CERT: ${CMS_TLS_CERT:-}
+      CMS_TLS_KEY: ${CMS_TLS_KEY:-}
       # 系统参数里密钥类值的加密密钥（可选）：不填则明文落库；生成 openssl rand -base64 32
       PARAM_SECRET_KEY: ${PARAM_SECRET_KEY:-}
       # 首次部署空库时自动创建的管理员凭据，装好后请立即改密码
@@ -135,6 +211,9 @@ services:
     # 上传文件目录：改成你的 NAS 实际目录（与 postgres 的数据路径放同一父目录便于备份）
     volumes:
       - ${DATA_DIR:-/volume1/docker/cms/data}:/data   # ← NAS 绝对路径（建议写进 .env 的 DATA_DIR）
+      # 可选 HTTPS 证书目录（离线同步 P6）：放 fullchain.pem / privkey.pem，
+      #   在 .env 里 CMS_TLS_CERT=/certs/fullchain.pem、CMS_TLS_KEY=/certs/privkey.pem（容器内路径）。
+      - ${CMS_TLS_DIR:-/volume1/docker/cms/certs}:/certs:ro
     # 限制日志体积，防止 NAS 磁盘被 Docker 日志写满
     logging:
       options:

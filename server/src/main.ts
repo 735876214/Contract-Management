@@ -10,6 +10,7 @@ import { PrismaClient } from '@prisma/client';
 import { StorageService } from './common/services/storage.service';
 import { requestContext } from './common/services/request-context';
 import { buildCorsOptions, parseCorsOrigins, describeCorsPolicy } from './common/cors';
+import { describeCookieSecurePolicy, parseCookieSecureMode } from './common/cookie-secure';
 import { randomUUID } from 'node:crypto';
 import { runStartupSeed } from './seed';
 import { secretsKeyConfigured } from './common/crypto/secret-box';
@@ -76,7 +77,9 @@ async function bootstrap() {
 
   // 本地存储根目录的创建仍走 StorageService；读取不再用 useStaticAssets（那是公开的），
   // 改由 FileServeController（JwtAuthGuard）代理 /api/files/**，URL 形态保持不变。
-  app.get(StorageService).ensureRoot();
+  // STORAGE_DRIVER=minio 时 provider 换成 MinioStorageService（其 ensureRoot 是 async 的桶探活，
+  // 失败只告警不阻断启动）→ 统一用 Promise.resolve 兼容两种实现。
+  await Promise.resolve(app.get(StorageService).ensureRoot());
 
   const port = process.env.PORT || 3000;
   await app.listen(port);
@@ -96,6 +99,17 @@ async function bootstrap() {
   const corsPolicy = describeCorsPolicy(corsAllowed);
   if (corsAllowed.includes('*')) new Logger('Bootstrap').warn(corsPolicy);
   else new Logger('Bootstrap').log(corsPolicy);
+
+  // 文件 Cookie 的 Secure 口径（2026-12-20 · 离线同步 P6）：默认 auto = 按请求协议。
+  // 生产环境（NODE_ENV=production）若还是 auto 且走明文 HTTP，Cookie 不带 Secure（浏览器才会收）——
+  // 这与「生产一律 Secure」的旧行为不同，启动日志说清楚，避免误以为是漏了加固。
+  new Logger('Bootstrap').log(describeCookieSecurePolicy(process.env.CMS_COOKIE_SECURE));
+  if ((process.env.NODE_ENV || '').toLowerCase() === 'production' && parseCookieSecureMode(process.env.CMS_COOKIE_SECURE) === 'auto') {
+    new Logger('Bootstrap').log(
+      '生产环境文件 Cookie Secure=auto：HTTPS 请求自动带 Secure（前提：反代传 X-Forwarded-Proto）。' +
+        ' 若反代终止 TLS 但不传该头，请在 .env 设 CMS_COOKIE_SECURE=true。',
+    );
+  }
 
   // 启动播种（空库首启初始化 + 每次启动的历史数据修正）统一入口。
   // ⚠️ 必须走这一条：它用事务级咨询锁把整段播种**串行化**，避免多进程同时启动时

@@ -11,9 +11,9 @@ import { StorageKeyError, absPathOf, assertSafeStorageKey, defaultSubDir, normal
  * - 目录/命名规则、越权路径校验、对外 URL 全部收在这里；
  * - 调用方只拿一个**相对键**（如 `signed/1730-ab12.pdf`）与 `publicUrl(key)`。
  *
- * 换对象存储（MinIO/S3）时：实现同一个 `StorageLike` 并替换 provider **即可**，调用方不动。
- * 读取改由 `FileServeController`（`JwtAuthGuard` + Range）代理；`main.ts` 已不再 `useStaticAssets`
- * 直接把目录暴露成 URL，对象存储下要改成代理/重定向（本轮不做：无 MinIO 等基础设施时写出的分支无法验收）。
+ * 换对象存储（MinIO/S3）：`storage.minio.ts` 的 `MinioStorageService` 实现同一个 `StorageLike`，
+ * `common.module.ts` 的 provider 工厂按 `STORAGE_DRIVER`（local|minio）切换；调用方不动。
+ * 读取由 `FileServeController`（`JwtAuthGuard` + Range）代理；`main.ts` 已不再 `useStaticAssets`。
  *
  * 安全：所有键经 `assertSafeStorageKey` 校验，`..` / 绝对路径 / UNC 一律 400，
  * 不把用户可控字符串直接拼进 `fs` 路径（历史上的典型越权读盘面）。
@@ -42,7 +42,14 @@ export interface StorageLike {
   exists(key: string): Promise<boolean>;
   remove(key: string): Promise<boolean>;
   publicUrl(key: string): string;
+  /** 本地绝对路径（**local-only**：MinIO 实现返回 `s3://<bucket>/<key>` 仅供日志，不可当路径用） */
   absPath(key: string): string;
+  /** 启动引导：本地实现建根目录（同步）；MinIO 实现是桶探活（async，失败只告警） */
+  ensureRoot(): unknown;
+  /** 对象大小（字节）；不存在 → 返回 null（`FileServeController` 用它做 Range 的上界） */
+  size(key: string): Promise<number | null>;
+  /** 读取一个字节区间（闭区间 [start, end]）；不存在 → 400（与 read 同口径） */
+  readRange(key: string, start: number, end: number): Promise<Buffer>;
 }
 
 @Injectable()
@@ -140,6 +147,32 @@ export class StorageService implements StorageLike {
     return fs.existsSync(this.absPath(key));
   }
 
+  /** 文件大小（字节）；不存在 → null（FileServeController 用它做 Range 上界） */
+  async size(key: string): Promise<number | null> {
+    const abs = this.absPath(key);
+    try {
+      const st = await fs.promises.stat(abs);
+      return st.size;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 读字节区间（闭区间 [start, end]）；不存在 → 400（与 read 同口径） */
+  async readRange(key: string, start: number, end: number): Promise<Buffer> {
+    const abs = this.absPath(key);
+    if (!fs.existsSync(abs)) throw new BadRequestException('文件不存在或已被清理');
+    const len = Math.max(0, end - start + 1);
+    const handle = await fs.promises.open(abs, 'r');
+    try {
+      const buf = Buffer.alloc(len);
+      const { bytesRead } = await handle.read(buf, 0, len, start);
+      return buf.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+  }
+
   async remove(key: string): Promise<boolean> {
     const abs = this.absPath(key);
     if (!fs.existsSync(abs)) return false;
@@ -149,7 +182,6 @@ export class StorageService implements StorageLike {
 }
 
 /**
- * 换实现的方式（无需改调用方）：
- * 新建 `S3StorageService implements StorageLike`，把 `common.module.ts` 的
- * `providers: [StorageService]` 改成 `{ provide: StorageService, useClass: S3StorageService }` 即可。
+ * 换实现的方式：已实现 `MinioStorageService implements StorageLike`（server/src/common/services/storage.minio.ts）；
+ * `common.module.ts` 的 `provide: StorageService` 工厂按 `STORAGE_DRIVER=minio` 选它，缺省仍为本类。
  */
