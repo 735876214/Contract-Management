@@ -1,0 +1,12 @@
+{
+  "name": "cms-offline",
+  "description": "CMS 离线同步冲突判定内核（纯函数），编译为 WASM",
+  "version": "0.1.0",
+  "files": [
+    "cms_offline_bg.wasm",
+    "cms_offline.js",
+    "cms_offline.d.ts"
+  ],
+  "main": "cms_offline.js",
+  "types": "cms_offline.d.ts"
+}
