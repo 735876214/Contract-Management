@@ -7,7 +7,7 @@
 
 - `cms-desktop.nsi`：NSIS 安装脚本（简体中文界面、安装/卸载、开始菜单与桌面快捷方式、卸载注册表项）。
 - `build-installer.ps1`：一键流程：`web` 构建 → `cargo build --release` → `makensis`。
-- `dist/CMS-Contract-Management_1.0.0_x64-setup.exe`：产物。
+- `dist/CMS-Contract-Management_1.4.0_x64-setup.exe`：产物。
 
 ## 用法
 
