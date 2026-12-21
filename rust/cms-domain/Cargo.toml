@@ -6,7 +6,5 @@ description = "CMS 领域契约、统一响应包、状态常量与业务原语�
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-cms-calc = { path = "../cms-calc" }
-
-[dev-dependencies]
 serde_json = "1"
+cms-calc = { path = "../cms-calc" }

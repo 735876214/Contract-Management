@@ -15,6 +15,8 @@ pub struct Project {
     pub version: i64,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub members: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -44,6 +46,8 @@ pub struct Contract {
     pub sign_date: Option<String>,
     pub remark: Option<String>,
     pub version: i64,
+    pub created_at: String,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -97,6 +101,7 @@ mod tests {
             version: 2,
             created_at: "t".into(),
             updated_at: "t".into(),
+            members: vec![],
         };
         let v = serde_json::to_value(&p).unwrap();
         assert_eq!(v["selfContractAmount"], 1.5);

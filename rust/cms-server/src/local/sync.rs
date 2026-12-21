@@ -70,7 +70,8 @@ async fn collect_local_entities(store: &LocalStore) -> DomainResult<Vec<LocalEnt
             updated_at: r.try_get("updated_at").unwrap_or(0),
             synced: r.try_get::<i64, _>("synced").unwrap_or(0) != 0,
             deleted: r.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
-            payload: row_to_project(&r),
+            payload: serde_json::to_value(row_to_project(&r)?)
+                .map_err(|e| DomainError::Internal(e.to_string()))?,
         });
     }
     // suppliers
@@ -88,7 +89,8 @@ async fn collect_local_entities(store: &LocalStore) -> DomainResult<Vec<LocalEnt
             updated_at: r.try_get("updated_at").unwrap_or(0),
             synced: r.try_get::<i64, _>("synced").unwrap_or(0) != 0,
             deleted: r.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
-            payload: row_to_supplier(&r),
+            payload: serde_json::to_value(row_to_supplier(&r)?)
+                .map_err(|e| DomainError::Internal(e.to_string()))?,
         });
     }
     // contracts
@@ -106,7 +108,8 @@ async fn collect_local_entities(store: &LocalStore) -> DomainResult<Vec<LocalEnt
             updated_at: r.try_get("updated_at").unwrap_or(0),
             synced: r.try_get::<i64, _>("synced").unwrap_or(0) != 0,
             deleted: r.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
-            payload: row_to_contract(&r),
+            payload: serde_json::to_value(row_to_contract(&r)?)
+                .map_err(|e| DomainError::Internal(e.to_string()))?,
         });
     }
     Ok(out)
@@ -622,9 +625,9 @@ mod tests {
 
         // 设备 A 独立创建项目 / 供应商 / 合同与附件
         let proj = a.create_project(&serde_json::json!({"code": "P-S3", "name": "S3协同项目", "synced": 0})).await.unwrap();
-        let pid = proj["id"].as_str().unwrap().to_string();
+        let pid = proj.id.clone();
         let sup = a.create_supplier(&serde_json::json!({"name": "S3供应商"})).await.unwrap();
-        let sup_id = sup["id"].as_str().unwrap().to_string();
+        let sup_id = sup.id.clone();
         a.create_contract(&serde_json::json!({"name": "S3合同", "supplierId": sup_id, "contractAmount": 88.8}), Some(&pid))
             .await
             .unwrap();
@@ -655,7 +658,7 @@ mod tests {
         assert!(rb.pulled >= 4, "pulled={} errors={:?}", rb.pulled, rb.errors);
         assert_eq!(rb.files_downloaded, 1, "errors={:?}", rb.errors);
         let pb = b.get_project(&pid).await.unwrap().unwrap();
-        assert_eq!(pb["name"], "S3协同项目");
+        assert_eq!(pb.name, "S3协同项目");
         assert!(b.get_supplier(&sup_id).await.unwrap().is_some());
         let file_bytes = tokio::fs::read(b.files_dir.join(&file_key)).await.unwrap();
         assert_eq!(file_bytes, b"hello s3 sync");
@@ -667,8 +670,8 @@ mod tests {
         let ra2 = run_sync(&a).await.unwrap();
         assert!(ra2.pulled >= 1, "errors={:?}", ra2.errors);
         let pa = a.get_project(&pid).await.unwrap().unwrap();
-        assert_eq!(pa["name"], "S3协同项目-改");
-        assert!(pa["version"].as_i64().unwrap() > 0);
+        assert_eq!(pa.name, "S3协同项目-改");
+        assert!(pa.version > 0);
 
         server_task.abort();
         let _ = tokio::fs::remove_dir_all(&dir_a).await;

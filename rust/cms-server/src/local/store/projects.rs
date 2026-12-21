@@ -3,14 +3,21 @@
 use super::*;
 
 impl LocalStore {
-    pub async fn list_projects(&self, keyword: Option<&str>, status: Option<&str>, page: u32, page_size: u32) -> DomainResult<(Vec<Value>, i64)> {
-        let mut count_q: QueryBuilder<'_, Sqlite> = QueryBuilder::new("SELECT COUNT(*) FROM projects WHERE deleted = 0");
+    pub async fn list_projects(
+        &self,
+        keyword: Option<&str>,
+        status: Option<&str>,
+        page: u32,
+        page_size: u32,
+    ) -> DomainResult<(Vec<Project>, i64)> {
+        let mut count_q: QueryBuilder<'_, Sqlite> =
+            QueryBuilder::new("SELECT COUNT(*) FROM projects WHERE deleted = 0");
         push_project_filters(&mut count_q, keyword, status);
         let total: i64 = count_q
             .build_query_scalar()
             .fetch_one(&self.pool)
             .await
-            .map_err(|e| DomainError::Storage(e.to_string()))?;
+            .map_err(db_err)?;
 
         let mut q: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
             "SELECT id, code, name, name_abbr, status, description, self_contract_amount, version, created_at, updated_at FROM projects WHERE deleted = 0",
@@ -20,30 +27,36 @@ impl LocalStore {
         q.push_bind(page_size as i64);
         q.push(" OFFSET ");
         q.push_bind(((page.saturating_sub(1)) * page_size) as i64);
-        let rows = q.build().fetch_all(&self.pool).await.map_err(|e| DomainError::Storage(e.to_string()))?;
-        let list: Vec<Value> = rows.iter().map(row_to_project).collect();
+        let rows = q.build().fetch_all(&self.pool).await.map_err(db_err)?;
+        let list: Vec<Project> = rows
+            .iter()
+            .map(row_to_project)
+            .collect::<DomainResult<Vec<_>>>()?;
         Ok((list, total))
     }
 
-    pub async fn get_project(&self, id: &str) -> DomainResult<Option<Value>> {
+    pub async fn get_project(&self, id: &str) -> DomainResult<Option<Project>> {
         let row = sqlx::query(
             "SELECT id, code, name, name_abbr, status, description, self_contract_amount, version, created_at, updated_at FROM projects WHERE id = ? AND deleted = 0",
         )
         .bind(id)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| DomainError::Storage(e.to_string()))?;
-        Ok(row.as_ref().map(row_to_project))
+        .map_err(db_err)?;
+        row.as_ref().map(row_to_project).transpose()
     }
 
-    pub async fn create_project(&self, input: &Value) -> DomainResult<Value> {
-        let code = str_field(input, "code").ok_or_else(|| "项目编码不能为空".to_string())?;
-        let name = str_field(input, "name").ok_or_else(|| "项目名称不能为空".to_string())?;
-        let exists: Option<String> = sqlx::query_scalar("SELECT id FROM projects WHERE code = ? LIMIT 1")
-            .bind(&code)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|e| DomainError::Storage(e.to_string()))?;
+    pub async fn create_project(&self, input: &Value) -> DomainResult<Project> {
+        let code = str_field(input, "code")
+            .ok_or_else(|| DomainError::BadRequest("项目编码不能为空".into()))?;
+        let name = str_field(input, "name")
+            .ok_or_else(|| DomainError::BadRequest("项目名称不能为空".into()))?;
+        let exists: Option<String> =
+            sqlx::query_scalar("SELECT id FROM projects WHERE code = ? LIMIT 1")
+                .bind(&code)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(db_err)?;
         if exists.is_some() {
             return Err(DomainError::Conflict("项目编码已存在".into()));
         }
@@ -66,44 +79,47 @@ impl LocalStore {
         .bind(now)
         .execute(&self.pool)
         .await
-        .map_err(|e| DomainError::Storage(e.to_string()))?;
-        self.get_project(&id).await?.ok_or_else(|| "创建项目后读取失败".into())
+        .map_err(db_err)?;
+        self.get_project(&id)
+            .await?
+            .ok_or_else(|| DomainError::Internal("创建项目后读取失败".into()))
     }
 
-    pub async fn update_project(&self, id: &str, input: &Value) -> DomainResult<Value> {
+    pub async fn update_project(&self, id: &str, input: &Value) -> DomainResult<Project> {
         let Some(existing) = self.get_project(id).await? else {
             return Err(DomainError::NotFound("项目不存在".into()));
         };
-        let code = str_field(input, "code").unwrap_or_else(|| existing["code"].as_str().unwrap_or_default().to_string());
-        let name = str_field(input, "name").unwrap_or_else(|| existing["name"].as_str().unwrap_or_default().to_string());
-        let dup: Option<String> = sqlx::query_scalar("SELECT id FROM projects WHERE code = ? AND id <> ? LIMIT 1")
-            .bind(&code)
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|e| DomainError::Storage(e.to_string()))?;
+        let code = str_field(input, "code").unwrap_or(existing.code);
+        let name = str_field(input, "name").unwrap_or(existing.name);
+        let dup: Option<String> =
+            sqlx::query_scalar("SELECT id FROM projects WHERE code = ? AND id <> ? LIMIT 1")
+                .bind(&code)
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(db_err)?;
         if dup.is_some() {
             return Err(DomainError::Conflict("项目编码已存在".into()));
         }
         let name_abbr = if input.get("nameAbbr").is_some() {
             opt_str(input, "nameAbbr")
         } else {
-            existing["nameAbbr"].as_str().map(|s| s.to_string())
+            existing.name_abbr
         };
         let status = if input.get("status").is_some() {
             opt_str(input, "status")
         } else {
-            existing["status"].as_str().map(|s| s.to_string())
+            existing.status
         };
         let description = if input.get("description").is_some() {
             opt_str(input, "description")
         } else {
-            existing["description"].as_str().map(|s| s.to_string())
+            existing.description
         };
         let amount = if input.get("selfContractAmount").is_some() {
             input.get("selfContractAmount").and_then(|v| v.as_f64())
         } else {
-            existing["selfContractAmount"].as_f64()
+            existing.self_contract_amount
         };
         let now = now_ms();
         sqlx::query(
@@ -119,23 +135,46 @@ impl LocalStore {
         .bind(id)
         .execute(&self.pool)
         .await
-        .map_err(|e| DomainError::Storage(e.to_string()))?;
-        self.get_project(id).await?.ok_or_else(|| "更新项目后读取失败".into())
+        .map_err(db_err)?;
+        self.get_project(id)
+            .await?
+            .ok_or_else(|| DomainError::Internal("更新项目后读取失败".into()))
     }
 
     pub async fn delete_project(&self, id: &str) -> DomainResult<bool> {
         let now = now_ms();
-        let res = sqlx::query("UPDATE projects SET deleted = 1, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND deleted = 0")
-            .bind(now)
-            .bind(id)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| DomainError::Storage(e.to_string()))?;
+        let res = sqlx::query(
+            "UPDATE projects SET deleted = 1, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND deleted = 0",
+        )
+        .bind(now)
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(db_err)?;
         Ok(res.rows_affected() > 0)
     }
 }
 
-fn push_project_filters(q: &mut QueryBuilder<'_, Sqlite>, keyword: Option<&str>, status: Option<&str>) {
+impl ProjectRepo for LocalStore {
+    async fn list(
+        &self,
+        keyword: Option<&str>,
+        page: u32,
+        page_size: u32,
+    ) -> DomainResult<(Vec<Project>, i64)> {
+        self.list_projects(keyword, None, page, page_size).await
+    }
+
+    async fn get(&self, id: &str) -> DomainResult<Option<Project>> {
+        self.get_project(id).await
+    }
+}
+
+fn push_project_filters(
+    q: &mut QueryBuilder<'_, Sqlite>,
+    keyword: Option<&str>,
+    status: Option<&str>,
+) {
     if let Some(kw) = keyword.map(|s| s.trim()).filter(|s| !s.is_empty()) {
         q.push(" AND (name LIKE ");
         q.push_bind(format!("%{}%", kw));

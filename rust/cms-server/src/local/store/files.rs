@@ -22,7 +22,7 @@ impl LocalStore {
         .bind(now)
         .execute(&self.pool)
         .await
-        .map_err(|e| DomainError::Storage(e.to_string()))?;
+        .map_err(db_err)?;
         Ok(())
     }
 
@@ -33,17 +33,8 @@ impl LocalStore {
         .bind(key)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|e| DomainError::Storage(e.to_string()))?;
-        Ok(row.map(|r| FileRecord {
-            storage_key: r.try_get("storage_key").unwrap_or_default(),
-            project_id: r.try_get("project_id").unwrap_or(None),
-            file_name: r.try_get("file_name").unwrap_or_default(),
-            size: r.try_get("size").unwrap_or(0),
-            content_type: r.try_get("content_type").unwrap_or(None),
-            local_path: r.try_get("local_path").unwrap_or_default(),
-            s3_etag: r.try_get("s3_etag").unwrap_or(None),
-            sync_state: r.try_get("sync_state").unwrap_or_default(),
-        }))
+        .map_err(db_err)?;
+        row.as_ref().map(row_to_file).transpose()
     }
 
     pub async fn list_files(&self) -> DomainResult<Vec<FileRecord>> {
@@ -52,31 +43,21 @@ impl LocalStore {
         )
         .fetch_all(&self.pool)
         .await
-        .map_err(|e| DomainError::Storage(e.to_string()))?;
-        Ok(rows
-            .into_iter()
-            .map(|r| FileRecord {
-                storage_key: r.try_get("storage_key").unwrap_or_default(),
-                project_id: r.try_get("project_id").unwrap_or(None),
-                file_name: r.try_get("file_name").unwrap_or_default(),
-                size: r.try_get("size").unwrap_or(0),
-                content_type: r.try_get("content_type").unwrap_or(None),
-                local_path: r.try_get("local_path").unwrap_or_default(),
-                s3_etag: r.try_get("s3_etag").unwrap_or(None),
-                sync_state: r.try_get("sync_state").unwrap_or_default(),
-            })
-            .collect())
+        .map_err(db_err)?;
+        rows.iter().map(row_to_file).collect()
     }
 
     pub async fn mark_file_synced(&self, key: &str, etag: &str) -> DomainResult<()> {
         let now = now_ms();
-        sqlx::query("UPDATE files SET s3_etag = ?, sync_state = 'SYNCED', updated_at = ? WHERE storage_key = ?")
-            .bind(etag)
-            .bind(now)
-            .bind(key)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| DomainError::Storage(e.to_string()))?;
+        sqlx::query(
+            "UPDATE files SET s3_etag = ?, sync_state = 'SYNCED', updated_at = ? WHERE storage_key = ?",
+        )
+        .bind(etag)
+        .bind(now)
+        .bind(key)
+        .execute(&self.pool)
+        .await
+        .map_err(db_err)?;
         Ok(())
     }
 
@@ -86,19 +67,13 @@ impl LocalStore {
         )
         .fetch_all(&self.pool)
         .await
-        .map_err(|e| DomainError::Storage(e.to_string()))?;
-        Ok(rows
-            .into_iter()
-            .map(|r| FileRecord {
-                storage_key: r.try_get("storage_key").unwrap_or_default(),
-                project_id: r.try_get("project_id").unwrap_or(None),
-                file_name: r.try_get("file_name").unwrap_or_default(),
-                size: r.try_get("size").unwrap_or(0),
-                content_type: r.try_get("content_type").unwrap_or(None),
-                local_path: r.try_get("local_path").unwrap_or_default(),
-                s3_etag: r.try_get("s3_etag").unwrap_or(None),
-                sync_state: r.try_get("sync_state").unwrap_or_default(),
-            })
-            .collect())
+        .map_err(db_err)?;
+        rows.iter().map(row_to_file).collect()
+    }
+}
+
+impl FileRepo for LocalStore {
+    async fn get(&self, storage_key: &str) -> DomainResult<Option<FileAsset>> {
+        Ok(self.get_file(storage_key).await?.as_ref().map(FileAsset::from))
     }
 }
