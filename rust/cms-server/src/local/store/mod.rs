@@ -11,6 +11,7 @@ use sqlx::{Executor, QueryBuilder, Row, Sqlite, SqlitePool};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+mod ai;
 mod contracts;
 mod dict;
 mod files;
@@ -20,6 +21,7 @@ mod ledger;
 mod material;
 mod migrations_batch1;
 mod migrations_batch3;
+mod migrations_batch5;
 mod other_project;
 mod payment;
 mod payment_procedure;
@@ -40,6 +42,11 @@ pub use invoice::recognize_invoice_bytes;
 pub(crate) use migrations_batch3::{
     row_to_factoring_cost, row_to_invoice, row_to_overdue_payable, row_to_overdue_payment,
     row_to_payment_procedure, row_to_payment_record, row_to_repayment_agreement,
+};
+
+pub use ai::{
+    get_run_buffered_count, get_run_events_from, is_run_stopped, mark_run_finished,
+    push_run_event, row_date_str, set_run_stop_flag, ScopedProjectRow, SupplierFullRow,
 };
 
 
@@ -146,7 +153,7 @@ pub fn safe_join(base: &Path, key: &str) -> Option<PathBuf> {
     Some(base.join(key))
 }
 
-fn db_err(e: sqlx::Error) -> DomainError {
+pub(crate) fn db_err(e: sqlx::Error) -> DomainError {
     DomainError::Storage(e.to_string())
 }
 
@@ -255,7 +262,8 @@ impl LocalStore {
             let opts = SqliteConnectOptions::new()
                 .filename(db_path)
                 .create_if_missing(true)
-                .foreign_keys(true);
+                .foreign_keys(true)
+                .busy_timeout(std::time::Duration::from_secs(10));
             SqlitePoolOptions::new()
                 .max_connections(5)
                 .connect_with(opts)
@@ -392,6 +400,7 @@ impl LocalStore {
             .map_err(|e| DomainError::Storage(format!("初始化本地 SQLite 表结构失败: {}", e)))?;
         self.migrate_batch1().await?;
         self.migrate_batch3().await?;
+        self.migrate_batch5().await?;
         Ok(())
     }
 

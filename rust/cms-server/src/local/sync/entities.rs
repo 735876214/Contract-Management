@@ -4,6 +4,9 @@ pub mod batch1;
 pub use batch1::*;
 
 use crate::local::store::{row_to_contract, row_to_project, row_to_supplier, LocalStore};
+
+pub mod batch5;
+pub use batch5::*;
 use crate::local::sync::adapter::{BoxFuture, SyncEntityAdapter};
 use cms_domain::entities::SyncEntityKind;
 use cms_domain::{DomainError, DomainResult};
