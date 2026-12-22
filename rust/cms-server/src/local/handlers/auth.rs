@@ -55,15 +55,56 @@ pub async fn login(
         .await
         .map_err(|e| ApiError::internal(format!("查询本地用户失败: {}", e), rid.clone()))?
     else {
+        let _ = store
+            .insert_login_log(
+                None,
+                Some(body.username.trim()),
+                headers.get("x-real-ip").and_then(|v| v.to_str().ok()),
+                headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()),
+                "FAIL",
+            )
+            .await;
         return Err(ApiError::unauthorized("用户名或密码错误", rid));
     };
     if user.status != 1 {
+        let _ = store
+            .insert_login_log(
+                Some(&user.id),
+                Some(&user.username),
+                headers.get("x-real-ip").and_then(|v| v.to_str().ok()),
+                headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()),
+                "FAIL",
+            )
+            .await;
         return Err(ApiError::unauthorized("账号已停用", rid));
     }
     let ok = bcrypt::verify(&body.password, &user.password_hash).unwrap_or(false);
     if !ok {
+        let _ = store
+            .insert_login_log(
+                Some(&user.id),
+                Some(&user.username),
+                headers.get("x-real-ip").and_then(|v| v.to_str().ok()),
+                headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()),
+                "FAIL",
+            )
+            .await;
         return Err(ApiError::unauthorized("用户名或密码错误", rid));
     }
+    let _ = sqlx::query("UPDATE users SET last_login_at = ? WHERE id = ?")
+        .bind(crate::local::store::now_ms())
+        .bind(&user.id)
+        .execute(&store.pool)
+        .await;
+    let _ = store
+        .insert_login_log(
+            Some(&user.id),
+            Some(&user.username),
+            headers.get("x-real-ip").and_then(|v| v.to_str().ok()),
+            headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()),
+            "SUCCESS",
+        )
+        .await;
     let exp = Utc::now().timestamp() + 7 * 24 * 3600;
     let claims = JwtClaims {
         sub: user.id.clone(),
@@ -78,7 +119,10 @@ pub async fn login(
     let permissions = if user.is_super_admin {
         vec!["*".to_string()]
     } else {
-        vec![]
+        store
+            .load_user_permissions(&user.id, false)
+            .await
+            .map_err(|e| ApiError::internal(format!("加载用户权限失败: {}", e), rid.clone()))?
     };
     let data = json!({
         "token": token,
@@ -115,7 +159,10 @@ pub async fn profile(
     let permissions = if user.is_super_admin {
         vec!["*".to_string()]
     } else {
-        vec![]
+        store
+            .load_user_permissions(&user.id, false)
+            .await
+            .map_err(|e| ApiError::internal(format!("加载用户权限失败: {}", e), rid.clone()))?
     };
     Ok(Json(ApiResponse::ok_with_request_id(
         json!({

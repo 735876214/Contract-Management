@@ -86,6 +86,22 @@ impl ApiError {
     pub fn upstream(msg: impl Into<String>, rid: Option<String>) -> Self {
         Self::new(StatusCode::BAD_GATEWAY, err_codes::UPSTREAM_UNAVAILABLE, msg, rid)
     }
+
+    pub fn project_context_missing(rid: Option<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, 1412, "缺少项目上下文（x-project-id）", rid)
+    }
+
+    pub fn project_not_member(rid: Option<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, 1411, "无权访问该项目", rid)
+    }
+
+    pub fn project_not_found(rid: Option<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, 1410, "项目不存在", rid)
+    }
+
+    pub fn conflict(msg: impl Into<String>, rid: Option<String>) -> Self {
+        Self::new(StatusCode::CONFLICT, err_codes::CONFLICT, msg, rid)
+    }
 }
 
 impl ApiError {

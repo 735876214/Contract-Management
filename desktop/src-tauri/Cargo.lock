@@ -607,6 +607,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cms-csv"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "cms-desktop"
 version = "1.4.0"
 dependencies = [
@@ -677,12 +685,16 @@ dependencies = [
  "bcrypt",
  "chrono",
  "cms-calc",
+ "cms-csv",
  "cms-domain",
  "cms-ffi",
  "cms-offline",
  "cms-outbox",
  "cms-s3",
  "cms-sync-core",
+ "crc",
+ "flate2",
+ "futures-util",
  "hex",
  "hmac",
  "reqwest 0.12.28",
@@ -692,6 +704,7 @@ dependencies = [
  "sha2 0.10.9",
  "sqlx",
  "tokio",
+ "tokio-stream",
  "tower-http",
  "tracing",
  "tracing-subscriber",

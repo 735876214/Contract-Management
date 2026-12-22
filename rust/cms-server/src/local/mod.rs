@@ -2,6 +2,7 @@
 
 pub mod backup;
 pub mod handlers;
+pub mod ooxml;
 pub mod s3;
 pub mod secret;
 pub mod store;

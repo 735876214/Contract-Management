@@ -12,9 +12,21 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 mod contracts;
+mod dict;
 mod files;
+mod material;
+mod migrations_batch1;
+mod other_project;
 mod projects;
+mod subcontractor;
 mod suppliers;
+mod system;
+
+pub(crate) use dict::{row_to_dict_item, row_to_dict_type};
+pub(crate) use material::{row_to_contract_material, row_to_material_base};
+pub(crate) use other_project::row_to_other_project;
+pub(crate) use subcontractor::row_to_subcontractor;
+pub(crate) use system::{row_to_role, row_to_sys_param};
 
 
 #[derive(Debug, Clone)]
@@ -284,7 +296,7 @@ impl LocalStore {
                 );
                 CREATE TABLE IF NOT EXISTS users (
                     id TEXT PRIMARY KEY,
-                    username TEXT NOT NULL UNIQUE,
+                    username TEXT NOT NULL,
                     password_hash TEXT NOT NULL,
                     real_name TEXT NOT NULL,
                     is_super_admin INTEGER NOT NULL DEFAULT 0,
@@ -364,6 +376,7 @@ impl LocalStore {
             )
             .await
             .map_err(|e| DomainError::Storage(format!("初始化本地 SQLite 表结构失败: {}", e)))?;
+        self.migrate_batch1().await?;
         Ok(())
     }
 
@@ -406,6 +419,7 @@ impl LocalStore {
             .await
             .map_err(|e| DomainError::Storage(format!("初始化默认项目失败: {}", e)))?;
         }
+        self.seed_batch1().await?;
         Ok(())
     }
 
@@ -445,7 +459,7 @@ impl LocalStore {
 
     pub async fn find_user_by_username(&self, username: &str) -> DomainResult<Option<LocalUser>> {
         let row = sqlx::query(
-            "SELECT id, username, password_hash, real_name, is_super_admin, status, token_version FROM users WHERE username = ?",
+            "SELECT id, username, password_hash, real_name, is_super_admin, status, token_version FROM users WHERE username = ? AND COALESCE(deleted, 0) = 0 LIMIT 1",
         )
         .bind(username)
         .fetch_optional(&self.pool)
@@ -464,7 +478,7 @@ impl LocalStore {
 
     pub async fn find_user_by_id(&self, id: &str) -> DomainResult<Option<LocalUser>> {
         let row = sqlx::query(
-            "SELECT id, username, password_hash, real_name, is_super_admin, status, token_version FROM users WHERE id = ?",
+            "SELECT id, username, password_hash, real_name, is_super_admin, status, token_version FROM users WHERE id = ? AND COALESCE(deleted, 0) = 0",
         )
         .bind(id)
         .fetch_optional(&self.pool)

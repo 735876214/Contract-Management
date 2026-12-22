@@ -1,5 +1,8 @@
 //! 强类型实体（JSON 形状与前端既有契约一致：camelCase、时间为 RFC3339 毫秒串）。
 
+pub mod batch1;
+pub use batch1::*;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -66,16 +69,47 @@ pub enum SyncEntityKind {
     Project,
     Supplier,
     Contract,
+    DictType,
+    DictItem,
+    MaterialBase,
+    ContractMaterial,
+    Subcontractor,
+    OtherProject,
+    User,
+    Role,
+    SysParam,
 }
 
 impl SyncEntityKind {
-    pub const ALL: [SyncEntityKind; 3] = [Self::Project, Self::Supplier, Self::Contract];
+    pub const ALL: [SyncEntityKind; 12] = [
+        Self::Project,
+        Self::Supplier,
+        Self::Contract,
+        Self::DictType,
+        Self::DictItem,
+        Self::MaterialBase,
+        Self::ContractMaterial,
+        Self::Subcontractor,
+        Self::OtherProject,
+        Self::User,
+        Self::Role,
+        Self::SysParam,
+    ];
 
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Project => "project",
             Self::Supplier => "supplier",
             Self::Contract => "contract",
+            Self::DictType => "dict_type",
+            Self::DictItem => "dict_item",
+            Self::MaterialBase => "material_base",
+            Self::ContractMaterial => "contract_material",
+            Self::Subcontractor => "subcontractor",
+            Self::OtherProject => "other_project",
+            Self::User => "user",
+            Self::Role => "role",
+            Self::SysParam => "sys_param",
         }
     }
 
