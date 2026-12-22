@@ -1,5 +1,8 @@
 //! 既有核心业务实体（项目 / 供应商 / 合同）的 SQLite S3 同步适配器。
 
+pub mod batch1;
+pub use batch1::*;
+
 use crate::local::store::{row_to_contract, row_to_project, row_to_supplier, LocalStore};
 use crate::local::sync::adapter::{BoxFuture, SyncEntityAdapter};
 use cms_domain::entities::SyncEntityKind;
@@ -8,7 +11,7 @@ use cms_sync_core::{LocalSyncRecord, LocalSyncState, RemoteEntity};
 use serde_json::Value;
 use sqlx::Row;
 
-fn payload_str(payload: &Value, key: &str, default: &str) -> String {
+pub(crate) fn payload_str(payload: &Value, key: &str, default: &str) -> String {
     payload
         .get(key)
         .and_then(|v| v.as_str())
@@ -16,15 +19,15 @@ fn payload_str(payload: &Value, key: &str, default: &str) -> String {
         .unwrap_or_else(|| default.to_string())
 }
 
-fn payload_opt_str(payload: &Value, key: &str) -> Option<String> {
+pub(crate) fn payload_opt_str(payload: &Value, key: &str) -> Option<String> {
     payload.get(key).and_then(|v| v.as_str()).map(|s| s.to_string())
 }
 
-fn payload_opt_f64(payload: &Value, key: &str) -> Option<f64> {
+pub(crate) fn payload_opt_f64(payload: &Value, key: &str) -> Option<f64> {
     payload.get(key).and_then(|v| v.as_f64())
 }
 
-async fn query_local_state(store: &LocalStore, table: &'static str, id: &str) -> DomainResult<Option<LocalSyncState>> {
+pub(crate) async fn query_local_state(store: &LocalStore, table: &'static str, id: &str) -> DomainResult<Option<LocalSyncState>> {
     let sql = format!("SELECT version, updated_at, synced FROM {} WHERE id = ?", table);
     let row = sqlx::query(&sql)
         .bind(id)
@@ -38,7 +41,7 @@ async fn query_local_state(store: &LocalStore, table: &'static str, id: &str) ->
     }))
 }
 
-async fn exec_mark_synced(store: &LocalStore, table: &'static str, id: &str, new_version: i64) -> DomainResult<()> {
+pub(crate) async fn exec_mark_synced(store: &LocalStore, table: &'static str, id: &str, new_version: i64) -> DomainResult<()> {
     let sql = format!("UPDATE {} SET version = ?, synced = 1 WHERE id = ?", table);
     sqlx::query(&sql)
         .bind(new_version)
@@ -49,7 +52,7 @@ async fn exec_mark_synced(store: &LocalStore, table: &'static str, id: &str, new
     Ok(())
 }
 
-async fn query_count_active(store: &LocalStore, table: &'static str) -> DomainResult<i64> {
+pub(crate) async fn query_count_active(store: &LocalStore, table: &'static str) -> DomainResult<i64> {
     let sql = format!("SELECT COUNT(*) FROM {} WHERE deleted = 0", table);
     sqlx::query_scalar::<_, i64>(&sql)
         .fetch_one(&store.pool)

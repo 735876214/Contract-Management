@@ -1,5 +1,8 @@
 //! 存储无关的 Repository 端口：SQLite（桌面本地）与 PostgreSQL（云端）各自实现。
 
+pub mod batch1;
+pub use batch1::*;
+
 use crate::entities::{Contract, FileAsset, Project, Supplier};
 use crate::errors::DomainResult;
 use std::future::Future;

@@ -78,7 +78,7 @@ async fn request_id_middleware(mut req: Request<Body>, next: Next) -> Response {
 
 fn apply_common_layers(mut router: Router, cors_origins: &[String]) -> Router {
     router = router
-        .layer(DefaultBodyLimit::max(32 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(52 * 1024 * 1024))
         .layer(middleware::from_fn(request_id_middleware))
         .layer(TraceLayer::new_for_http());
 
@@ -199,13 +199,12 @@ pub fn build_local_router(local_store: local::store::LocalStore) -> Router {
             "/notifications/unread-count",
             get(local::handlers::unread_count),
         )
-        .route(
-            "/dict/options/:type_code",
-            get(local::handlers::dict_options),
-        )
-        .route("/dict/options", get(local::handlers::dict_options_batch))
-        .route("/dict/items", get(local::handlers::dict_items))
-        .fallback(local::handlers::local_not_found);
+        .merge(local::handlers::batch1_routes())
+        .fallback(local::handlers::local_not_found)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            local::handlers::operation_log_middleware,
+        ));
 
     let router = Router::new().nest("/api", api).with_state(state);
     apply_common_layers(router, &[])

@@ -4,7 +4,11 @@
 //! 中注册即可接入双向同步与 manifest 统计，无需改动同步引擎主流程。
 
 use crate::local::store::LocalStore;
-use crate::local::sync::entities::{ContractSyncAdapter, ProjectSyncAdapter, SupplierSyncAdapter};
+use crate::local::sync::entities::{
+    ContractMaterialSyncAdapter, ContractSyncAdapter, DictItemSyncAdapter, DictTypeSyncAdapter,
+    MaterialBaseSyncAdapter, OtherProjectSyncAdapter, ProjectSyncAdapter, RoleSyncAdapter,
+    SubcontractorSyncAdapter, SupplierSyncAdapter, SysParamSyncAdapter, UserSyncAdapter,
+};
 use cms_domain::DomainResult;
 use cms_sync_core::{LocalSyncRecord, LocalSyncState, RemoteEntity};
 use std::future::Future;
@@ -65,6 +69,15 @@ impl SyncRegistry {
         reg.register(Box::new(ProjectSyncAdapter));
         reg.register(Box::new(SupplierSyncAdapter));
         reg.register(Box::new(ContractSyncAdapter));
+        reg.register(Box::new(DictTypeSyncAdapter));
+        reg.register(Box::new(DictItemSyncAdapter));
+        reg.register(Box::new(MaterialBaseSyncAdapter));
+        reg.register(Box::new(ContractMaterialSyncAdapter));
+        reg.register(Box::new(SubcontractorSyncAdapter));
+        reg.register(Box::new(OtherProjectSyncAdapter));
+        reg.register(Box::new(UserSyncAdapter));
+        reg.register(Box::new(RoleSyncAdapter));
+        reg.register(Box::new(SysParamSyncAdapter));
         reg
     }
 }
