@@ -1,8 +1,16 @@
 //! 本地独立模式存储层：SQLite 表结构、本地账号/项目/供应商/合同/附件元数据与同步状态。
 
 use crate::local::s3::S3Config;
-use cms_domain::entities::{Contract, FileAsset, Project, Supplier};
-use cms_domain::ports::{ContractRepo, FileRepo, ProjectRepo, SupplierRepo};
+use cms_domain::entities::{
+    Contract, ContractAttachment, ContractChangeLog, ContractClausesView, ContractDraftMaterial,
+    ContractExt, ContractFulfillment, ContractMaterialPool, DailyReport, FileAsset, FinalSettlement,
+    FinalSettlementItem, Project, ReceiptOrder, ReceiptOrderDetail, Settlement, SettlementItem,
+    SettlementLedger, Supplier,
+};
+use cms_domain::ports::{
+    ContractRepo, DailyReportRepo, FileRepo, FinalSettlementRepo, ProjectRepo, ReceiptOrderRepo,
+    SettlementRepo, SupplierRepo,
+};
 use cms_domain::{DomainError, DomainResult};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::Value;
@@ -13,20 +21,25 @@ use uuid::Uuid;
 
 mod ai;
 mod contracts;
+mod daily_report;
 mod dict;
 mod files;
+mod final_settlement;
 mod finance;
 mod invoice;
 mod ledger;
 mod material;
 mod migrations_batch1;
+mod migrations_batch2;
 mod migrations_batch3;
 mod migrations_batch5;
 mod other_project;
 mod payment;
 mod payment_procedure;
 mod projects;
+mod receipt_order;
 mod repayment;
+mod settlement;
 mod subcontractor;
 mod suppliers;
 mod system;
@@ -48,6 +61,11 @@ pub use ai::{
     get_run_buffered_count, get_run_events_from, is_run_stopped, mark_run_finished,
     push_run_event, row_date_str, set_run_stop_flag, ScopedProjectRow, SupplierFullRow,
 };
+pub(crate) use contracts::{row_to_ext, row_to_fulfillment};
+pub(crate) use daily_report::row_to_daily_report;
+pub(crate) use final_settlement::{row_to_final_settlement, row_to_final_settlement_item};
+pub(crate) use receipt_order::{row_to_receipt_detail, row_to_receipt_order};
+pub(crate) use settlement::{row_to_settlement, row_to_settlement_item, row_to_settlement_ledger};
 
 
 #[derive(Debug, Clone)]
@@ -194,19 +212,73 @@ pub(crate) fn row_to_supplier(r: &SqliteRow) -> DomainResult<Supplier> {
 pub(crate) fn row_to_contract(r: &SqliteRow) -> DomainResult<Contract> {
     let created: i64 = r.try_get("created_at").map_err(db_err)?;
     let updated: i64 = r.try_get("updated_at").map_err(db_err)?;
+    let code: Option<String> = r
+        .try_get::<Option<String>, _>("code")
+        .ok()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .or_else(|| r.try_get::<Option<String>, _>("contract_code").ok().flatten());
+    let amount: Option<f64> = r
+        .try_get::<Option<f64>, _>("amount")
+        .ok()
+        .flatten()
+        .or_else(|| r.try_get::<Option<f64>, _>("contract_amount").ok().flatten());
     Ok(Contract {
         id: r.try_get("id").map_err(db_err)?,
         project_id: r.try_get("project_id").map_err(db_err)?,
-        contract_code: r.try_get("contract_code").map_err(db_err)?,
+        code,
         name: r.try_get("name").map_err(db_err)?,
-        supplier_id: r.try_get("supplier_id").map_err(db_err)?,
-        contract_amount: r.try_get("contract_amount").map_err(db_err)?,
-        status: r.try_get("status").map_err(db_err)?,
-        sign_date: r.try_get("sign_date").map_err(db_err)?,
-        remark: r.try_get("remark").map_err(db_err)?,
+        type_code: r.try_get("type_code").ok().flatten(),
+        sub_type_code: r.try_get("sub_type_code").ok().flatten(),
+        supplier_id: r.try_get("supplier_id").ok().flatten(),
+        sign_date: r.try_get("sign_date").ok().flatten(),
+        amount,
+        tax_rate_pct: r.try_get("tax_rate_pct").ok().flatten(),
+        payment_method_code: r.try_get("payment_method_code").ok().flatten(),
+        is_framework: r.try_get("is_framework").ok().flatten(),
+        is_supplement: r.try_get("is_supplement").ok().flatten(),
+        parent_contract_id: r.try_get("parent_contract_id").ok().flatten(),
+        year_seq: r.try_get("year_seq").ok().flatten(),
+        code_abbr_used: r.try_get("code_abbr_used").ok().flatten(),
+        supplement_seq: r.try_get("supplement_seq").ok().flatten(),
+        supplement_type_code: r.try_get("supplement_type_code").ok().flatten(),
+        change_amount: r.try_get("change_amount").ok().flatten(),
+        change_qty: r.try_get("change_qty").ok().flatten(),
+        change_effective_date: r.try_get("change_effective_date").ok().flatten(),
+        exec_status: r.try_get("exec_status").ok().flatten(),
+        status: r.try_get("status").ok().flatten(),
+        template_id: r.try_get("template_id").ok().flatten(),
+        form_data: r.try_get("form_data").ok().flatten(),
+        material_description: r.try_get("material_description").ok().flatten(),
+        technical_clause_id: r.try_get("technical_clause_id").ok().flatten(),
+        quality_clause_id: r.try_get("quality_clause_id").ok().flatten(),
+        payment_clause_id: r.try_get("payment_clause_id").ok().flatten(),
+        acceptance_clause_id: r.try_get("acceptance_clause_id").ok().flatten(),
+        signed_file_path: r.try_get("signed_file_path").ok().flatten(),
+        signed_file_name: r.try_get("signed_file_name").ok().flatten(),
+        signed_date: r.try_get("signed_date").ok().flatten(),
+        signed_remark: r.try_get("signed_remark").ok().flatten(),
+        signed_at: r.try_get("signed_at").ok().flatten(),
+        supplier_snapshot: r.try_get("supplier_snapshot").ok().flatten(),
+        remark: r.try_get("remark").ok().flatten(),
+        payment_mode: r.try_get("payment_mode").ok().flatten(),
+        monthly_rate: r.try_get("monthly_rate").ok().flatten(),
+        grace_days: r.try_get("grace_days").ok().flatten(),
+        interest_cap_ratio: r.try_get("interest_cap_ratio").ok().flatten(),
+        created_by: r.try_get("created_by").ok().flatten(),
+        task_id: r.try_get("task_id").ok().flatten(),
+        archived_at: r.try_get("archived_at").ok().flatten(),
+        archived_by: r.try_get("archived_by").ok().flatten(),
         version: r.try_get("version").map_err(db_err)?,
         created_at: fmt_ms(created),
         updated_at: fmt_ms(updated),
+        supplier: None,
+        ext: None,
+        attachments: None,
+        project: None,
+        parent_contract: None,
+        supplements: None,
+        clauses: None,
     })
 }
 
@@ -399,6 +471,7 @@ impl LocalStore {
             .await
             .map_err(|e| DomainError::Storage(format!("初始化本地 SQLite 表结构失败: {}", e)))?;
         self.migrate_batch1().await?;
+        self.migrate_batch2().await?;
         self.migrate_batch3().await?;
         self.migrate_batch5().await?;
         Ok(())

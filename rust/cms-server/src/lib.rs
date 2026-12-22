@@ -175,16 +175,7 @@ pub fn build_local_router(local_store: local::store::LocalStore) -> Router {
                 .put(local::handlers::update_supplier)
                 .delete(local::handlers::delete_supplier),
         )
-        .route(
-            "/contracts",
-            get(local::handlers::list_contracts).post(local::handlers::create_contract),
-        )
-        .route(
-            "/contracts/:id",
-            get(local::handlers::get_contract)
-                .put(local::handlers::update_contract)
-                .delete(local::handlers::delete_contract),
-        )
+        .merge(local::handlers::batch2_routes())
         .route("/files/upload", post(local::handlers::upload_files))
         .route("/files/*key", get(local::handlers::serve_file))
         .route(

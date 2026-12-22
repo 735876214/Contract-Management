@@ -4,8 +4,10 @@ mod ai;
 mod ai_analytics;
 mod auth;
 mod contracts;
+mod daily_report;
 pub mod dict;
 mod files;
+mod final_settlement;
 mod finance;
 mod invoice;
 mod ledger;
@@ -14,7 +16,9 @@ pub mod other_project;
 mod payment;
 mod payment_procedure;
 mod projects;
+mod receipt_order;
 mod repayment;
+mod settlement;
 mod stubs;
 pub mod subcontractor;
 mod suppliers;
@@ -23,9 +27,13 @@ pub mod system;
 
 pub use ai::batch5_routes;
 pub use auth::{change_password, file_session, login, logout, profile};
-pub use contracts::{create_contract, delete_contract, get_contract, list_contracts, update_contract};
+pub use contracts::contract_routes;
+pub use daily_report::daily_report_routes;
 pub use files::{serve_file, upload_files};
+pub use final_settlement::final_settlement_routes;
 pub use projects::{create_project, delete_project, get_project, list_projects, update_project};
+pub use receipt_order::receipt_order_routes;
+pub use settlement::settlement_routes;
 pub use stubs::unread_count;
 pub use suppliers::{create_supplier, delete_supplier, get_supplier, list_suppliers, update_supplier};
 pub use sync::{get_s3_config, local_backup, put_s3_config, run_sync_handler, sync_status, test_s3_config};
@@ -46,6 +54,15 @@ use cms_domain::ApiResponse;
 use serde_json::{json, Value};
 use std::time::Instant;
 const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
+
+pub fn batch2_routes() -> Router<LocalState> {
+    Router::new()
+        .merge(contract_routes())
+        .merge(daily_report_routes())
+        .merge(receipt_order_routes())
+        .merge(settlement_routes())
+        .merge(final_settlement_routes())
+}
 
 pub async fn authenticate_local(
     store: &LocalStore,
@@ -806,7 +823,12 @@ pub async fn local_rust_info(headers: HeaderMap) -> Json<ApiResponse<Value>> {
                 "GET /api/health",
                 "GET /api/meta/rust",
                 "GET /api/projects",
-                "GET /api/projects/:id"
+                "GET /api/projects/:id",
+                "/api/contracts/*",
+                "/api/daily-reports/*",
+                "/api/receipt-orders/*",
+                "/api/settlements/*",
+                "/api/final-settlements/*"
             ],
             "fallback": "local-only",
         }),

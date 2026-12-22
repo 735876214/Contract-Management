@@ -5,11 +5,13 @@
 
 use crate::local::store::LocalStore;
 use crate::local::sync::entities::{
-    AiAnalyticsReportSyncAdapter, ContractMaterialSyncAdapter, ContractSyncAdapter,
-    DictItemSyncAdapter, DictTypeSyncAdapter, FactoringCostSyncAdapter, InvoiceSyncAdapter,
+    AiAnalyticsReportSyncAdapter, ContractFulfillmentSyncAdapter, ContractMaterialSyncAdapter,
+    ContractSyncAdapter, DailyReportSyncAdapter, DictItemSyncAdapter, DictTypeSyncAdapter,
+    FactoringCostSyncAdapter, FinalSettlementSyncAdapter, InvoiceSyncAdapter,
     MaterialBaseSyncAdapter, OtherProjectSyncAdapter, OverduePayableSyncAdapter,
     OverduePaymentSyncAdapter, PaymentProcedureSyncAdapter, PaymentRecordSyncAdapter,
-    ProjectSyncAdapter, RepaymentAgreementSyncAdapter, RoleSyncAdapter, SubcontractorSyncAdapter,
+    ProjectSyncAdapter, ReceiptOrderSyncAdapter, RepaymentAgreementSyncAdapter, RoleSyncAdapter,
+    SettlementLedgerSyncAdapter, SettlementSyncAdapter, SubcontractorSyncAdapter,
     SupplierSyncAdapter, SysParamSyncAdapter, UserSyncAdapter,
 };
 use cms_domain::DomainResult;
@@ -81,6 +83,12 @@ impl SyncRegistry {
         reg.register(Box::new(UserSyncAdapter));
         reg.register(Box::new(RoleSyncAdapter));
         reg.register(Box::new(SysParamSyncAdapter));
+        reg.register(Box::new(ContractFulfillmentSyncAdapter));
+        reg.register(Box::new(DailyReportSyncAdapter));
+        reg.register(Box::new(ReceiptOrderSyncAdapter));
+        reg.register(Box::new(SettlementSyncAdapter));
+        reg.register(Box::new(SettlementLedgerSyncAdapter));
+        reg.register(Box::new(FinalSettlementSyncAdapter));
         reg.register(Box::new(InvoiceSyncAdapter));
         reg.register(Box::new(PaymentRecordSyncAdapter));
         reg.register(Box::new(PaymentProcedureSyncAdapter));

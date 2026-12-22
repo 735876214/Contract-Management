@@ -2,12 +2,16 @@
 
 pub mod batch1;
 pub use batch1::*;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub mod batch2;
+pub use batch2::*;
+
 pub mod batch3;
 pub use batch3::*;
 pub mod batch5;
 pub use batch5::*;
-
-use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -40,21 +44,73 @@ pub struct Supplier {
     pub updated_at: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Contract {
     pub id: String,
     pub project_id: String,
-    pub contract_code: Option<String>,
+    #[serde(alias = "contractCode")]
+    pub code: Option<String>,
     pub name: String,
+    pub type_code: Option<String>,
+    pub sub_type_code: Option<String>,
     pub supplier_id: Option<String>,
-    pub contract_amount: Option<f64>,
-    pub status: Option<String>,
     pub sign_date: Option<String>,
+    #[serde(alias = "contractAmount")]
+    pub amount: Option<f64>,
+    pub tax_rate_pct: Option<f64>,
+    pub payment_method_code: Option<String>,
+    pub is_framework: Option<String>,
+    pub is_supplement: Option<String>,
+    pub parent_contract_id: Option<String>,
+    pub year_seq: Option<String>,
+    pub code_abbr_used: Option<String>,
+    pub supplement_seq: Option<i64>,
+    pub supplement_type_code: Option<String>,
+    pub change_amount: Option<f64>,
+    pub change_qty: Option<f64>,
+    pub change_effective_date: Option<String>,
+    pub exec_status: Option<String>,
+    pub status: Option<String>,
+    pub template_id: Option<String>,
+    pub form_data: Option<String>,
+    pub material_description: Option<String>,
+    pub technical_clause_id: Option<String>,
+    pub quality_clause_id: Option<String>,
+    pub payment_clause_id: Option<String>,
+    pub acceptance_clause_id: Option<String>,
+    pub signed_file_path: Option<String>,
+    pub signed_file_name: Option<String>,
+    pub signed_date: Option<String>,
+    pub signed_remark: Option<String>,
+    pub signed_at: Option<String>,
+    pub supplier_snapshot: Option<String>,
     pub remark: Option<String>,
+    pub payment_mode: Option<String>,
+    pub monthly_rate: Option<f64>,
+    pub grace_days: Option<i64>,
+    pub interest_cap_ratio: Option<f64>,
+    pub created_by: Option<String>,
+    pub task_id: Option<String>,
+    pub archived_at: Option<String>,
+    pub archived_by: Option<String>,
     pub version: i64,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supplier: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ext: Option<ContractExt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<ContractAttachment>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_contract: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supplements: Option<Vec<Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clauses: Option<ContractClausesView>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -82,6 +138,12 @@ pub enum SyncEntityKind {
     User,
     Role,
     SysParam,
+    ContractFulfillment,
+    DailyReport,
+    ReceiptOrder,
+    Settlement,
+    SettlementLedger,
+    FinalSettlement,
     Invoice,
     PaymentRecord,
     PaymentProcedure,
@@ -93,7 +155,7 @@ pub enum SyncEntityKind {
 }
 
 impl SyncEntityKind {
-    pub const ALL: [SyncEntityKind; 20] = [
+    pub const ALL: [SyncEntityKind; 26] = [
         Self::Project,
         Self::Supplier,
         Self::Contract,
@@ -106,6 +168,12 @@ impl SyncEntityKind {
         Self::User,
         Self::Role,
         Self::SysParam,
+        Self::ContractFulfillment,
+        Self::DailyReport,
+        Self::ReceiptOrder,
+        Self::Settlement,
+        Self::SettlementLedger,
+        Self::FinalSettlement,
         Self::Invoice,
         Self::PaymentRecord,
         Self::PaymentProcedure,
@@ -130,6 +198,12 @@ impl SyncEntityKind {
             Self::User => "user",
             Self::Role => "role",
             Self::SysParam => "sys_param",
+            Self::ContractFulfillment => "contract_fulfillment",
+            Self::DailyReport => "daily_report",
+            Self::ReceiptOrder => "receipt_order",
+            Self::Settlement => "settlement",
+            Self::SettlementLedger => "settlement_ledger",
+            Self::FinalSettlement => "final_settlement",
             Self::Invoice => "invoice",
             Self::PaymentRecord => "payment_record",
             Self::PaymentProcedure => "payment_procedure",
