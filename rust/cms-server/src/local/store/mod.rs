@@ -1,18 +1,10 @@
 //! 本地独立模式存储层：SQLite 表结构、本地账号/项目/供应商/合同/附件元数据与同步状态。
 
 use crate::local::s3::S3Config;
-use cms_domain::entities::{
-    Contract, ContractAttachment, ContractChangeLog, ContractClausesView, ContractDraftMaterial,
-    ContractExt, ContractFulfillment, ContractMaterialPool, DailyReport, FileAsset, FinalSettlement,
-    FinalSettlementItem, Project, ReceiptOrder, ReceiptOrderDetail, Settlement, SettlementItem,
-    SettlementLedger, Supplier,
-};
-use cms_domain::ports::{
-    ContractRepo, DailyReportRepo, FileRepo, FinalSettlementRepo, ProjectRepo, ReceiptOrderRepo,
-    SettlementRepo, SupplierRepo,
-};
+use cms_domain::entities::*;
+use cms_domain::ports::*;
 use cms_domain::{DomainError, DomainResult};
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
 use serde_json::Value;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteRow};
 use sqlx::{Executor, QueryBuilder, Row, Sqlite, SqlitePool};
@@ -20,22 +12,33 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 mod ai;
+mod archive;
+mod asset;
 mod contracts;
+mod cost;
 mod daily_report;
+mod dashboard;
 mod dict;
+mod doc_template;
 mod files;
 mod final_settlement;
 mod finance;
+mod import_task;
 mod invoice;
+mod labor;
 mod ledger;
 mod material;
 mod migrations_batch1;
 mod migrations_batch2;
 mod migrations_batch3;
+mod migrations_batch4;
 mod migrations_batch5;
+mod notification;
+mod offline;
 mod other_project;
 mod payment;
 mod payment_procedure;
+mod procurement;
 mod projects;
 mod receipt_order;
 mod repayment;
@@ -43,6 +46,7 @@ mod settlement;
 mod subcontractor;
 mod suppliers;
 mod system;
+mod template;
 
 pub(crate) use dict::{row_to_dict_item, row_to_dict_type};
 pub(crate) use material::{row_to_contract_material, row_to_material_base};
@@ -67,6 +71,17 @@ pub(crate) use final_settlement::{row_to_final_settlement, row_to_final_settleme
 pub(crate) use receipt_order::{row_to_receipt_detail, row_to_receipt_order};
 pub(crate) use settlement::{row_to_settlement, row_to_settlement_item, row_to_settlement_ledger};
 
+pub(crate) use asset::row_to_asset;
+pub(crate) use cost::{row_to_lrd, row_to_lrs, row_to_mpl, row_to_mpl_detail};
+pub(crate) use labor::row_to_labor;
+pub(crate) use notification::row_to_notification;
+pub(crate) use procurement::{
+    row_to_bidder, row_to_document, row_to_evaluation, row_to_framework_explanation,
+    row_to_inspection_report, row_to_notice, row_to_pre_meeting, row_to_price_compare,
+    row_to_proc_task, row_to_proc_tpl, row_to_proc_tpl_ver, row_to_result_report,
+    row_to_total_item,
+};
+pub(crate) use template::{row_to_clause, row_to_contract_template, row_to_template_variable};
 
 #[derive(Debug, Clone)]
 pub struct LocalUser {
@@ -74,9 +89,14 @@ pub struct LocalUser {
     pub username: String,
     pub password_hash: String,
     pub real_name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
     pub is_super_admin: bool,
     pub status: i64,
     pub token_version: i64,
+    pub last_login_at: Option<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -153,7 +173,41 @@ pub fn content_type_for_key(key: &str) -> &'static str {
 pub fn is_blocked_upload_ext(ext: &str) -> bool {
     matches!(
         ext.to_ascii_lowercase().as_str(),
-        "html" | "htm" | "svg" | "js" | "mjs" | "exe" | "bat" | "cmd" | "sh" | "ps1" | "php" | "jsp" | "jar"
+        "html"
+            | "htm"
+            | "xhtml"
+            | "xht"
+            | "shtml"
+            | "svg"
+            | "svgz"
+            | "js"
+            | "mjs"
+            | "cjs"
+            | "exe"
+            | "bat"
+            | "cmd"
+            | "com"
+            | "scr"
+            | "msi"
+            | "dll"
+            | "sh"
+            | "ps1"
+            | "vbs"
+            | "vbe"
+            | "wsf"
+            | "wsh"
+            | "hta"
+            | "php"
+            | "jsp"
+            | "asp"
+            | "aspx"
+            | "cgi"
+            | "pl"
+            | "py"
+            | "jar"
+            | "war"
+            | "mht"
+            | "mhtml"
     )
 }
 
@@ -175,17 +229,114 @@ pub(crate) fn db_err(e: sqlx::Error) -> DomainError {
     DomainError::Storage(e.to_string())
 }
 
+pub fn fmt_opt_ms(ms: Option<i64>) -> Option<String> {
+    ms.map(fmt_ms)
+}
+
+pub fn parse_date_ms(v: Option<&Value>) -> DomainResult<Option<i64>> {
+    let Some(val) = v else {
+        return Ok(None);
+    };
+    if val.is_null() {
+        return Ok(None);
+    }
+    if let Some(n) = val.as_i64() {
+        return Ok(Some(n));
+    }
+    if let Some(f) = val.as_f64() {
+        if f.is_finite() {
+            return Ok(Some(f as i64));
+        }
+        return Err(DomainError::BadRequest("日期格式无效".into()));
+    }
+    if let Some(s) = val.as_str() {
+        let s = s.trim();
+        if s.is_empty() {
+            return Ok(None);
+        }
+        if let Ok(ms) = s.parse::<i64>() {
+            return Ok(Some(ms));
+        }
+        if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
+            return Ok(Some(dt.timestamp_millis()));
+        }
+        if let Ok(nd) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+            let ndt = nd.and_hms_opt(0, 0, 0).unwrap();
+            return Ok(Some(Utc.from_utc_datetime(&ndt).timestamp_millis()));
+        }
+        if let Ok(ndt) = NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S") {
+            return Ok(Some(Utc.from_utc_datetime(&ndt).timestamp_millis()));
+        }
+        if let Ok(ndt) = NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S") {
+            return Ok(Some(Utc.from_utc_datetime(&ndt).timestamp_millis()));
+        }
+        return Err(DomainError::BadRequest(format!("日期格式无效: {}", s)));
+    }
+    Err(DomainError::BadRequest("日期格式无效".into()))
+}
+
+pub fn num_from_val(v: Option<&Value>) -> Option<f64> {
+    let val = v?;
+    if val.is_null() {
+        return None;
+    }
+    if let Some(f) = val.as_f64() {
+        return if f.is_finite() { Some(f) } else { None };
+    }
+    if let Some(s) = val.as_str() {
+        let t = s.trim();
+        if t.is_empty() {
+            return None;
+        }
+        if let Ok(f) = t.parse::<f64>() {
+            return if f.is_finite() { Some(f) } else { None };
+        }
+    }
+    None
+}
+
+pub fn decode_supplier_status(r: &SqliteRow) -> i64 {
+    if let Ok(n) = r.try_get::<i64, _>("status") {
+        return if n == 0 { 0 } else { 1 };
+    }
+    if let Ok(s) = r.try_get::<String, _>("status") {
+        let up = s.trim().to_ascii_uppercase();
+        if up == "DISABLED" || up == "0" || up == "FALSE" || s.trim() == "停用" {
+            return 0;
+        }
+    }
+    1
+}
+
 pub(crate) fn row_to_project(r: &SqliteRow) -> DomainResult<Project> {
     let created: i64 = r.try_get("created_at").map_err(db_err)?;
     let updated: i64 = r.try_get("updated_at").map_err(db_err)?;
+    let settle_start: Option<i64> = r.try_get("settlement_start_date").unwrap_or(None);
+    let start_date: Option<i64> = r.try_get("start_date").unwrap_or(None);
+    let end_date: Option<i64> = r.try_get("end_date").unwrap_or(None);
     Ok(Project {
         id: r.try_get("id").map_err(db_err)?,
         code: r.try_get("code").map_err(db_err)?,
         name: r.try_get("name").map_err(db_err)?,
-        name_abbr: r.try_get("name_abbr").map_err(db_err)?,
-        status: r.try_get("status").map_err(db_err)?,
-        description: r.try_get("description").map_err(db_err)?,
-        self_contract_amount: r.try_get("self_contract_amount").map_err(db_err)?,
+        name_abbr: r.try_get("name_abbr").unwrap_or(None),
+        code_abbr: r.try_get("code_abbr").unwrap_or(None),
+        branch_company: r.try_get("branch_company").unwrap_or(None),
+        branch_company_abbr: r.try_get("branch_company_abbr").unwrap_or(None),
+        undertaker: r.try_get("undertaker").unwrap_or(None),
+        package_leader: r.try_get("package_leader").unwrap_or(None),
+        project_manager: r.try_get("project_manager").unwrap_or(None),
+        self_contract_amount: r.try_get("self_contract_amount").unwrap_or(None),
+        industry_type: r.try_get("industry_type").unwrap_or(None),
+        province_city: r.try_get("province_city").unwrap_or(None),
+        site_location: r.try_get("site_location").unwrap_or(None),
+        project_address: r.try_get("project_address").unwrap_or(None),
+        material_origin: r.try_get("material_origin").unwrap_or(None),
+        status: r.try_get("status").unwrap_or(None),
+        description: r.try_get("description").unwrap_or(None),
+        settlement_start_date: fmt_opt_ms(settle_start),
+        start_date: fmt_opt_ms(start_date),
+        end_date: fmt_opt_ms(end_date),
+        manager_id: r.try_get("manager_id").unwrap_or(None),
         version: r.try_get("version").map_err(db_err)?,
         created_at: fmt_ms(created),
         updated_at: fmt_ms(updated),
@@ -199,13 +350,24 @@ pub(crate) fn row_to_supplier(r: &SqliteRow) -> DomainResult<Supplier> {
     Ok(Supplier {
         id: r.try_get("id").map_err(db_err)?,
         name: r.try_get("name").map_err(db_err)?,
-        legal_person: r.try_get("legal_person").map_err(db_err)?,
-        contact_name: r.try_get("contact_name").map_err(db_err)?,
-        contact_phone: r.try_get("contact_phone").map_err(db_err)?,
-        status: r.try_get("status").map_err(db_err)?,
+        legal_person: r.try_get("legal_person").unwrap_or(None),
+        legal_phone: r.try_get("legal_phone").unwrap_or(None),
+        contract_auth_person: r.try_get("contract_auth_person").unwrap_or(None),
+        contract_auth_phone: r.try_get("contract_auth_phone").unwrap_or(None),
+        contract_auth_id_no: r.try_get("contract_auth_id_no").unwrap_or(None),
+        contact_name: r.try_get("contact_name").unwrap_or(None),
+        contact_phone: r.try_get("contact_phone").unwrap_or(None),
+        contact_email: r.try_get("contact_email").unwrap_or(None),
+        bank_name: r.try_get("bank_name").unwrap_or(None),
+        bank_account: r.try_get("bank_account").unwrap_or(None),
+        address: r.try_get("address").unwrap_or(None),
+        remark: r.try_get("remark").unwrap_or(None),
+        status: decode_supplier_status(r),
+        project_id: r.try_get("project_id").unwrap_or(None),
         version: r.try_get("version").map_err(db_err)?,
         created_at: fmt_ms(created),
         updated_at: fmt_ms(updated),
+        contract_count: None,
     })
 }
 
@@ -473,6 +635,7 @@ impl LocalStore {
         self.migrate_batch1().await?;
         self.migrate_batch2().await?;
         self.migrate_batch3().await?;
+        self.migrate_batch4().await?;
         self.migrate_batch5().await?;
         Ok(())
     }
@@ -517,6 +680,7 @@ impl LocalStore {
             .map_err(|e| DomainError::Storage(format!("初始化默认项目失败: {}", e)))?;
         }
         self.seed_batch1().await?;
+        self.seed_batch4_defaults().await?;
         Ok(())
     }
 
@@ -556,7 +720,7 @@ impl LocalStore {
 
     pub async fn find_user_by_username(&self, username: &str) -> DomainResult<Option<LocalUser>> {
         let row = sqlx::query(
-            "SELECT id, username, password_hash, real_name, is_super_admin, status, token_version FROM users WHERE username = ? AND COALESCE(deleted, 0) = 0 LIMIT 1",
+            "SELECT id, username, password_hash, real_name, phone, email, is_super_admin, status, token_version, last_login_at, created_at, updated_at FROM users WHERE username = ? AND COALESCE(deleted, 0) = 0 LIMIT 1",
         )
         .bind(username)
         .fetch_optional(&self.pool)
@@ -567,15 +731,20 @@ impl LocalStore {
             username: r.try_get("username").unwrap_or_default(),
             password_hash: r.try_get("password_hash").unwrap_or_default(),
             real_name: r.try_get("real_name").unwrap_or_default(),
+            phone: r.try_get("phone").ok().flatten(),
+            email: r.try_get("email").ok().flatten(),
             is_super_admin: r.try_get::<i64, _>("is_super_admin").unwrap_or(0) != 0,
             status: r.try_get("status").unwrap_or(0),
             token_version: r.try_get("token_version").unwrap_or(0),
+            last_login_at: r.try_get("last_login_at").ok().flatten(),
+            created_at: r.try_get("created_at").unwrap_or(0),
+            updated_at: r.try_get("updated_at").unwrap_or(0),
         }))
     }
 
     pub async fn find_user_by_id(&self, id: &str) -> DomainResult<Option<LocalUser>> {
         let row = sqlx::query(
-            "SELECT id, username, password_hash, real_name, is_super_admin, status, token_version FROM users WHERE id = ? AND COALESCE(deleted, 0) = 0",
+            "SELECT id, username, password_hash, real_name, phone, email, is_super_admin, status, token_version, last_login_at, created_at, updated_at FROM users WHERE id = ? AND COALESCE(deleted, 0) = 0",
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -586,10 +755,140 @@ impl LocalStore {
             username: r.try_get("username").unwrap_or_default(),
             password_hash: r.try_get("password_hash").unwrap_or_default(),
             real_name: r.try_get("real_name").unwrap_or_default(),
+            phone: r.try_get("phone").ok().flatten(),
+            email: r.try_get("email").ok().flatten(),
             is_super_admin: r.try_get::<i64, _>("is_super_admin").unwrap_or(0) != 0,
             status: r.try_get("status").unwrap_or(0),
             token_version: r.try_get("token_version").unwrap_or(0),
+            last_login_at: r.try_get("last_login_at").ok().flatten(),
+            created_at: r.try_get("created_at").unwrap_or(0),
+            updated_at: r.try_get("updated_at").unwrap_or(0),
         }))
+    }
+
+    pub async fn load_user_roles(&self, user_id: &str) -> DomainResult<Vec<Value>> {
+        let rows = sqlx::query(
+            r#"SELECT r.id, r.code, r.name FROM roles r
+               INNER JOIN user_roles ur ON ur.role_id = r.id
+               WHERE ur.user_id = ?
+               ORDER BY r.code ASC"#,
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                serde_json::json!({
+                    "id": r.try_get::<String, _>("id").unwrap_or_default(),
+                    "code": r.try_get::<String, _>("code").unwrap_or_default(),
+                    "name": r.try_get::<String, _>("name").unwrap_or_default(),
+                })
+            })
+            .collect())
+    }
+
+    pub async fn touch_user_last_login(&self, user_id: &str) -> DomainResult<()> {
+        let now = now_ms();
+        sqlx::query("UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?")
+            .bind(now)
+            .bind(now)
+            .bind(user_id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| DomainError::Storage(e.to_string()))?;
+        Ok(())
+    }
+
+    pub async fn record_login_log(
+        &self,
+        user_id: Option<&str>,
+        username: &str,
+        status: &str,
+        ip: Option<&str>,
+        user_agent: Option<&str>,
+        _fail_reason: Option<&str>,
+    ) -> DomainResult<()> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let now = now_ms();
+        sqlx::query(
+            "INSERT INTO login_logs (id, user_id, username, ip, user_agent, result, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(user_id)
+        .bind(username)
+        .bind(ip)
+        .bind(user_agent)
+        .bind(status)
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
+        Ok(())
+    }
+
+    pub async fn get_public_params(&self) -> DomainResult<serde_json::Map<String, Value>> {
+        let rows = sqlx::query(
+            "SELECT key, value FROM sys_params WHERE key NOT LIKE 'ai.apiKey%' AND key NOT LIKE 's3_secret%' AND key NOT LIKE '%secret%' AND key NOT LIKE '%password%'",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
+        let mut map = serde_json::Map::new();
+        for r in rows {
+            if let (Ok(k), Ok(v)) = (
+                r.try_get::<String, _>("key"),
+                r.try_get::<String, _>("value"),
+            ) {
+                if k == "ai.apiKey" || k == "s3_secret" {
+                    continue;
+                }
+                map.insert(k, Value::String(v));
+            }
+        }
+        Ok(map)
+    }
+
+    pub async fn dict_options_json(&self, type_code: &str) -> DomainResult<Vec<Value>> {
+        let rows = sqlx::query(
+            "SELECT id, type_code, item_code, item_name, sort_order, color, remark, ext_field1 FROM dict_items WHERE type_code = ? AND status = 1 AND deleted = 0 ORDER BY sort_order ASC, item_code ASC",
+        )
+        .bind(type_code)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let code = r.try_get::<String, _>("item_code").unwrap_or_default();
+                let name = r.try_get::<String, _>("item_name").unwrap_or_default();
+                serde_json::json!({
+                    "id": r.try_get::<String, _>("id").unwrap_or_default(),
+                    "typeCode": r.try_get::<String, _>("type_code").unwrap_or_default(),
+                    "itemCode": code,
+                    "itemName": name,
+                    "code": code,
+                    "label": name,
+                    "sortOrder": r.try_get::<i64, _>("sort_order").unwrap_or(0),
+                    "color": r.try_get::<Option<String>, _>("color").ok().flatten(),
+                    "remark": r.try_get::<Option<String>, _>("remark").ok().flatten(),
+                    "extField1": r.try_get::<Option<String>, _>("ext_field1").ok().flatten(),
+                })
+            })
+            .collect())
+    }
+
+    pub async fn dict_validate(&self, type_code: &str, code: &str) -> DomainResult<bool> {
+        let cnt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM dict_items WHERE type_code = ? AND item_code = ? AND status = 1 AND deleted = 0",
+        )
+        .bind(type_code)
+        .bind(code)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| DomainError::Storage(e.to_string()))?;
+        Ok(cnt > 0)
     }
 
     pub async fn update_password(&self, user_id: &str, new_hash: &str) -> DomainResult<()> {

@@ -5,14 +5,22 @@
 
 use crate::local::store::LocalStore;
 use crate::local::sync::entities::{
-    AiAnalyticsReportSyncAdapter, ContractFulfillmentSyncAdapter, ContractMaterialSyncAdapter,
-    ContractSyncAdapter, DailyReportSyncAdapter, DictItemSyncAdapter, DictTypeSyncAdapter,
-    FactoringCostSyncAdapter, FinalSettlementSyncAdapter, InvoiceSyncAdapter,
-    MaterialBaseSyncAdapter, OtherProjectSyncAdapter, OverduePayableSyncAdapter,
-    OverduePaymentSyncAdapter, PaymentProcedureSyncAdapter, PaymentRecordSyncAdapter,
-    ProjectSyncAdapter, ReceiptOrderSyncAdapter, RepaymentAgreementSyncAdapter, RoleSyncAdapter,
-    SettlementLedgerSyncAdapter, SettlementSyncAdapter, SubcontractorSyncAdapter,
-    SupplierSyncAdapter, SysParamSyncAdapter, UserSyncAdapter,
+    AiAnalyticsReportSyncAdapter, AssetLedgerSyncAdapter, ClauseSyncAdapter,
+    ContractFulfillmentSyncAdapter, ContractMaterialSyncAdapter, ContractSyncAdapter,
+    ContractTemplateSyncAdapter, DailyReportSyncAdapter, DictItemSyncAdapter,
+    DictTypeSyncAdapter, FactoringCostSyncAdapter, FinalSettlementSyncAdapter,
+    FrameworkExplanationSyncAdapter, InspectionReportSyncAdapter, InvoiceSyncAdapter,
+    LaborAuthLedgerSyncAdapter, LaborReceivingDocSyncAdapter, MaterialBaseSyncAdapter,
+    MonthlyProfitLossSyncAdapter, NotificationSyncAdapter, OtherProjectSyncAdapter,
+    OverduePayableSyncAdapter, OverduePaymentSyncAdapter, PaymentProcedureSyncAdapter,
+    PaymentRecordSyncAdapter, PreMeetingMinutesSyncAdapter, ProcurementBidderSyncAdapter,
+    ProcurementDocumentSyncAdapter, ProcurementEvaluationSyncAdapter,
+    ProcurementNoticeSyncAdapter, ProcurementPriceCompareSyncAdapter,
+    ProcurementResultReportSyncAdapter, ProcurementTaskSyncAdapter,
+    ProcurementTemplateSyncAdapter, ProjectSyncAdapter, ReceiptOrderSyncAdapter,
+    RepaymentAgreementSyncAdapter, RoleSyncAdapter, SettlementLedgerSyncAdapter,
+    SettlementSyncAdapter, SubcontractorSyncAdapter, SupplierSyncAdapter, SysParamSyncAdapter,
+    UserSyncAdapter,
 };
 use cms_domain::DomainResult;
 use cms_sync_core::{LocalSyncRecord, LocalSyncState, RemoteEntity};
@@ -97,6 +105,24 @@ impl SyncRegistry {
         reg.register(Box::new(OverduePayableSyncAdapter));
         reg.register(Box::new(OverduePaymentSyncAdapter));
         reg.register(Box::new(AiAnalyticsReportSyncAdapter));
+        reg.register(Box::new(ProcurementTemplateSyncAdapter));
+        reg.register(Box::new(ProcurementTaskSyncAdapter));
+        reg.register(Box::new(FrameworkExplanationSyncAdapter));
+        reg.register(Box::new(PreMeetingMinutesSyncAdapter));
+        reg.register(Box::new(ProcurementNoticeSyncAdapter));
+        reg.register(Box::new(ProcurementDocumentSyncAdapter));
+        reg.register(Box::new(ProcurementResultReportSyncAdapter));
+        reg.register(Box::new(ProcurementPriceCompareSyncAdapter));
+        reg.register(Box::new(InspectionReportSyncAdapter));
+        reg.register(Box::new(ProcurementBidderSyncAdapter));
+        reg.register(Box::new(ProcurementEvaluationSyncAdapter));
+        reg.register(Box::new(ContractTemplateSyncAdapter));
+        reg.register(Box::new(ClauseSyncAdapter));
+        reg.register(Box::new(AssetLedgerSyncAdapter));
+        reg.register(Box::new(LaborAuthLedgerSyncAdapter));
+        reg.register(Box::new(LaborReceivingDocSyncAdapter));
+        reg.register(Box::new(MonthlyProfitLossSyncAdapter));
+        reg.register(Box::new(NotificationSyncAdapter));
         reg
     }
 }

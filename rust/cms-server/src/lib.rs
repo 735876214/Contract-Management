@@ -149,35 +149,6 @@ pub fn build_local_router(local_store: local::store::LocalStore) -> Router {
     let api = Router::new()
         .route("/health", get(local::handlers::local_health))
         .route("/meta/rust", get(local::handlers::local_rust_info))
-        .route("/time", get(local::handlers::server_time))
-        .route("/auth/login", post(local::handlers::login))
-        .route("/auth/profile", get(local::handlers::profile))
-        .route("/auth/file-session", get(local::handlers::file_session))
-        .route("/auth/logout", post(local::handlers::logout))
-        .route("/auth/password", post(local::handlers::change_password))
-        .route(
-            "/projects",
-            get(local::handlers::list_projects).post(local::handlers::create_project),
-        )
-        .route(
-            "/projects/:id",
-            get(local::handlers::get_project)
-                .put(local::handlers::update_project)
-                .delete(local::handlers::delete_project),
-        )
-        .route(
-            "/suppliers",
-            get(local::handlers::list_suppliers).post(local::handlers::create_supplier),
-        )
-        .route(
-            "/suppliers/:id",
-            get(local::handlers::get_supplier)
-                .put(local::handlers::update_supplier)
-                .delete(local::handlers::delete_supplier),
-        )
-        .merge(local::handlers::batch2_routes())
-        .route("/files/upload", post(local::handlers::upload_files))
-        .route("/files/*key", get(local::handlers::serve_file))
         .route(
             "/local/s3/config",
             get(local::handlers::get_s3_config).put(local::handlers::put_s3_config),
@@ -186,12 +157,10 @@ pub fn build_local_router(local_store: local::store::LocalStore) -> Router {
         .route("/local/sync/run", post(local::handlers::run_sync_handler))
         .route("/local/sync/status", get(local::handlers::sync_status))
         .route("/local/backup", post(local::handlers::local_backup))
-        .route(
-            "/notifications/unread-count",
-            get(local::handlers::unread_count),
-        )
         .merge(local::handlers::batch1_routes())
+        .merge(local::handlers::batch2_routes())
         .merge(local::handlers::batch3_routes())
+        .merge(local::handlers::batch4_routes())
         .merge(local::handlers::batch5_routes())
         .fallback(local::handlers::local_not_found)
         .layer(middleware::from_fn_with_state(
