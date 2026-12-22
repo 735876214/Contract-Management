@@ -956,7 +956,11 @@ fn parse_worksheet_rows(xml: &str, shared: &[String]) -> Vec<Vec<String>> {
 pub fn read_xlsx_or_csv(bytes: &[u8], file_name: &str) -> Result<Vec<Vec<String>>, String> {
     let lower = file_name.trim().to_ascii_lowercase();
     let is_zip = bytes.len() >= 4 && bytes[0..4] == [0x50, 0x4b, 0x03, 0x04];
-    if lower.ends_with(".csv") || lower.ends_with(".tsv") || !is_zip {
+    if lower.ends_with(".xlsx") || lower.ends_with(".xlsm") {
+        if !is_zip {
+            return Err("无效的 .xlsx 文件（非 ZIP 格式）".to_string());
+        }
+    } else if lower.ends_with(".csv") || lower.ends_with(".tsv") || !is_zip {
         let text = String::from_utf8_lossy(bytes);
         return Ok(cms_csv::parse_csv_rows(&text));
     }
@@ -1395,6 +1399,33 @@ pub fn write_simple_pdf(title: &str, lines: &[String]) -> Vec<u8> {
     pdf
 }
 
+/// 若模板本身是 `.docx`，对 `word/document.xml` 中的 `{占位符}` 做安全 XML 转义替换。
+pub fn render_docx_template_bytes(
+    template_bytes: &[u8],
+    replacements: &HashMap<String, String>,
+) -> Result<Vec<u8>, String> {
+    let entries = read_zip_entries(template_bytes)?;
+    let mut out = Vec::with_capacity(entries.len());
+    for (path, data) in entries {
+        if path == "word/document.xml" || path.starts_with("word/header") || path.starts_with("word/footer") {
+            let mut text = String::from_utf8_lossy(&data).to_string();
+            for (k, v) in replacements {
+                let single = format!("{{{}}}", k);
+                let double = format!("{{{{{}}}}}", k);
+                let escaped = xml_escape(v);
+                text = text.replace(&double, &escaped).replace(&single, &escaped);
+            }
+            out.push(ZipEntryInput {
+                path,
+                data: text.into_bytes(),
+            });
+        } else {
+            out.push(ZipEntryInput { path, data });
+        }
+    }
+    write_zip_bytes(&out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1414,5 +1445,26 @@ mod tests {
 
         let csv_rows = read_xlsx_or_csv("编码,名称\r\nB1,线材".as_bytes(), "test.csv").unwrap();
         assert_eq!(csv_rows, vec![vec!["编码", "名称"], vec!["B1", "线材"]]);
+    }
+
+    #[test]
+    fn docx_and_pdf_generation_produce_valid_headers() {
+        let docx = write_docx_from_text("测试合同", &["第一条 内容".into()]).unwrap();
+        let entries = read_zip_entries(&docx).unwrap();
+        assert!(entries.iter().any(|(p, _)| p == "word/document.xml"));
+        let mut repl = HashMap::new();
+        repl.insert("code".into(), "HT-001".into());
+        let tpl = write_docx_from_text("{{code}}", &["编号：{code}".into()]).unwrap();
+        let rendered = render_docx_template_bytes(&tpl, &repl).unwrap();
+        let ren_entries = read_zip_entries(&rendered).unwrap();
+        let doc = ren_entries
+            .iter()
+            .find(|(p, _)| p == "word/document.xml")
+            .map(|(_, d)| String::from_utf8_lossy(d).to_string())
+            .unwrap();
+        assert!(doc.contains("HT-001"));
+        let pdf = write_simple_pdf("Title", &["Line 1".into()]);
+        assert!(pdf.starts_with(b"%PDF-1.4"));
+        assert!(pdf.ends_with(b"%%EOF\n"));
     }
 }

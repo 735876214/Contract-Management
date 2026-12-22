@@ -79,14 +79,6 @@ impl ApiError {
         Self::new(StatusCode::NOT_FOUND, err_codes::NOT_FOUND, msg, rid)
     }
 
-    pub fn internal(msg: impl Into<String>, rid: Option<String>) -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, err_codes::INTERNAL_ERROR, msg, rid)
-    }
-
-    pub fn upstream(msg: impl Into<String>, rid: Option<String>) -> Self {
-        Self::new(StatusCode::BAD_GATEWAY, err_codes::UPSTREAM_UNAVAILABLE, msg, rid)
-    }
-
     pub fn project_context_missing(rid: Option<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, 1412, "缺少项目上下文（x-project-id）", rid)
     }
@@ -101,6 +93,14 @@ impl ApiError {
 
     pub fn conflict(msg: impl Into<String>, rid: Option<String>) -> Self {
         Self::new(StatusCode::CONFLICT, err_codes::CONFLICT, msg, rid)
+    }
+
+    pub fn internal(msg: impl Into<String>, rid: Option<String>) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, err_codes::INTERNAL_ERROR, msg, rid)
+    }
+
+    pub fn upstream(msg: impl Into<String>, rid: Option<String>) -> Self {
+        Self::new(StatusCode::BAD_GATEWAY, err_codes::UPSTREAM_UNAVAILABLE, msg, rid)
     }
 }
 
