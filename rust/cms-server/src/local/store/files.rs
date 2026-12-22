@@ -70,6 +70,106 @@ impl LocalStore {
         .map_err(db_err)?;
         rows.iter().map(row_to_file).collect()
     }
+
+    /// Resolve owning projectId for legacy file keys not under `p/<projectId>/...` across DB tables.
+    /// Returns `Ok(Some(Some(project_id)))` for project-scoped match,
+    /// `Ok(Some(None))` for global resource match, or `Ok(None)` if unreferenced.
+    pub async fn resolve_legacy_key_owner(&self, key: &str) -> DomainResult<Option<Option<String>>> {
+        let url_val = format!("/api/files/{}", key);
+
+        // 1. project-scoped columns
+        let project_tables: &[(&str, &str)] = &[
+            ("contracts", "signed_file_path"),
+            ("receipt_orders", "scan_url"),
+            ("invoices", "image_url"),
+            ("payment_records", "receipt_url"),
+            ("final_settlements", "attachment_url"),
+            ("procurement_bidders", "bid_file_url"),
+        ];
+        for (table, col) in project_tables {
+            let sql = format!(
+                "SELECT project_id FROM {} WHERE {} IN (?, ?) LIMIT 1",
+                table, col
+            );
+            if let Ok(Some(pid)) = sqlx::query_scalar::<_, Option<String>>(&sql)
+                .bind(key)
+                .bind(&url_val)
+                .fetch_optional(&self.pool)
+                .await
+            {
+                if pid.is_some() {
+                    return Ok(Some(pid));
+                }
+            }
+        }
+
+        // 2. contract_attachments -> contracts.project_id
+        if let Ok(Some(pid)) = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT c.project_id FROM contract_attachments ca INNER JOIN contracts c ON c.id = ca.contract_id WHERE ca.url IN (?, ?) LIMIT 1",
+        )
+        .bind(key)
+        .bind(&url_val)
+        .fetch_optional(&self.pool)
+        .await
+        {
+            if pid.is_some() {
+                return Ok(Some(pid));
+            }
+        }
+
+        // 3. labor_auth_ledgers (4 image/file columns)
+        if let Ok(Some(pid)) = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT project_id FROM labor_auth_ledgers WHERE id_card_front IN (?, ?) OR id_card_back IN (?, ?) OR signature_screenshot IN (?, ?) OR signed_auth_file IN (?, ?) LIMIT 1",
+        )
+        .bind(key)
+        .bind(&url_val)
+        .bind(key)
+        .bind(&url_val)
+        .bind(key)
+        .bind(&url_val)
+        .bind(key)
+        .bind(&url_val)
+        .fetch_optional(&self.pool)
+        .await
+        {
+            if pid.is_some() {
+                return Ok(Some(pid));
+            }
+        }
+
+        // 4. contract_templates (global or project-scoped)
+        if let Ok(Some(pid_opt)) = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT project_id FROM contract_templates WHERE file_url IN (?, ?) AND deleted = 0 LIMIT 1",
+        )
+        .bind(key)
+        .bind(&url_val)
+        .fetch_optional(&self.pool)
+        .await
+        {
+            return Ok(Some(pid_opt));
+        }
+
+        // 5. import_tasks.error_file_url
+        if let Ok(Some(pid_opt)) = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT project_id FROM import_tasks WHERE error_file_url IN (?, ?) LIMIT 1",
+        )
+        .bind(key)
+        .bind(&url_val)
+        .fetch_optional(&self.pool)
+        .await
+        {
+            return Ok(Some(pid_opt));
+        }
+
+        // 6. files metadata fallback (only if project_id is known)
+        if let Some(rec) = self.get_file(key).await? {
+            if let Some(pid) = rec.project_id {
+                return Ok(Some(Some(pid)));
+            }
+        }
+
+        Ok(None)
+    }
 }
 
 impl FileRepo for LocalStore {

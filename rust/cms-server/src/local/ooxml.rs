@@ -1426,6 +1426,69 @@ pub fn render_docx_template_bytes(
     write_zip_bytes(&out)
 }
 
+pub fn render_xlsx_template(
+    template_bytes: &[u8],
+    values: &HashMap<String, String>,
+) -> Result<(Vec<u8>, Vec<String>), String> {
+    let entries = read_zip_entries(template_bytes)?;
+    if !entries
+        .iter()
+        .any(|(p, _)| p.to_ascii_lowercase().starts_with("xl/worksheets/"))
+    {
+        return Err("无效的 Excel 工作簿模板".to_string());
+    }
+    let mut pending = Vec::new();
+    let mut out_entries = Vec::with_capacity(entries.len());
+
+    let replace_text = |text: &str, pending_acc: &mut Vec<String>| -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(open) = rest.find("{{") {
+            out.push_str(&rest[..open]);
+            let after_open = &rest[open + 2..];
+            if let Some(close) = after_open.find("}}") {
+                let raw_name = &after_open[..close];
+                let name = raw_name.trim();
+                if let Some(val) = values.get(name) {
+                    out.push_str(&xml_escape(val));
+                } else {
+                    if !name.is_empty() && !pending_acc.iter().any(|p| p == name) {
+                        pending_acc.push(name.to_string());
+                    }
+                    out.push_str("{{");
+                    out.push_str(raw_name);
+                    out.push_str("}}");
+                }
+                rest = &after_open[close + 2..];
+            } else {
+                out.push_str("{{");
+                rest = after_open;
+            }
+        }
+        out.push_str(rest);
+        out
+    };
+
+    for (path, data) in entries {
+        let lower = path.to_ascii_lowercase();
+        if lower == "xl/sharedstrings.xml"
+            || (lower.starts_with("xl/worksheets/sheet") && lower.ends_with(".xml"))
+        {
+            let xml = String::from_utf8_lossy(&data);
+            let replaced = replace_text(&xml, &mut pending);
+            out_entries.push(ZipEntryInput {
+                path,
+                data: replaced.into_bytes(),
+            });
+        } else {
+            out_entries.push(ZipEntryInput { path, data });
+        }
+    }
+
+    let bytes = write_zip_bytes(&out_entries)?;
+    Ok((bytes, pending))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

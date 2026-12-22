@@ -6,6 +6,8 @@ pub mod batch2;
 pub use batch2::*;
 pub mod batch3;
 pub use batch3::*;
+pub mod batch4;
+pub use batch4::*;
 pub mod batch5;
 pub use batch5::*;
 

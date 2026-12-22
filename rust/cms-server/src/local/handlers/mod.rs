@@ -1,20 +1,30 @@
-//! 本地独立模式 HTTP 路由处理：按领域拆分到各子模块与 Batch 路由聚合。
+//! 本地独立模式 HTTP 路由处理：按领域拆分到各子模块与 Batch 1..5 路由聚合。
 
 mod ai;
 mod ai_analytics;
+mod archive;
+mod asset;
 mod auth;
 mod contracts;
+mod cost;
 mod daily_report;
+mod dashboard;
 pub mod dict;
+mod doc_template;
 mod files;
 mod final_settlement;
 mod finance;
 mod invoice;
+mod labor;
 mod ledger;
 pub mod material;
+mod notification;
+mod offline;
+mod ops;
 pub mod other_project;
 mod payment;
 mod payment_procedure;
+mod procurement;
 mod projects;
 mod receipt_order;
 mod repayment;
@@ -24,6 +34,7 @@ pub mod subcontractor;
 mod suppliers;
 mod sync;
 pub mod system;
+mod template;
 
 pub use ai::batch5_routes;
 pub use auth::{change_password, file_session, login, logout, profile};
@@ -34,9 +45,10 @@ pub use final_settlement::final_settlement_routes;
 pub use projects::{create_project, delete_project, get_project, list_projects, update_project};
 pub use receipt_order::receipt_order_routes;
 pub use settlement::settlement_routes;
-pub use stubs::unread_count;
 pub use suppliers::{create_supplier, delete_supplier, get_supplier, list_suppliers, update_supplier};
-pub use sync::{get_s3_config, local_backup, put_s3_config, run_sync_handler, sync_status, test_s3_config};
+pub use sync::{
+    get_s3_config, local_backup, put_s3_config, run_sync_handler, sync_status, test_s3_config,
+};
 
 use crate::auth::{extract_token, request_id_from_headers, verify_jwt_hs256, ApiError, AuthUser};
 use crate::local::store::{is_blocked_upload_ext, now_ms, LocalStore};
@@ -102,14 +114,23 @@ pub async fn authenticate_local(
     })
 }
 
-pub fn require_permission(auth: &AuthUser, allowed: &[&str], rid: Option<String>) -> Result<(), ApiError> {
-    if auth.is_super_admin || allowed.is_empty() || allowed.iter().any(|p| auth.has_permission(p)) {
+/// NestJS `PermissionsGuard` OR 语义：`is_super_admin || allowed.is_empty() || any(has_permission)`
+pub fn require_permission(
+    auth: &AuthUser,
+    allowed: &[&str],
+    rid: Option<String>,
+) -> Result<(), ApiError> {
+    if auth.is_super_admin
+        || allowed.is_empty()
+        || allowed.iter().any(|p| auth.has_permission(p))
+    {
         Ok(())
     } else {
         Err(ApiError::forbidden("没有权限执行该操作", rid))
     }
 }
 
+/// 提取并校验项目上下文：`x-project-id` 请求头或 `?projectId=` 查询参数；检查项目存在性及成员归属
 pub async fn require_project_id(
     store: &LocalStore,
     auth: &AuthUser,
@@ -400,6 +421,27 @@ fn is_export_get_path(path_and_query: &str) -> bool {
         || lower.contains("attachment")
 }
 
+pub(crate) fn extract_client_ip(headers: &HeaderMap) -> Option<String> {
+    let trust_proxy = std::env::var("CMS_TRUST_PROXY")
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+        .unwrap_or(false);
+    if !trust_proxy {
+        return None;
+    }
+    headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            headers
+                .get("x-real-ip")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+}
 pub async fn operation_log_middleware(
     State(state): State<LocalState>,
     req: Request<Body>,
@@ -471,13 +513,7 @@ pub async fn operation_log_middleware(
         .filter(|s| !s.is_empty())
         .or(query_project_id);
 
-    let ip = headers
-        .get("x-real-ip")
-        .or_else(|| headers.get("x-forwarded-for"))
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.split(',').next().unwrap_or("").trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| Some("127.0.0.1".to_string()));
+    let ip = extract_client_ip(&headers).or_else(|| Some("127.0.0.1".to_string()));
 
     let path_only = req.uri().path().to_string();
     let segs: Vec<&str> = path_only.split('/').filter(|s| !s.is_empty()).collect();
@@ -794,6 +830,396 @@ pub fn batch3_routes() -> Router<LocalState> {
                 .delete(finance::delete_overdue_payment),
         )
 }
+
+pub(crate) async fn read_single_multipart_file(
+    mut multipart: Multipart,
+    rid: &Option<String>,
+) -> Result<(String, Vec<u8>), ApiError> {
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError::bad_request(format!("解析上传表单失败: {}", e), rid.clone()))?
+    {
+        let Some(name) = field.file_name().map(|s| s.to_string()) else {
+            continue;
+        };
+        let bytes = field
+            .bytes()
+            .await
+            .map_err(|e| ApiError::bad_request(format!("读取上传文件失败: {}", e), rid.clone()))?;
+        if bytes.is_empty() {
+            return Err(ApiError::bad_request("上传文件不能为空", rid.clone()));
+        }
+        return Ok((name, bytes.to_vec()));
+    }
+    Err(ApiError::bad_request("请上传文件", rid.clone()))
+}
+
+pub(crate) fn optional_project_id_header(headers: &HeaderMap, query_project_id: Option<&str>) -> Option<String> {
+    headers
+        .get("x-project-id")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            query_project_id
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+}
+
+pub(crate) fn raw_file_response(
+    bytes: Vec<u8>,
+    content_type: &str,
+    content_disposition: &str,
+) -> Response {
+    let mut res = Response::new(Body::from(bytes));
+    res.headers_mut().insert(
+        header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_str(content_type)
+            .unwrap_or_else(|_| axum::http::HeaderValue::from_static("application/octet-stream")),
+    );
+    if let Ok(cd) = axum::http::HeaderValue::from_str(content_disposition) {
+        res.headers_mut().insert(header::CONTENT_DISPOSITION, cd);
+    }
+    res
+}
+
+pub(crate) fn encode_rfc5987_disposition(filename: &str) -> String {
+    let safe_ascii: String = filename
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let encoded: String = filename
+        .as_bytes()
+        .iter()
+        .map(|b| match *b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (*b as char).to_string()
+            }
+            _ => format!("%{:02X}", b),
+        })
+        .collect();
+    format!(
+        "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+        safe_ascii, encoded
+    )
+}
+
+pub fn batch4_routes() -> Router<LocalState> {
+    Router::new()
+        // Time & Auth (5 endpoints + /time)
+        .route("/time", get(offline::server_time_full))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/profile", get(auth::profile))
+        .route("/auth/file-session", get(auth::file_session))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/password", post(auth::change_password))
+        // Projects (11 endpoints)
+        .route("/projects", get(projects::list_projects).post(projects::create_project))
+        .route("/projects/template", get(projects::project_template))
+        .route("/projects/import", post(projects::import_projects))
+        .route("/projects/import/validate", post(projects::validate_import_projects))
+        .route(
+            "/projects/:id",
+            get(projects::get_project)
+                .put(projects::update_project)
+                .delete(projects::delete_project),
+        )
+        .route(
+            "/projects/:id/members",
+            get(projects::list_project_members).post(projects::add_project_member),
+        )
+        .route(
+            "/projects/:id/members/:user_id",
+            axum::routing::delete(projects::remove_project_member),
+        )
+        // Suppliers (11 endpoints)
+        .route(
+            "/suppliers",
+            get(suppliers::list_suppliers).post(suppliers::create_supplier),
+        )
+        .route("/suppliers/options", get(suppliers::supplier_options))
+        .route("/suppliers/export", get(suppliers::export_suppliers))
+        .route("/suppliers/template", get(suppliers::supplier_template))
+        .route("/suppliers/import", post(suppliers::import_suppliers))
+        .route(
+            "/suppliers/import/validate",
+            post(suppliers::validate_import_suppliers),
+        )
+        .route(
+            "/suppliers/:id",
+            get(suppliers::get_supplier)
+                .put(suppliers::update_supplier)
+                .delete(suppliers::delete_supplier),
+        )
+        .route("/suppliers/:id/toggle", post(suppliers::toggle_supplier))
+        // Files (2 endpoints)
+        .route("/files/upload", post(files::upload_files))
+        .route("/files/*key", get(files::serve_file))
+        // Procurement Tasks (25 endpoints)
+        .route(
+            "/procurement-tasks",
+            get(procurement::list_tasks).post(procurement::create_task),
+        )
+        .route(
+            "/procurement-tasks/:id",
+            get(procurement::get_task)
+                .put(procurement::update_task)
+                .delete(procurement::delete_task),
+        )
+        .route(
+            "/procurement-tasks/:id/total-list",
+            get(procurement::get_total_list).put(procurement::save_total_list),
+        )
+        .route(
+            "/procurement-tasks/:id/framework-explanation",
+            get(procurement::get_framework_explanation)
+                .put(procurement::save_framework_explanation),
+        )
+        .route(
+            "/procurement-tasks/:id/framework-explanation/import-price-compare",
+            post(procurement::import_price_compare_to_framework),
+        )
+        .route(
+            "/procurement-tasks/:id/reject-result-report",
+            post(procurement::reject_result_report),
+        )
+        .route(
+            "/procurement-tasks/:id/pre-meeting-minutes",
+            get(procurement::get_pre_meeting_minutes).put(procurement::save_pre_meeting_minutes),
+        )
+        .route(
+            "/procurement-tasks/:id/notice",
+            get(procurement::get_notice).put(procurement::save_notice),
+        )
+        .route(
+            "/procurement-tasks/:id/document",
+            get(procurement::get_document).put(procurement::save_document),
+        )
+        .route(
+            "/procurement-tasks/:id/contract-template",
+            get(procurement::get_task_contract_template),
+        )
+        .route(
+            "/procurement-tasks/:id/result-report",
+            get(procurement::get_result_report).put(procurement::save_result_report),
+        )
+        .route(
+            "/procurement-tasks/:id/result-report/import",
+            post(procurement::import_result_report),
+        )
+        .route(
+            "/procurement-tasks/:id/result-report/template",
+            get(procurement::result_report_template),
+        )
+        .route(
+            "/procurement-tasks/:id/bidders",
+            get(procurement::get_bidders).put(procurement::save_bidders),
+        )
+        .route(
+            "/procurement-tasks/:id/evaluations",
+            put(procurement::save_evaluations),
+        )
+        .route(
+            "/procurement-tasks/:id/price-compare",
+            get(procurement::get_price_compare).put(procurement::save_price_compare),
+        )
+        .route(
+            "/procurement-tasks/:id/publish",
+            post(procurement::publish_task),
+        )
+        .route(
+            "/procurement-tasks/:id/sync-contract-status",
+            post(procurement::sync_contract_status),
+        )
+        .route(
+            "/procurement-tasks/:id/modules/:module_key",
+            axum::routing::delete(procurement::delete_module),
+        )
+        // Procurement Templates (7 endpoints)
+        .route(
+            "/procurement-templates",
+            get(procurement::list_templates).post(procurement::create_template),
+        )
+        .route(
+            "/procurement-templates/:id",
+            get(procurement::get_template)
+                .put(procurement::update_template)
+                .delete(procurement::delete_template),
+        )
+        .route(
+            "/procurement-templates/:id/versions",
+            get(procurement::list_template_versions),
+        )
+        .route(
+            "/procurement-templates/:id/rollback",
+            post(procurement::rollback_template),
+        )
+        // Templates (15 endpoints)
+        .route(
+            "/templates",
+            get(template::list_templates).post(template::create_template),
+        )
+        .route("/templates/guide/categories", get(template::guide_categories))
+        .route("/templates/guide/generate", post(template::guide_generate))
+        .route(
+            "/templates/clauses",
+            get(template::list_clauses).post(template::create_clause),
+        )
+        .route(
+            "/templates/clauses/:id",
+            put(template::update_clause).delete(template::delete_clause),
+        )
+        .route(
+            "/templates/:id",
+            get(template::get_template)
+                .put(template::update_template)
+                .delete(template::delete_template),
+        )
+        .route(
+            "/templates/:id/word-template",
+            post(template::upload_word_template),
+        )
+        .route("/templates/:id/versions", get(template::list_versions))
+        .route("/templates/:id/toggle", post(template::toggle_template))
+        .route("/templates/:id/rollback", post(template::rollback_template))
+        // Doc Templates (6 endpoints)
+        .route(
+            "/doc-templates",
+            get(doc_template::list_doc_templates).post(doc_template::create_doc_template),
+        )
+        .route(
+            "/doc-templates/render/payment-procedure/:procedure_id",
+            get(doc_template::render_payment_procedure),
+        )
+        .route(
+            "/doc-templates/:id",
+            get(doc_template::get_doc_template)
+                .put(doc_template::update_doc_template)
+                .delete(doc_template::delete_doc_template),
+        )
+        // Archive (4 endpoints)
+        .route("/archive/entries", get(archive::archive_entries))
+        .route("/archive/map", get(archive::archive_map))
+        .route("/archive/file", get(archive::archive_file))
+        .route("/archive/download", get(archive::archive_download))
+        // Dashboard (6 endpoints)
+        .route("/dashboard/overview", get(dashboard::overview))
+        .route("/dashboard/trend", get(dashboard::trend))
+        .route("/dashboard/contract-type", get(dashboard::contract_type))
+        .route("/dashboard/invoice-stats", get(dashboard::invoice_stats))
+        .route("/dashboard/reminders", get(dashboard::reminders))
+        .route("/dashboard/todos", get(dashboard::todos))
+        // Notifications (4 endpoints)
+        .route("/notifications", get(notification::list_notifications))
+        .route("/notifications/unread-count", get(notification::unread_count))
+        .route("/notifications/read-all", post(notification::read_all))
+        .route("/notifications/:id/read", post(notification::mark_read))
+        // Assets (9 endpoints)
+        .route(
+            "/assets",
+            get(asset::list_assets).post(asset::create_asset),
+        )
+        .route("/assets/flow-summary", get(asset::flow_summary))
+        .route("/assets/export", get(asset::export_assets))
+        .route("/assets/template", get(asset::asset_template))
+        .route("/assets/import", post(asset::import_assets))
+        .route("/assets/import/validate", post(asset::validate_import_assets))
+        .route(
+            "/assets/:id",
+            put(asset::update_asset).delete(asset::delete_asset),
+        )
+        // Labor Auth Ledger (12 endpoints)
+        .route(
+            "/labor/auth-ledger",
+            get(labor::list_ledgers).post(labor::create_ledger),
+        )
+        .route("/labor/auth-ledger/options", get(labor::options))
+        .route("/labor/auth-ledger/export", get(labor::export_ledgers))
+        .route("/labor/auth-ledger/preview", post(labor::preview_letter))
+        .route(
+            "/labor/auth-ledger/export-mark",
+            post(labor::export_mark),
+        )
+        .route(
+            "/labor/auth-ledger/:id",
+            get(labor::get_ledger)
+                .put(labor::update_ledger)
+                .delete(labor::delete_ledger),
+        )
+        .route("/labor/auth-ledger/:id/letter", get(labor::get_letter))
+        .route(
+            "/labor/auth-ledger/:id/letter-filename",
+            get(labor::get_letter_filename),
+        )
+        .route("/labor/auth-ledger/:id/complete", post(labor::complete_ledger))
+        // Cost Management (14 endpoints)
+        .route(
+            "/cost/labor-receiving/options",
+            get(cost::labor_receiving_options),
+        )
+        .route(
+            "/cost/labor-receiving/docs",
+            get(cost::list_receiving_docs).post(cost::create_receiving_doc),
+        )
+        .route(
+            "/cost/labor-receiving/docs/:id",
+            get(cost::get_receiving_doc)
+                .put(cost::update_receiving_doc)
+                .delete(cost::delete_receiving_doc),
+        )
+        .route(
+            "/cost/labor-receiving/docs/:id/export",
+            get(cost::export_receiving_doc),
+        )
+        .route(
+            "/cost/monthly-profit-loss",
+            get(cost::list_profit_losses).post(cost::create_profit_loss),
+        )
+        .route(
+            "/cost/monthly-profit-loss/:id",
+            get(cost::get_profit_loss)
+                .put(cost::update_profit_loss)
+                .delete(cost::delete_profit_loss),
+        )
+        .route(
+            "/cost/monthly-profit-loss/:id/re-snapshot",
+            post(cost::re_snapshot_profit_loss),
+        )
+        .route(
+            "/cost/monthly-profit-loss/:id/export",
+            get(cost::export_profit_loss),
+        )
+        // Offline & Claims (10 endpoints)
+        .route("/offline/intents", post(offline::apply_intents))
+        .route("/offline/conflicts", get(offline::list_conflicts))
+        .route("/offline/conflicts/:id", get(offline::get_conflict))
+        .route(
+            "/offline/conflicts/:id/resolve",
+            post(offline::resolve_conflict),
+        )
+        .route("/claims", post(offline::acquire_claim))
+        .route("/claims/heartbeat", post(offline::heartbeat_claim))
+        .route("/claims/release", post(offline::release_claim))
+        .route("/claims/state", get(offline::get_claim_state))
+        .route("/claims/mine", get(offline::list_my_claims))
+        .route("/claims/purge-expired", post(offline::purge_expired_claims))
+        // Import tasks & Dev-example plugin (4 endpoints)
+        .route("/import-tasks", get(ops::list_import_tasks))
+        .route("/import-tasks/:id", get(ops::get_import_task))
+        .route("/plugin/dev-example/summary", get(ops::dev_example_summary))
+        .route(
+            "/plugin/dev-example/permissions",
+            get(ops::dev_example_permissions),
+        )
+}
 pub async fn local_health(
     State(state): State<LocalState>,
     headers: HeaderMap,
@@ -828,7 +1254,19 @@ pub async fn local_rust_info(headers: HeaderMap) -> Json<ApiResponse<Value>> {
                 "/api/daily-reports/*",
                 "/api/receipt-orders/*",
                 "/api/settlements/*",
-                "/api/final-settlements/*"
+                "/api/final-settlements/*",
+                "ALL /api/procurement-tasks/*",
+                "ALL /api/procurement-templates/*",
+                "ALL /api/templates/*",
+                "ALL /api/doc-templates/*",
+                "ALL /api/archive/*",
+                "ALL /api/dashboard/*",
+                "ALL /api/notifications/*",
+                "ALL /api/assets/*",
+                "ALL /api/labor/auth-ledger/*",
+                "ALL /api/cost/*",
+                "ALL /api/offline/*",
+                "ALL /api/claims/*"
             ],
             "fallback": "local-only",
         }),
@@ -843,5 +1281,8 @@ pub async fn local_not_found(headers: HeaderMap) -> ApiError {
 
 pub async fn server_time(headers: HeaderMap) -> Json<ApiResponse<Value>> {
     let rid = request_id_from_headers(&headers);
-    Json(ApiResponse::ok_with_request_id(json!({ "serverNow": now_ms() }), rid))
+    Json(ApiResponse::ok_with_request_id(
+        json!({ "serverNow": now_ms() }),
+        rid,
+    ))
 }
