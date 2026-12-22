@@ -4,9 +4,15 @@ mod auth;
 mod contracts;
 pub mod dict;
 mod files;
+mod finance;
+mod invoice;
+mod ledger;
 pub mod material;
 pub mod other_project;
+mod payment;
+mod payment_procedure;
 mod projects;
+mod repayment;
 mod stubs;
 pub mod subcontractor;
 mod suppliers;
@@ -36,7 +42,6 @@ use cms_domain::entities::OperationLogEntry;
 use cms_domain::ApiResponse;
 use serde_json::{json, Value};
 use std::time::Instant;
-
 const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
 
 pub async fn authenticate_local(
@@ -176,6 +181,28 @@ pub fn no_file_import_result() -> Value {
 
 pub fn no_file_import_result_legacy() -> Value {
     json!({ "created": 0, "updated": 0, "errors": ["未上传文件"] })
+}
+
+pub(crate) fn no_file_import_result_legacy_no_update() -> Value {
+    json!({
+        "created": 0,
+        "errors": ["未上传文件"],
+    })
+}
+
+pub(crate) fn xlsx_response(filename: &str, bytes: Vec<u8>) -> Response {
+    raw_download_response(
+        bytes,
+        filename,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+}
+
+pub(crate) async fn read_single_upload(
+    multipart: Multipart,
+    rid: Option<String>,
+) -> Result<Option<(String, Vec<u8>)>, ApiError> {
+    extract_multipart_file(multipart, &rid).await
 }
 
 pub async fn extract_multipart_file(
@@ -609,6 +636,143 @@ pub fn batch1_routes() -> Router<LocalState> {
         .route("/system/mcp/overview", get(system::mcp_overview))
         .route("/system/mcp/calls", get(system::mcp_calls))
         .route("/menu", get(system::get_menu))
+}
+
+pub fn batch3_routes() -> Router<LocalState> {
+    Router::new()
+        // ---------- invoice ----------
+        .route(
+            "/invoices",
+            get(invoice::list_invoices).post(invoice::create_invoice),
+        )
+        .route("/invoices/check-no", get(invoice::check_invoice_no))
+        .route("/invoices/export", get(invoice::export_invoices))
+        .route("/invoices/template", get(invoice::template_invoices))
+        .route("/invoices/recognize", post(invoice::recognize_invoices))
+        .route("/invoices/batch", post(invoice::batch_create_invoices))
+        .route("/invoices/import", post(invoice::import_invoices))
+        .route(
+            "/invoices/import/validate",
+            post(invoice::validate_import_invoices),
+        )
+        .route(
+            "/invoices/:id",
+            get(invoice::get_invoice)
+                .put(invoice::update_invoice)
+                .delete(invoice::delete_invoice),
+        )
+        .route("/invoices/:id/verify", post(invoice::verify_invoice))
+        .route("/invoices/:id/cancel", post(invoice::cancel_invoice))
+        .route("/invoices/:id/red", post(invoice::red_invoice))
+        // ---------- payment ----------
+        .route(
+            "/payments/records",
+            get(payment::list_payment_records).post(payment::create_payment_record),
+        )
+        .route(
+            "/payments/records/export",
+            get(payment::export_payment_records),
+        )
+        .route(
+            "/payments/records/template",
+            get(payment::template_payment_records),
+        )
+        .route(
+            "/payments/records/import",
+            post(payment::import_payment_records),
+        )
+        .route(
+            "/payments/records/import/validate",
+            post(payment::validate_import_payment_records),
+        )
+        .route(
+            "/payments/records/:id",
+            axum::routing::put(payment::update_payment_record)
+                .delete(payment::delete_payment_record),
+        )
+        // ---------- payment-procedure ----------
+        .route(
+            "/payment-procedures",
+            get(payment_procedure::list_payment_procedures)
+                .post(payment_procedure::create_payment_procedure),
+        )
+        .route(
+            "/payment-procedures/:id",
+            get(payment_procedure::get_payment_procedure)
+                .put(payment_procedure::update_payment_procedure)
+                .delete(payment_procedure::delete_payment_procedure),
+        )
+        // ---------- repayment ----------
+        .route(
+            "/repayments",
+            get(repayment::list_repayments).post(repayment::create_repayment),
+        )
+        .route("/repayments/suggest-code", get(repayment::suggest_code))
+        .route("/repayments/check-code", get(repayment::check_code))
+        .route("/repayments/export", get(repayment::export_repayments))
+        .route(
+            "/repayments/:id",
+            get(repayment::get_repayment)
+                .put(repayment::update_repayment)
+                .delete(repayment::delete_repayment),
+        )
+        // ---------- ledger ----------
+        .route("/ledger/contracts", get(ledger::list_ledger_contracts))
+        .route(
+            "/ledger/columns",
+            get(ledger::get_ledger_columns).put(ledger::save_ledger_columns),
+        )
+        .route("/ledger/summary", get(ledger::get_ledger_summary))
+        .route("/ledger/export", get(ledger::export_ledger))
+        // ---------- finance ----------
+        .route(
+            "/finance/contract-params/:contractId",
+            get(finance::get_contract_params).put(finance::update_contract_params),
+        )
+        .route(
+            "/finance/factoring-costs",
+            get(finance::list_factoring_costs).post(finance::create_factoring_cost),
+        )
+        .route(
+            "/finance/factoring-costs/export",
+            get(finance::export_factoring_costs),
+        )
+        .route(
+            "/finance/factoring-costs/:id",
+            axum::routing::put(finance::update_factoring_cost)
+                .delete(finance::delete_factoring_cost),
+        )
+        .route("/finance/payment-modes", get(finance::payment_modes))
+        .route(
+            "/finance/overdue-interests",
+            get(finance::list_overdue_interests).post(finance::create_overdue_interest),
+        )
+        .route(
+            "/finance/overdue-interests/export",
+            get(finance::export_overdue_interests),
+        )
+        .route(
+            "/finance/overdue-interests/preview",
+            post(finance::preview_overdue_interests),
+        )
+        .route(
+            "/finance/overdue-interests/generate",
+            post(finance::generate_overdue_interests),
+        )
+        .route(
+            "/finance/overdue-interests/:id",
+            axum::routing::put(finance::update_overdue_interest)
+                .delete(finance::delete_overdue_interest),
+        )
+        .route(
+            "/finance/overdue-payments",
+            get(finance::list_overdue_payments).post(finance::create_overdue_payment),
+        )
+        .route(
+            "/finance/overdue-payments/:id",
+            axum::routing::put(finance::update_overdue_payment)
+                .delete(finance::delete_overdue_payment),
+        )
 }
 
 pub async fn local_health(
