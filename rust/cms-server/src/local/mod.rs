@@ -1,5 +1,6 @@
 //! 本地独立模式：SQLite 存储 + 本地认证/业务 API + S3 同步 + 静态前端托管。
 
+pub mod ai_client;
 pub mod backup;
 pub mod handlers;
 pub mod ooxml;

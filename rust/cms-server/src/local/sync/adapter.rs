@@ -5,11 +5,12 @@
 
 use crate::local::store::LocalStore;
 use crate::local::sync::entities::{
-    ContractMaterialSyncAdapter, ContractSyncAdapter, DictItemSyncAdapter, DictTypeSyncAdapter,
-    FactoringCostSyncAdapter, InvoiceSyncAdapter, MaterialBaseSyncAdapter, OtherProjectSyncAdapter,
-    OverduePayableSyncAdapter, OverduePaymentSyncAdapter, PaymentProcedureSyncAdapter,
-    PaymentRecordSyncAdapter, ProjectSyncAdapter, RepaymentAgreementSyncAdapter, RoleSyncAdapter,
-    SubcontractorSyncAdapter, SupplierSyncAdapter, SysParamSyncAdapter, UserSyncAdapter,
+    AiAnalyticsReportSyncAdapter, ContractMaterialSyncAdapter, ContractSyncAdapter,
+    DictItemSyncAdapter, DictTypeSyncAdapter, FactoringCostSyncAdapter, InvoiceSyncAdapter,
+    MaterialBaseSyncAdapter, OtherProjectSyncAdapter, OverduePayableSyncAdapter,
+    OverduePaymentSyncAdapter, PaymentProcedureSyncAdapter, PaymentRecordSyncAdapter,
+    ProjectSyncAdapter, RepaymentAgreementSyncAdapter, RoleSyncAdapter, SubcontractorSyncAdapter,
+    SupplierSyncAdapter, SysParamSyncAdapter, UserSyncAdapter,
 };
 use cms_domain::DomainResult;
 use cms_sync_core::{LocalSyncRecord, LocalSyncState, RemoteEntity};
@@ -87,6 +88,7 @@ impl SyncRegistry {
         reg.register(Box::new(FactoringCostSyncAdapter));
         reg.register(Box::new(OverduePayableSyncAdapter));
         reg.register(Box::new(OverduePaymentSyncAdapter));
+        reg.register(Box::new(AiAnalyticsReportSyncAdapter));
         reg
     }
 }

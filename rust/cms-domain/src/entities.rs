@@ -2,11 +2,12 @@
 
 pub mod batch1;
 pub use batch1::*;
-
-use serde::{Deserialize, Serialize};
-
 pub mod batch3;
 pub use batch3::*;
+pub mod batch5;
+pub use batch5::*;
+
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -88,10 +89,11 @@ pub enum SyncEntityKind {
     FactoringCost,
     OverduePayable,
     OverduePayment,
+    AiAnalyticsReport,
 }
 
 impl SyncEntityKind {
-    pub const ALL: [SyncEntityKind; 19] = [
+    pub const ALL: [SyncEntityKind; 20] = [
         Self::Project,
         Self::Supplier,
         Self::Contract,
@@ -111,6 +113,7 @@ impl SyncEntityKind {
         Self::FactoringCost,
         Self::OverduePayable,
         Self::OverduePayment,
+        Self::AiAnalyticsReport,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -134,6 +137,7 @@ impl SyncEntityKind {
             Self::FactoringCost => "factoring_cost",
             Self::OverduePayable => "overdue_payable",
             Self::OverduePayment => "overdue_payment",
+            Self::AiAnalyticsReport => "ai_analytics_report",
         }
     }
 

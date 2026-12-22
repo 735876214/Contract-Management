@@ -201,13 +201,16 @@ pub fn build_local_router(local_store: local::store::LocalStore) -> Router {
         )
         .merge(local::handlers::batch1_routes())
         .merge(local::handlers::batch3_routes())
+        .merge(local::handlers::batch5_routes())
         .fallback(local::handlers::local_not_found)
         .layer(middleware::from_fn_with_state(
             state.clone(),
             local::handlers::operation_log_middleware,
         ));
 
-    let router = Router::new().nest("/api", api).with_state(state);
+    let router = Router::new()
+        .nest("/api", api)
+        .with_state(state);
     apply_common_layers(router, &[])
 }
 

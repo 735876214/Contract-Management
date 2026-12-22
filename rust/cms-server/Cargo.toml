@@ -32,10 +32,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rust-embed = { version = "8", optional = true }
 cms-domain = { path = "../cms-domain" }
+cms-csv = { path = "../cms-csv" }
 cms-outbox = { path = "../cms-outbox" }
 cms-offline = { path = "../cms-offline" }
 cms-calc = { path = "../cms-calc" }
-cms-csv = { path = "../cms-csv" }
 cms-ffi = { path = "../cms-ffi" }
 cms-sync-core = { path = "../cms-sync-core" }
 cms-s3 = { path = "../cms-s3" }

@@ -1,5 +1,7 @@
 //! 本地独立模式 HTTP 路由处理：按领域拆分到各子模块与 Batch 路由聚合。
 
+mod ai;
+mod ai_analytics;
 mod auth;
 mod contracts;
 pub mod dict;
@@ -19,6 +21,7 @@ mod suppliers;
 mod sync;
 pub mod system;
 
+pub use ai::batch5_routes;
 pub use auth::{change_password, file_session, login, logout, profile};
 pub use contracts::{create_contract, delete_contract, get_contract, list_contracts, update_contract};
 pub use files::{serve_file, upload_files};
@@ -774,7 +777,6 @@ pub fn batch3_routes() -> Router<LocalState> {
                 .delete(finance::delete_overdue_payment),
         )
 }
-
 pub async fn local_health(
     State(state): State<LocalState>,
     headers: HeaderMap,
