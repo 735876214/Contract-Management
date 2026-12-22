@@ -14,10 +14,17 @@ use uuid::Uuid;
 mod contracts;
 mod dict;
 mod files;
+mod finance;
+mod invoice;
+mod ledger;
 mod material;
 mod migrations_batch1;
+mod migrations_batch3;
 mod other_project;
+mod payment;
+mod payment_procedure;
 mod projects;
+mod repayment;
 mod subcontractor;
 mod suppliers;
 mod system;
@@ -27,6 +34,13 @@ pub(crate) use material::{row_to_contract_material, row_to_material_base};
 pub(crate) use other_project::row_to_other_project;
 pub(crate) use subcontractor::row_to_subcontractor;
 pub(crate) use system::{row_to_role, row_to_sys_param};
+
+pub(crate) use finance::all_payment_modes_json;
+pub use invoice::recognize_invoice_bytes;
+pub(crate) use migrations_batch3::{
+    row_to_factoring_cost, row_to_invoice, row_to_overdue_payable, row_to_overdue_payment,
+    row_to_payment_procedure, row_to_payment_record, row_to_repayment_agreement,
+};
 
 
 #[derive(Debug, Clone)]
@@ -377,6 +391,7 @@ impl LocalStore {
             .await
             .map_err(|e| DomainError::Storage(format!("初始化本地 SQLite 表结构失败: {}", e)))?;
         self.migrate_batch1().await?;
+        self.migrate_batch3().await?;
         Ok(())
     }
 

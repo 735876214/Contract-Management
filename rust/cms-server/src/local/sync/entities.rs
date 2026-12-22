@@ -11,6 +11,8 @@ use cms_sync_core::{LocalSyncRecord, LocalSyncState, RemoteEntity};
 use serde_json::Value;
 use sqlx::Row;
 
+pub mod batch3;
+pub use batch3::*;
 pub(crate) fn payload_str(payload: &Value, key: &str, default: &str) -> String {
     payload
         .get(key)
@@ -27,6 +29,13 @@ pub(crate) fn payload_opt_f64(payload: &Value, key: &str) -> Option<f64> {
     payload.get(key).and_then(|v| v.as_f64())
 }
 
+pub(crate) fn payload_opt_i64(payload: &Value, key: &str) -> Option<i64> {
+    payload.get(key).and_then(|v| v.as_i64())
+}
+
+pub(crate) fn payload_opt_bool(payload: &Value, key: &str) -> Option<bool> {
+    payload.get(key).and_then(|v| v.as_bool())
+}
 pub(crate) async fn query_local_state(store: &LocalStore, table: &'static str, id: &str) -> DomainResult<Option<LocalSyncState>> {
     let sql = format!("SELECT version, updated_at, synced FROM {} WHERE id = ?", table);
     let row = sqlx::query(&sql)

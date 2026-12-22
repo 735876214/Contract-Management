@@ -7,6 +7,9 @@ use crate::entities::{Contract, FileAsset, Project, Supplier};
 use crate::errors::DomainResult;
 use std::future::Future;
 
+pub mod batch3;
+pub use batch3::*;
+
 pub trait ProjectRepo: Send + Sync {
     fn list(&self, keyword: Option<&str>, page: u32, page_size: u32)
         -> impl Future<Output = DomainResult<(Vec<Project>, i64)>> + Send;

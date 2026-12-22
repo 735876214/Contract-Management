@@ -5,6 +5,9 @@ pub use batch1::*;
 
 use serde::{Deserialize, Serialize};
 
+pub mod batch3;
+pub use batch3::*;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
@@ -78,10 +81,17 @@ pub enum SyncEntityKind {
     User,
     Role,
     SysParam,
+    Invoice,
+    PaymentRecord,
+    PaymentProcedure,
+    RepaymentAgreement,
+    FactoringCost,
+    OverduePayable,
+    OverduePayment,
 }
 
 impl SyncEntityKind {
-    pub const ALL: [SyncEntityKind; 12] = [
+    pub const ALL: [SyncEntityKind; 19] = [
         Self::Project,
         Self::Supplier,
         Self::Contract,
@@ -94,6 +104,13 @@ impl SyncEntityKind {
         Self::User,
         Self::Role,
         Self::SysParam,
+        Self::Invoice,
+        Self::PaymentRecord,
+        Self::PaymentProcedure,
+        Self::RepaymentAgreement,
+        Self::FactoringCost,
+        Self::OverduePayable,
+        Self::OverduePayment,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -110,6 +127,13 @@ impl SyncEntityKind {
             Self::User => "user",
             Self::Role => "role",
             Self::SysParam => "sys_param",
+            Self::Invoice => "invoice",
+            Self::PaymentRecord => "payment_record",
+            Self::PaymentProcedure => "payment_procedure",
+            Self::RepaymentAgreement => "repayment_agreement",
+            Self::FactoringCost => "factoring_cost",
+            Self::OverduePayable => "overdue_payable",
+            Self::OverduePayment => "overdue_payment",
         }
     }
 

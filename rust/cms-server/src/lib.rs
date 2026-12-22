@@ -200,6 +200,7 @@ pub fn build_local_router(local_store: local::store::LocalStore) -> Router {
             get(local::handlers::unread_count),
         )
         .merge(local::handlers::batch1_routes())
+        .merge(local::handlers::batch3_routes())
         .fallback(local::handlers::local_not_found)
         .layer(middleware::from_fn_with_state(
             state.clone(),
