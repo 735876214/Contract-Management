@@ -77,3 +77,13 @@ Decision:
 - Windows 桌面端补齐本地化能力：单实例、系统托盘、关闭到托盘、开机自启（HKCU Run）、DPAPI 加密 S3 密钥、本地备份（VACUUM INTO + 附件）、NSIS WebView2 检测；
 - 平台差异收敛在 `PlatformAdapter`（desktop）与 `local/secret.rs` 前缀分支（`dpapi:` / 未来 `keychain:` / `asset:`）。
 Consequences: macOS / HarmonyOS 仅保留接口与构建位（本轮不构建），后续接入不需改动同步协议、合并规则或存储模型。
+
+## ADR-012: Layered Domain Ports, Sync Adapter Registry, Full Module Migration
+Status: accepted (2026-12-22)
+Context: NestJS 34 个模块需全量迁移到 Rust，且保持前端与 API 信封/camelCase 完全兼容；本地 SQLite 与未来 PostgreSQL 需共用业务契约。
+Decision:
+- `cms-domain` 提供 `DomainError`、强类型实体与存储无关的 Repository 端口（RPITIT）；
+- `cms-server` 拆分 `AppState`（云）与 `LocalState`（本地），`build_router` / `build_local_router` 分离；本地 handlers/store 按模块分文件；
+- 同步引擎以对象安全的 `SyncEntityAdapter` + `SyncRegistry` 注册各实体，新增实体只需实现适配器并注册；
+- Phase 3 分 5 批迁移（#88 基础数据、#91 履约、#89 财务、#92 文档运营、#90 AI），每批配契约测试；AI 外部 LLM 调用可配置，CI 用本地 mock 验证。
+Consequences: 前端零改动；新增模块沿用统一分层；云端 PostgreSQL 模式后续只需补 Repository 实现。

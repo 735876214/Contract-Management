@@ -1,7 +1,7 @@
-# MAP — whole-app Rust port (Contract-Management)
+﻿# MAP — whole-app Rust port (Contract-Management)
 
 > 目标：把 Contract-Management 全量重写成纯 Rust app（原 TS 代码只留作参照）。
-> 状态：**grilling 进行中（第 1 轮已答，第 2 轮已问）** —— 尚未开始 record / 前门 / 迁单元。
+> 状态：**Phase 0–3 已完成**（34 模块已迁移到 Rust 本地模式，见 DECISIONS.md ADR-012）。
 > 事实底账：[docs/rust-whole-app-analyze-2026-12-19.json](../docs/rust-whole-app-analyze-2026-12-19.json)。
 
 ## 文件索引
@@ -45,3 +45,4 @@
 - 认证/JWT 实现（jsonwebtoken 等）
 - 是否保留 `/api` 前缀、统一响应包 `{code,data,message,timestamp}`
 - 18 个入口的先后（mcp 服务、16 个脚本是否照做）
+
