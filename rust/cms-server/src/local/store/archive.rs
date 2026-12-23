@@ -17,6 +17,7 @@ pub struct ArchiveCategoryDef {
     pub dir: &'static str,
     pub label: &'static str,
     pub source_module: &'static str,
+    #[allow(dead_code)]
     pub contract_scoped: bool,
 }
 
@@ -118,7 +119,6 @@ pub const ARCHIVE_CATEGORIES: &[ArchiveCategoryDef] = &[
 struct ArchiveEntry {
     category_key: String,
     category_dir: String,
-    category_label: String,
     source_module: String,
     file_name: String,
     zip_path: String,
@@ -298,7 +298,6 @@ impl LocalStore {
             entries.push(ArchiveEntry {
                 category_key: cat.key.to_string(),
                 category_dir: rel_dir,
-                category_label: cat.label.to_string(),
                 source_module: cat.source_module.to_string(),
                 file_name: actual_name,
                 zip_path,

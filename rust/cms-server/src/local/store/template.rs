@@ -36,14 +36,6 @@ fn opt_str(v: &Value, keys: &[&str]) -> Option<String> {
     None
 }
 
-fn escape_html(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-}
-
 fn parse_status_int(v: Option<&Value>, fallback: i64) -> DomainResult<i64> {
     let Some(val) = v else {
         return Ok(fallback);
@@ -124,32 +116,6 @@ pub(crate) fn row_to_clause(r: &sqlx::sqlite::SqliteRow) -> Clause {
         created_at: fmt_ms(r.try_get("created_at").unwrap_or(0)),
         updated_at: fmt_ms(r.try_get("updated_at").unwrap_or(0)),
     }
-}
-
-fn highlight_and_collect_placeholders(rendered: &str) -> (String, Vec<String>) {
-    let mut out = String::with_capacity(rendered.len());
-    let mut pending = Vec::new();
-    let mut rest = rendered;
-    while let Some(open) = rest.find("{{") {
-        out.push_str(&rest[..open]);
-        let after_open = &rest[open + 2..];
-        if let Some(close) = after_open.find("}}") {
-            let raw_key = &after_open[..close];
-            let key = raw_key.trim().to_string();
-            if !key.is_empty() && !pending.contains(&key) {
-                pending.push(key.clone());
-            }
-            out.push_str("<span class=\"pending-placeholder\" style=\"background:#fff3cd;color:#856404;padding:1px 4px;border-radius:3px;\">{{");
-            out.push_str(raw_key);
-            out.push_str("}}</span>");
-            rest = &after_open[close + 2..];
-        } else {
-            out.push_str("{{");
-            rest = after_open;
-        }
-    }
-    out.push_str(rest);
-    (out, pending)
 }
 
 impl LocalStore {
