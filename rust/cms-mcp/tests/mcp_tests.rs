@@ -80,8 +80,9 @@ async fn tool_calls_stream_upload_download_and_audit_headers_against_mock_api() 
         axum::Json(json!({ "code": 0, "data": { "list": [], "total": 0, "page": 1, "pageSize": 20 } }))
     }
 
-    async fn upload_handler(h: HeaderMap) -> axum::Json<Value> {
+    async fn upload_handler(h: HeaderMap, body: axum::body::Bytes) -> axum::Json<Value> {
         assert_eq!(h.get("x-cms-tool").unwrap(), "cms_import");
+        assert!(body.len() > 0, "multipart body must be consumed");
         axum::Json(json!({ "code": 0, "data": { "totalRows": 2, "successCount": 2, "failCount": 0 } }))
     }
 
