@@ -15,10 +15,10 @@ FROM node:20-slim AS frontend-build
 ARG npm_config_registry
 ENV npm_config_registry=${npm_config_registry:-https://registry.npmjs.org/}
 WORKDIR /build/web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci --legacy-peer-deps
-COPY web/ ./
 COPY packages/calc /build/packages/calc
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --legacy-peer-deps --ignore-scripts
+COPY web/ ./
 RUN npm run build
 
 # ---------- 阶段 2：Rust release 二进制 ----------
@@ -26,10 +26,8 @@ FROM rust:1-bookworm AS rust-build
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY rust/ ./rust/
-COPY Cargo.lock* ./
-# cms-storage/build.rs 内嵌 server/prisma/migrations 的 SQL，cms-server 内嵌 web/dist
 COPY server/prisma ./server/prisma
-COPY web/dist ./web/dist
+COPY --from=frontend-build /build/web/dist ./web/dist
 WORKDIR /build/rust
 RUN cargo build --release --locked -p cms-server -p cms-admin --features cms-server/embed-web \
     && cp target/release/cms-server /tmp/cms-server \
