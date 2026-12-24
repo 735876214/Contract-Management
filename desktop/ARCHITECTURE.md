@@ -39,7 +39,7 @@
 | S3 密钥保护 | Windows DPAPI（`CryptProtectData`/`CryptUnprotectData`） |
 | 云同步 HTTPS | `reqwest` `native-tls`（Windows SChannel），支持 AWS S3 / MinIO / OSS / COS |
 | 本地备份 | `POST /api/local/backup`：`VACUUM INTO` 一致性快照 + 附件复制到 `backups/backup-<ts>/` |
-| 安装包体验 | NSIS 简体中文、快捷方式/卸载项、WebView2 Runtime 检测提示、WebView2Loader.dll 自适应打包 |
+| 安装包体验 | 仅 GitHub Actions 构建 NSIS（简体中文、快捷方式/卸载项、WebView2 Bootstrapper），本地不打包 |
 
 ## macOS 预留（本轮不构建）
 

@@ -14,7 +14,7 @@
 
 ```
 desktop/
-├── package.json                # npm 脚本（tauri dev / tauri build）
+├── package.json                # npm 脚本（tauri dev；安装包仅在 GitHub Actions 构建）
 ├── README.md
 └── src-tauri/
     ├── Cargo.toml              # crate cms-desktop（lib: cms_desktop_lib）
@@ -38,7 +38,8 @@ desktop/
 cd desktop
 npm install                     # 装 @tauri-apps/cli（第一次）
 npm run dev                     # tauri dev（需 web 的 vite 起在 :5173；beforeDevCommand 已配）
-npm run build                   # tauri build → 桌面安装包（NSIS）
+
+# 安装包不在本地构建：请在 GitHub Actions 运行 Build Rust Desktop Installer 下载产物
 
 cd desktop/src-tauri
 cargo test                      # 本地队列纯函数 + SQLite 内存库单测（无 webview）
