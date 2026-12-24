@@ -1,0 +1,17 @@
+[request]
+method = "GET"
+path = "/api/receipt-orders"
+
+[request.headers]
+Authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXMtcmVjb3JkLWFkbWluLTAwMDAwMDAwMDEiLCJ1c2VybmFtZSI6ImFkbWluIiwidHYiOjAsImV4cCI6NDEwMjQ0NDgwMH0.OagHo3NlPkBIOaOYAG_x6Hy5bLwYxybsiW6a6nS1QYU"
+x-project-id = "cms-record-proj-0000000001"
+x-request-id = "rec-26-receipts"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+x-request-id = "rec-26-receipts"

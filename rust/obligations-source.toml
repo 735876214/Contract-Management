@@ -1,0 +1,9 @@
+lang = "ts"
+# Whole-app Rust 迁移的原始入口。
+# 注意 rust-anything 规则：当原代码被 git 跟踪时，obligations 账本扫描全仓 TS；
+# 当原代码在 Wave 5 归档到被 .gitignore 忽略的 reference/ 后，obligations 只扫描
+# 从下列 entry 出发可达的 TS 文件（保留的 React web/ 不会进入账本）。
+entry = [
+  "server/src/main.ts",
+  "mcp/src/index.ts",
+]

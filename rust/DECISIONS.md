@@ -96,3 +96,45 @@ Decision:
 - 本地调试与 CI mock 通过环境变量 `AI_ALLOW_PRIVATE_ENDPOINTS=1` 显式放开私网限制；
 - 将 `handlers/ai.rs`、`handlers/ai_analytics.rs`、`store/{ai,contracts,procurement,settlement,offline,finance}.rs` 拆分为目录子模块（`mod.rs` + 领域文件），公开导出与行为保持不变。
 Consequences: 默认阻止 SSRF 类内网探测；测试与本地 mock 显式 opt-in；后续新增 handler/store 方法可直接放入对应子模块。
+
+## ADR-014: Retain React UI and Decouple Frontend Static Delivery from Rust Binary (supersedes ADR-004 immediate UI rewrite, complements ADR-008)
+Status: accepted (2026-12-25)
+Context: 项目管理前端包含大量 antd Form/Table/Upload/Modal 与导入向导，重写 Leptos/Dioxus 难以 1:1 保证上传进度、拖拽、校验与权限按钮交互；同时前端表单/上传逻辑调整频繁，若强制依赖 `rust-embed` 内嵌资源会导致每次纯前端发版都需重编 Rust 二进制。`rust-embed` 仅服务前端静态文件，附件上传/下载走 `/api` 动态接口，二者互不影响。
+Decision:
+- 保留 `web/`（React + antd + ECharts）作为 `keep` UI 单元，不重写 UI 框架；`rust/obligations-source.toml` 仅将 `server/src/main.ts` 与 `mcp/src/index.ts` 作为源迁移入口。
+- 前端静态托管按优先级解析：环境变量 `CMS_WEB_DIST_DIR` 指定目录（支持原子切换）→ 当前目录 `./web/dist`（开发/预发磁盘直读）→ `embed-web` feature 下 `rust-embed` 内嵌资源兜底。
+- **发布解耦默认与退出条件**：生产默认可通过挂载/分发 `web-dist` 目录实现纯前端独立发版（无需重编后端二进制）；若前端改动引入新的后端 API 字段/路由、上传下载协议变更或与后端常量不一致，则进入绑定发布，必须升级 Rust 二进制版本，并通过 `/api/meta/rust` 与前端构建元数据做最低兼容版本自检。
+Consequences: 消除 UI 重写回归风险；纯前端调整无需重编二进制，跨协议变更明确走二进制升级；附件 API 链路完全不依赖静态托管方式。
+
+## ADR-015: Dual-Backend Store (Metadata Only) and AttachmentStorage Adapter with Two-Phase Commit
+Status: accepted (2026-12-25)
+Context: 云端去 NestJS 后需直连 PostgreSQL，同时桌面端继续使用 SQLite。附件二进制若存入 PG `bytea`/large object 会拖垮备份、WAL 与内存；而上传涉及「写物理内容 + 写元数据 + 更新业务关联」，跨文件系统/S3 与数据库没有单一 ACID 事务，处理不当易产生孤儿文件或半截可见文件。
+Decision:
+- D1 双后端统一的是**元数据表与业务 Store 代码**（`DbPool` 支持 `Postgres(PgPool)` 与 `Sqlite(SqlitePool)`，统一占位符、方言与类型解码；SQLite 强制 WAL、`busy_timeout=30s`、`foreign_keys=ON`；PG 批量更新排序加锁防死锁），**绝不把附件二进制纳入 DB 双后端**。
+- 附件二进制独立走 `AttachmentStorage` trait（`LocalFsStorage` 基于 `UPLOAD_DIR`/桌面 `files/`，`S3Storage` 基于 `cms-s3` 支持流式读写、`Range` 透传与 `CopyObject`），由 `STORAGE_DRIVER=local|minio` 工厂选择。
+- 新增独立元数据侧车表 `cms_attachment_blobs`（`storage_key`、`staging_key`、`size_bytes`、`sha256`、`status`(`pending|committed|orphan|deleting`)、`project_id`、`uploader_id`、`batch_id`、`idempotency_key` 唯一索引、`committed_at` 等），不破坏既有 Prisma 表结构。
+- **两阶段提交**：A. 流式写入存储暂存区并增量计算 sha256（不占 DB 事务）→ B. 短 DB 事务校验权限与幂等键、写入 `pending` 元数据与业务关联并提交 → C. 同卷原子 rename（或 S3 CopyObject+Delete）落正式键并更新 `committed`。配套启动对账器（补标已落键的 `pending`）与超期孤儿暂存清理器。
+- 保留存储键项目前缀 `p/<projectId>/` 与 `storage-keys.ts` 语义（含历史键归属反查），确保跨项目权限隔离不回归。
+Consequences: 元数据与业务逻辑在 PG 和 SQLite 间完全复用；大附件不进入数据库；进程崩溃或事务回滚均可幂等恢复，不暴露半截文件、不产生不可追溯孤儿对象。
+
+## ADR-016: Streaming I/O Boundaries, Explicit Migration Entrypoint, Three-Tier TLS, and DB-Queue Async Import
+Status: accepted (2026-12-25)
+Context: NestJS 原实现部分上传使用 `memoryStorage()` 整包入内存，下载非 Range 分支 `read()` 整包缓冲；过去由 nginx 承担 `client_max_body_size 50m`、`proxy_read_timeout 300s` 与 TLS 终止。去掉 Node/Prisma/nginx 后，边界保护必须由 Rust 与部署入口显式承担；同时原 Prisma 迁移不能在 server 启动时隐式执行，大批量导入也不能在请求线程同步做完。
+Decision:
+- **流式 I/O 与边界**：multipart 逐 chunk 流式写入暂存文件（禁止 `field.bytes()`），下载流式发送（Range 走 seek/read_range 或 S3 Range 流）；按路由精确配置限额（`/api/files/upload` 单文件 50MB / 最多 10 个 / 合计 50MB，签章 20MB，通用导入 10MB，AI 50MB），普通 JSON 路由收紧默认 body limit；配置请求总超时、body 空闲超时、全局/单用户并发上传 Semaphore 与 `TempFileGuard` 断连清理。
+- **下载与安全头契约**：严格对齐 `FileServeController` 的项目成员归属校验与历史键反查、单段 Range（206 / 416 + `Content-Range`）、`Cache-Control: private, max-age=0`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'; sandbox`。上传保留 `DANGEROUS_UPLOAD_EXTS` 黑名单并叠加文件名净化、魔数嗅探与可插拔病毒扫描钩子（`CMS_CLAMAV_ADDR`）。
+- **代理与 TLS 三层方案**：生产镜像不含 Node/Prisma/nginx；支持 (a) 云 LB 终止 TLS（默认推荐）、(b) 可选薄反代 `docker-compose.proxy.yml`（极简 Caddy 仅做 TLS 与慢连接缓冲、流式透传）、(c) Rust 内建可选 `rustls`（HTTP/2 ALPN 与证书热重载）；后端统一正确解析 `X-Forwarded-Proto`。
+- **显式迁移入口**：`cms-admin migrate` 负责兼容 Prisma `_prisma_migrations`（校验 `migration_name` 与 SHA-256 `checksum`，已执行 0 重跑）并执行 `cms_*` 增量迁移（大表索引并发创建、`lock_timeout` 保护）；容器 entrypoint 只执行 `cms-admin migrate && exec cms-server`，`cms-server` 启动绝不跑 DDL；存储桶/目录初始化在 `cms-admin init-storage`（及受控幂等 Seed）完成。
+- **DB 队列异步导入**：大批量导入采用 `ImportTask` 表队列 + tokio 受控 worker（PG `FOR UPDATE SKIP LOCKED` 或条件 CAS 领取，对齐 NestJS `(id,status,lockedAt)` 语义），支持 `dedupe_key` 去重、心跳与 `reap_stale_tasks` 僵死回收、分阶段（解析→校验→staging→事务提交→附件提交→错误报告 Excel 与通知/操作日志），不强制依赖 Redis。
+Consequences: 大附件不撑爆内存且慢连接可控；生产不依赖 Node/Prisma；迁移成为可审计的显式运维动作；批量导入具备幂等、可观测进度与崩溃恢复能力。
+
+## ADR-017: Rust cms-mcp, Consistent DB+Attachment Backup/Restore, and Desktop Data Retention
+Status: accepted (2026-12-25)
+Context: TS MCP 文件下载/上传虽按本机路径传参，但内部仍 `arrayBuffer()`/`readFile()` 整包入内存；系统恢复若只 dump 数据库而不核对附件内容，会出现元数据指向不存在或已变更文件。桌面端本地合同与附件存于用户数据目录，升级/卸载必须保留。
+Decision:
+- `rust/cms-mcp` 完整重写 MCP 服务（stdio + Streamable HTTP）：覆盖 8 个核心工具（含 `cms_import` 的 `validateOnly`、`cms_export`、`cms_download_template`、`cms_export_contract_word`）+ 构建期生成的只读 `PLUGIN_MCP_TOOLS`（保持仅 GET）+ resources + prompts；工具名、schema、描述、`annotations`、审计头（`MCP_ACTOR_HEADER` 与工具名头）与返回结构 1:1 对齐，并用从 TS 版导出的 `mcp-tools.golden.json` 做 CI diff 测试。文件上传下载走本机路径 + 流式磁盘读写（禁 base64、禁整包入内存），保留 `CMS_MAX_UPLOAD_MB`（默认 50MB）预检与 401 重试。
+- `cms-admin backup` 同时导出一致性 DB 快照（PG 一致性快照/`pg_dump --format=custom` 或 SQLite `VACUUM INTO`）、附件内容/清单（`storage_key`、size、`sha256`，对象存储记录版本信息并给出跨区域容灾说明）及绑定两者的 `backup-manifest.json`；`cms-admin restore` 恢复 DB 与附件后**强制自动执行 `verify-attachments --deep`** 全量 checksum 校验，失败返回非 0。
+- CI 新增附件专项矩阵（PG+local dir、PG+MinIO、SQLite+local dir 三组合），覆盖大文件、慢客户端、并发、超时、Range、权限、导入幂等、备份恢复 checksum 与 NestJS 录制回放；CI job 保持 `server`、`web`、`test`、`mcp`、`mcp-e2e` 等既有名称不变（内容切换为 Rust 测试）以免改动分支保护。
+- Tauri/NSIS 保持 `deleteAppDataOnUninstall` 关闭（默认不删），桌面升级/卸载均保留 `%APPDATA%\com.cms.contract-management.desktop\` 下的 `cms-local.db` 与 `files/`。
+Consequences: MCP 契约零漂移且内存安全；备份恢复具备 DB 与附件双向可验证一致性；CI 分支保护平滑切换且附件风险有专项回归网；桌面用户数据不因卸载/升级丢失。
+

@@ -1,0 +1,16 @@
+[request]
+method = "GET"
+path = "/api/suppliers"
+
+[request.headers]
+Authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXMtcmVjb3JkLWFkbWluLTAwMDAwMDAwMDEiLCJ1c2VybmFtZSI6ImFkbWluIiwidHYiOjAsImV4cCI6NDEwMjQ0NDgwMH0.OagHo3NlPkBIOaOYAG_x6Hy5bLwYxybsiW6a6nS1QYU"
+x-request-id = "rec-15-sup-list"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+x-request-id = "rec-15-sup-list"

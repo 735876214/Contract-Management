@@ -1,0 +1,17 @@
+[request]
+method = "POST"
+path = "/api/auth/login"
+body = '{"username":"","password":"x"}'
+
+[request.headers]
+Content-Type = "application/json"
+x-request-id = "rec-03-login-empty"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+x-request-id = "rec-03-login-empty"

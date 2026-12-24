@@ -1,0 +1,18 @@
+[request]
+method = "GET"
+path = "/api/auth/file-session"
+
+[request.headers]
+Authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXMtcmVjb3JkLWFkbWluLTAwMDAwMDAwMDEiLCJ1c2VybmFtZSI6ImFkbWluIiwidHYiOjAsImV4cCI6NDEwMjQ0NDgwMH0.OagHo3NlPkBIOaOYAG_x6Hy5bLwYxybsiW6a6nS1QYU"
+x-request-id = "rec-06-file-session"
+
+[response]
+status = 200
+literal = ["header set-cookie"]
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+set-cookie = "cms_token=[..]; Max-Age=604800; Path=/; Expires=Thu, 31 Dec 2026 [..] GMT; HttpOnly; SameSite=Lax"
+x-request-id = "rec-06-file-session"

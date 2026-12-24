@@ -1,0 +1,17 @@
+[request]
+method = "POST"
+path = "/api/auth/login"
+body = '{"username":"admin","password":"WrongPass999"}'
+
+[request.headers]
+Content-Type = "application/json"
+x-request-id = "rec-02-login-bad-pwd"
+
+[response]
+status = 401
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+x-request-id = "rec-02-login-bad-pwd"

@@ -52,6 +52,10 @@ data-drill/
 
 # 构建/测试临时目录（曾被误提交，见 a255be6）
 .tmpbuild/
+.tmp-build/
+.tmp-nsis-t/
+.tmp-wt/
+
 
 # 取数改造期间的 AST 导出快照（2026-11-24 审计：7775b09 误入库，仓库内无任何引用）
 .dc-extract.json
@@ -75,6 +79,7 @@ mcp/exports/
 mcp/exports-e2e/
 
 # 本地临时脚本 / WPS 文档清理产物 / 扫描缓存（2026-12-06 审计：曾被散落在仓库根，误 add 会污染提交）
+reference/
 .tmp_*.ps1
 .tmp_delete.ps1
 .tmp_plan.ps1
