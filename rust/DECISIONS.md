@@ -87,3 +87,12 @@ Decision:
 - 同步引擎以对象安全的 `SyncEntityAdapter` + `SyncRegistry` 注册各实体，新增实体只需实现适配器并注册；
 - Phase 3 分 5 批迁移（#88 基础数据、#91 履约、#89 财务、#92 文档运营、#90 AI），每批配契约测试；AI 外部 LLM 调用可配置，CI 用本地 mock 验证。
 Consequences: 前端零改动；新增模块沿用统一分层；云端 PostgreSQL 模式后续只需补 Repository 实现。
+
+## ADR-013: AI Outbound SSRF Guard and Large Module Decomposition
+Status: accepted (2026-12-24)
+Context: 审计发现 AI 外呼地址仅校验 http(s) 前缀，未限制本机/内网目标；同时 Phase 3 迁移后出现多个 3000+ 行单体模块，影响维护与并行修改。
+Decision:
+- AI 配置保存与外呼请求统一走 `validate_ai_base_url`：仅允许 http/https、禁止 URL 内嵌凭据、默认拒绝回环/私网/链路本地/组播/保留网段（含 IPv4 映射 IPv6），并禁用 HTTP 重定向跟随；
+- 本地调试与 CI mock 通过环境变量 `AI_ALLOW_PRIVATE_ENDPOINTS=1` 显式放开私网限制；
+- 将 `handlers/ai.rs`、`handlers/ai_analytics.rs`、`store/{ai,contracts,procurement,settlement,offline,finance}.rs` 拆分为目录子模块（`mod.rs` + 领域文件），公开导出与行为保持不变。
+Consequences: 默认阻止 SSRF 类内网探测；测试与本地 mock 显式 opt-in；后续新增 handler/store 方法可直接放入对应子模块。

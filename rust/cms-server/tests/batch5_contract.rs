@@ -260,6 +260,7 @@ async fn mock_chat_completions(
 }
 
 async fn spawn_mock_openai() -> (String, MockOpenAiState, tokio::task::JoinHandle<()>) {
+    std::env::set_var("AI_ALLOW_PRIVATE_ENDPOINTS", "1");
     let state = MockOpenAiState::default();
     let app = Router::new()
         .route("/v1/models", get(mock_models))
