@@ -1,0 +1,508 @@
+{
+  "tools": [
+    {
+      "name": "cms_list_resources",
+      "title": "列出可操作的资源与能力",
+      "description": "返回本 MCP 支持的全部业务资源（项目/供应商/合同/物料/日报/资产/结算/付款/发票/台账/还款/采购任务/字典），以及每个资源是否支持查询、Excel 导出、模板下载、导入，是否需要项目上下文。外部 AI 应先调用它了解能力边界。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "cms_whoami",
+      "title": "查看当前身份与权限",
+      "description": "返回当前登录用户、权限码与可访问项目列表，帮助外部 AI 判断能查询/导入哪些项目的数据。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "cms_query",
+      "title": "查询列表（分页 + 关键字 + 筛选）",
+      "description": "按资源查询列表数据，返回后端统一信封中的 data。支持 page/pageSize/keyword 及任意筛选字段（filter）。合同/物料/日报/资产/结算/付款/发票/台账/还款/采购任务需项目上下文 projectId（可省略，回落 CMS_PROJECT_ID）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "resource": {
+            "type": "string",
+            "enum": [
+              "projects",
+              "suppliers",
+              "contracts",
+              "materials",
+              "contract-materials",
+              "daily-reports",
+              "assets",
+              "settlements",
+              "settlement-ledger",
+              "payments",
+              "invoices",
+              "ledger",
+              "repayments",
+              "procurement-tasks",
+              "dict"
+            ]
+          },
+          "projectId": {
+            "description": "项目 id（x-project-id）；省略时用环境变量默认值",
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "filter": {
+            "description": "其它筛选字段，键值对，直接拼到 query string",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "resource"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "cms_get",
+      "title": "查询单条详情",
+      "description": "按资源 + id 查询单条详情（GET /<资源路径>/<id>）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "resource": {
+            "type": "string",
+            "enum": [
+              "projects",
+              "suppliers",
+              "contracts",
+              "materials",
+              "contract-materials",
+              "daily-reports",
+              "assets",
+              "settlements",
+              "settlement-ledger",
+              "payments",
+              "invoices",
+              "ledger",
+              "repayments",
+              "procurement-tasks",
+              "dict"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "记录 id"
+          },
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource",
+          "id"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "cms_export",
+      "title": "导出 Excel 到本地文件",
+      "description": "调用后端导出接口，把 Excel 下载到本机导出目录，返回绝对路径与字节数。仅对 canExport=true 的资源可用；字典导出需传 query.typeCode。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "resource": {
+            "type": "string",
+            "enum": [
+              "projects",
+              "suppliers",
+              "contracts",
+              "materials",
+              "contract-materials",
+              "daily-reports",
+              "assets",
+              "settlements",
+              "settlement-ledger",
+              "payments",
+              "invoices",
+              "ledger",
+              "repayments",
+              "procurement-tasks",
+              "dict"
+            ]
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "query": {
+            "description": "导出筛选参数（如 dict 的 typeCode）",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "resource"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "cms_download_template",
+      "title": "下载导入模板",
+      "description": "下载某资源的 Excel 导入模板到本机导出目录，返回绝对路径。仅对 canDownloadTemplate=true 的资源可用。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "resource": {
+            "type": "string",
+            "enum": [
+              "projects",
+              "suppliers",
+              "contracts",
+              "materials",
+              "contract-materials",
+              "daily-reports",
+              "assets",
+              "settlements",
+              "settlement-ledger",
+              "payments",
+              "invoices",
+              "ledger",
+              "repayments",
+              "procurement-tasks",
+              "dict"
+            ]
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "query": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "resource"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "cms_export_contract_word",
+      "title": "导出合同 Word",
+      "description": "按合同 id 导出 Word 文档（变量替换后的正文），下载到本机导出目录，返回绝对路径。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "合同 id"
+          },
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "cms_import",
+      "title": "导入 Excel（可预校验）",
+      "description": "把本机一个 Excel 文件导入到指定资源（multipart，字段名 file）。validateOnly=true 时只预校验不写库（/import/validate），返回逐行问题。导入为两阶段「全成功或全失败」，失败会返回逐行错误。仅对 canImport=true 的资源可用。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "resource": {
+            "type": "string",
+            "enum": [
+              "projects",
+              "suppliers",
+              "contracts",
+              "materials",
+              "contract-materials",
+              "daily-reports",
+              "assets",
+              "settlements",
+              "settlement-ledger",
+              "payments",
+              "invoices",
+              "ledger",
+              "repayments",
+              "procurement-tasks",
+              "dict"
+            ]
+          },
+          "filePath": {
+            "type": "string",
+            "description": "本机 Excel 文件的绝对路径"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "query": {
+            "description": "附加查询参数（如 contract-materials 的 contractId、dict 的 typeCode）",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "validateOnly": {
+            "description": "true=只预校验不写库",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "resource",
+          "filePath"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": {}
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "dev_example_summary",
+      "title": "插件工具 · dev-example",
+      "description": "读取「插件开发示例」的装配事实：插件是否被挂载、对外接口/权限码/菜单/前端页面从哪里来（只读）。可用 cms_whoami 先确认当前账号权限。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "dev_example_permissions",
+      "title": "插件工具 · dev-example",
+      "description": "列出「插件开发示例」声明的权限码与所属分组，用于确认插件授权是否已同步（只读）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "description": "按分组名精确过滤（如 插件）；省略则返回全部",
+            "type": "string"
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    }
+  ],
+  "resources": [
+    {
+      "name": "statuses",
+      "title": "状态码与统计排除项",
+      "uri": "cms://context/statuses",
+      "description": "所有 status 字段的合法取值；**不计入统计的状态**（失败/退款付款不计入累计付款、作废/红冲发票不计入开票统计）；字典类型清单。做汇总前必读。",
+      "mimeType": "text/markdown"
+    },
+    {
+      "name": "procurement-flow",
+      "title": "采购工作流",
+      "uri": "cms://context/procurement-flow",
+      "description": "采购任务的类型、固定阶段链（前一阶段未发布后续不可编辑）、阶段与任务状态的对应关系。判断「任务卡在哪一步」前必读。",
+      "mimeType": "text/markdown"
+    },
+    {
+      "name": "metrics",
+      "title": "报表指标口径登记表",
+      "uri": "cms://context/metrics",
+      "description": "每个金额/数量指标的唯一实现、owner 与口径说明（含关键排除项，如「累计结算排除草稿」「合同额按链根只计一次」）。引用任何金额前必读。",
+      "mimeType": "text/markdown"
+    }
+  ],
+  "resourceTemplates": [
+    {
+      "name": "dict",
+      "title": "数据字典",
+      "uriTemplate": "cms://dict/{typeCode}",
+      "description": "按 typeCode 取字典项（code → 中文标签）。typeCode 清单见 cms://context/statuses。",
+      "mimeType": "application/json"
+    }
+  ],
+  "prompts": [
+    {
+      "name": "cms_report",
+      "title": "汇报材料口径",
+      "description": "写经营/项目汇报材料前先读这个：数字只能抄事实清单、不许自己算、缺数据必须说清、按固定公文骨架输出。",
+      "arguments": [
+        {
+          "name": "kind",
+          "description": "材料类型：monthly（月度）/ project（项目履约）/ brief（领导摘要），默认 monthly",
+          "required": false
+        },
+        {
+          "name": "extra",
+          "description": "补充写作要求，例如「重点写付款风险」",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "cms_payment_anomaly",
+      "title": "结算/付款异常预警口径",
+      "description": "把程序判定出的结算/付款疑点写成结论时的红线：不许计算新数字、不许法律税务定性、未参与判定的规则必须说明。",
+      "arguments": []
+    },
+    {
+      "name": "cms_supply_chain",
+      "title": "供应链运营全景口径",
+      "description": "写供应链运营全景报告时的红线与四节固定结构（总体情况 / 项目对照 / 供应商集中度 / 风险与建议）。",
+      "arguments": []
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{$CMS_PUBLIC_DOMAIN::80} {
+    # 仅终止 TLS / 转发代理头并流式透传给 Rust（关闭请求缓冲以便大文件/慢客户端由 Rust 流式接收）
+    encode zstd gzip
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+    request_body {
+        max_size 52MB
+    }
+    reverse_proxy cms:8080 {
+        flush_interval -1
+        transport http {
+            read_timeout 300s
+            write_timeout 300s
+        }
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-For {remote_host}
+    }
+}

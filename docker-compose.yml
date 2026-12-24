@@ -1,4 +1,4 @@
-# CMS 部署：前后端合并为「一个」容器（内部 nginx 托管前端并把 /api 反代到同容器 127.0.0.1:3000）
+# CMS 部署：纯 Rust 单进程（托管 React 前端静态文件与 /api，无 Node / 无 Prisma / 无 nginx）
 # 数据库：PostgreSQL（单一数据库，已移除 SQLite 演示变体）
 #
 # 部署前准备：复制 .env.example 为 .env（.env 已被 .gitignore 排除，绝不入库），填四项：
@@ -138,7 +138,7 @@ services:
     container_name: cms
     init: true                   # 以 tini 作 PID1，正确转发信号、回收僵尸进程
     restart: unless-stopped      # 被终止后自动重启，缓解平台自动回收问题
-    stop_grace_period: 30s       # 给 start.sh 优雅停后端 + nginx 的时间
+    stop_grace_period: 30s       # 给 Rust 进程优雅停机的时间
     depends_on:
       postgres:
         condition: service_healthy
@@ -155,7 +155,7 @@ services:
       - "${CMS_HTTPS_PORT:-9443}:8443"
     environment:
       NODE_ENV: production
-      PORT: "3000"               # 容器内后端端口，nginx /api 固定反代到这里
+      PORT: "8080"               # 纯 Rust 后端直接对外监听容器 8080（不再有内部 nginx）
       TZ: Asia/Shanghai          # 合同到期日 / 时间戳按本地时区计算，避免差 8 小时
       # PostgreSQL 连接：账号/口令/库名全部取自 .env，与上方 postgres 服务用同一组变量
       DATABASE_URL: "postgresql://${POSTGRES_USER:-cms}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-cms}?schema=public"
@@ -220,8 +220,7 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      # 基础镜像（node:20-slim）默认无 wget，改用 node 探测对外端口
-      test: ["CMD", "node", "-e", "require('net').connect(8080,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      test: ["CMD", "cms-admin", "healthcheck", "--url", "http://127.0.0.1:8080/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 120s

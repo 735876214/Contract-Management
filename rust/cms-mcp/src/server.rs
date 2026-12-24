@@ -1,0 +1,283 @@
+use axum::body::Bytes;
+use axum::extract::{Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Router;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncWriteExt, BufReader};
+
+use crate::client::CmsClient;
+use crate::tools;
+
+#[derive(Default)]
+struct SessionState {
+    last_active_ms: i64,
+}
+
+pub struct McpServer {
+    pub client: CmsClient,
+    sessions: Arc<Mutex<HashMap<String, SessionState>>>,
+}
+
+impl McpServer {
+    pub fn new(client: CmsClient) -> Self {
+        Self {
+            client,
+            sessions: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    pub async fn handle_rpc(&self, req: &Value) -> Option<Value> {
+        let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
+        let id = req.get("id").cloned();
+
+        // 通知（无 id）处理
+        if id.is_none() {
+            return None;
+        }
+        let id = id.unwrap();
+        let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+
+        let result = match method {
+            "initialize" => Ok(json!({
+                "protocolVersion": params.get("protocolVersion").and_then(|v| v.as_str()).unwrap_or("2025-06-18"),
+                "capabilities": {
+                    "tools": { "listChanged": true },
+                    "resources": { "subscribe": false, "listChanged": true },
+                    "prompts": { "listChanged": true }
+                },
+                "serverInfo": { "name": "cms-mcp", "version": "1.0.0" }
+            })),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(tools::list_tools_value()),
+            "tools/call" => {
+                let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                Ok(tools::call_tool(&self.client, name, &args).await)
+            }
+            "resources/list" => Ok(tools::list_resources_value()),
+            "resources/templates/list" => Ok(tools::list_resource_templates_value()),
+            "resources/read" => {
+                let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+                tools::read_resource(&self.client, uri).await.map_err(|e| (-32002, e))
+            }
+            "prompts/list" => Ok(tools::list_prompts_value()),
+            "prompts/get" => {
+                let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let empty = json!({});
+                let args = params.get("arguments").unwrap_or(&empty);
+                tools::get_prompt(&self.client, name, args).await.map_err(|e| (-32602, e))
+            }
+            "completion/complete" => {
+                let argument = params.get("argument").cloned().unwrap_or_else(|| json!({}));
+                let arg_name = argument.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                if arg_name == "typeCode" {
+                    let value = argument.get("value").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+                    let codes = self.client.dict_types("completion/complete").await;
+                    let filtered: Vec<Value> = codes.into_iter().filter(|c| c.to_lowercase().contains(&value)).map(Value::String).collect();
+                    Ok(json!({ "completion": { "values": filtered } }))
+                } else {
+                    Ok(json!({ "completion": { "values": [] } }))
+                }
+            }
+            _ => Err((-32601, format!("Method not found: {}", method))),
+        };
+
+        let response = match result {
+            Ok(val) => json!({ "jsonrpc": "2.0", "id": id, "result": val }),
+            Err((code, msg)) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": msg } }),
+        };
+        Some(response)
+    }
+
+    pub async fn serve_stdio(self: Arc<Self>) -> Result<(), String> {
+        eprintln!("[cms-mcp] stdio 就绪，后端={}", self.client.config().base_url);
+        let mut stdout = tokio::io::stdout();
+        let mut line = String::new();
+
+        let mut reader = BufReader::new(tokio::io::stdin());
+        loop {
+            line.clear();
+            let n = tokio::io::AsyncBufReadExt::read_line(&mut reader, &mut line)
+                .await
+                .map_err(|e| format!("读取 stdin 失败: {}", e))?;
+            if n == 0 {
+                break;
+            }
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
+                continue;
+            };
+            if let Some(resp) = self.handle_rpc(&val).await {
+                let mut out = serde_json::to_string(&resp).unwrap_or_else(|_| "{}".into());
+                out.push('\n');
+                stdout.write_all(out.as_bytes()).await.map_err(|e| format!("写入 stdout 失败: {}", e))?;
+                stdout.flush().await.map_err(|e| format!("flush stdout 失败: {}", e))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn serve_http(self: Arc<Self>, port: u16) -> Result<(), String> {
+        let host = std::env::var("CMS_MCP_HTTP_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+        let host = host.trim();
+        let token = std::env::var("CMS_MCP_HTTP_TOKEN").unwrap_or_default().trim().to_string();
+        let is_loopback = matches!(host, "127.0.0.1" | "::1" | "localhost");
+        if token.is_empty() && !is_loopback {
+            return Err("拒绝启动：CMS_MCP_HTTP_HOST 非回环地址时必须设置 CMS_MCP_HTTP_TOKEN".into());
+        }
+        if token.is_empty() {
+            eprintln!("[cms-mcp] 警告：HTTP 模式未设置 CMS_MCP_HTTP_TOKEN，仅能本机访问（{}），不做鉴权。", host);
+        }
+
+        let state = Arc::new(HttpState {
+            server: self.clone(),
+            expected_token: token,
+        });
+        let ttl_ms: i64 = (std::env::var("CMS_MCP_SESSION_TTL_MIN").ok().and_then(|s| s.parse::<f64>().ok()).unwrap_or(30.0) * 60_000.0) as i64;
+        if ttl_ms > 0 {
+            let sessions = self.sessions.clone();
+            tokio::spawn(async move {
+                let interval_ms = (ttl_ms as u64).min(5 * 60_000).max(200);
+                let mut ticker = tokio::time::interval(std::time::Duration::from_millis(interval_ms));
+                loop {
+                    ticker.tick().await;
+                    let cutoff = chrono::Utc::now().timestamp_millis() - ttl_ms;
+                    sessions.lock().unwrap().retain(|_, s| s.last_active_ms >= cutoff);
+                }
+            });
+        }
+        let app = Router::new()
+            .route(
+                "/mcp",
+                axum::routing::any(|State(st): State<Arc<HttpState>>, req: axum::http::Request<axum::body::Body>| async move {
+                    mcp_http_handler(State(st), req).await
+                }),
+            )
+            .fallback(|| async { (StatusCode::NOT_FOUND, axum::Json(json!({ "error": "not found, use /mcp" }))) })
+            .with_state(state);
+
+        let addr: std::net::SocketAddr = format!("{}:{}", host, port)
+            .parse()
+            .map_err(|e| format!("非法监听地址: {}", e))?;
+        let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| format!("绑定 {} 失败: {}", addr, e))?;
+        eprintln!("[cms-mcp] HTTP 就绪：http://{}/mcp", addr);
+        axum::serve(listener, app).await.map_err(|e| format!("HTTP 服务异常: {}", e))
+    }
+}
+
+struct HttpState {
+    server: Arc<McpServer>,
+    expected_token: String,
+}
+
+fn is_initialize(val: &Value) -> bool {
+    val.get("method").and_then(|m| m.as_str()) == Some("initialize")
+}
+
+async fn mcp_http_handler(
+    State(st): State<Arc<HttpState>>,
+    req: Request,
+) -> Response {
+    let headers: HeaderMap = req.headers().clone();
+    if !st.expected_token.is_empty() {
+        let ok = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.strip_prefix("Bearer "))
+            .map(|t| t.trim() == st.expected_token)
+            .unwrap_or(false);
+        if !ok {
+            return (
+                StatusCode::UNAUTHORIZED,
+                [(header::WWW_AUTHENTICATE, "Bearer")],
+                axum::Json(json!({ "error": "unauthorized: 需要 Bearer Token（CMS_MCP_HTTP_TOKEN）" })),
+            )
+                .into_response();
+        }
+    }
+
+    let method = req.method().clone();
+    let sid = headers.get("mcp-session-id").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+
+    if method == axum::http::Method::GET || method == axum::http::Method::DELETE {
+        if let Some(id) = sid {
+            if st.server.sessions.lock().unwrap().contains_key(&id) {
+                if method == axum::http::Method::DELETE {
+                    st.server.sessions.lock().unwrap().remove(&id);
+                }
+                return (StatusCode::OK, axum::Json(json!({}))).into_response();
+            }
+            return (StatusCode::NOT_FOUND, axum::Json(json!({ "error": "session not found（会话已过期，请重新 initialize）" }))).into_response();
+        }
+        return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "bad request: 缺少 Mcp-Session-Id（先发送 initialize 请求）" }))).into_response();
+    }
+
+    let bytes: Bytes = match axum::body::to_bytes(req.into_body(), 4 * 1024 * 1024).await {
+        Ok(b) => b,
+        Err(e) => return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": e.to_string() }))).into_response(),
+    };
+    let body: Value = if bytes.is_empty() { json!({}) } else {
+        match serde_json::from_slice(&bytes) {
+            Ok(v) => v,
+            Err(e) => return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": e.to_string() }))).into_response(),
+        }
+    };
+
+    // 处理批量 JSON-RPC 数组
+    if let Some(arr) = body.as_array() {
+        let mut out = Vec::new();
+        for item in arr {
+            if let Some(r) = st.server.handle_rpc(item).await {
+                out.push(r);
+            }
+        }
+        return (StatusCode::OK, axum::Json(Value::Array(out))).into_response();
+    }
+
+    if let Some(existing_sid) = sid.as_ref() {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let exists = {
+            let mut sessions = st.server.sessions.lock().unwrap();
+            if let Some(s) = sessions.get_mut(existing_sid) {
+                s.last_active_ms = now_ms;
+                true
+            } else {
+                false
+            }
+        };
+        if !exists {
+            return (StatusCode::NOT_FOUND, axum::Json(json!({ "error": "session not found（会话已过期，请重新 initialize）" }))).into_response();
+        }
+        if body.get("id").is_none() {
+            return StatusCode::ACCEPTED.into_response();
+        }
+        if let Some(resp) = st.server.handle_rpc(&body).await {
+            let mut r = (StatusCode::OK, axum::Json(resp)).into_response();
+            if let Ok(hv) = HeaderValue::from_str(existing_sid) {
+                r.headers_mut().insert("mcp-session-id", hv);
+            }
+            return r;
+        }
+        return StatusCode::ACCEPTED.into_response();
+    }
+
+    if method == axum::http::Method::POST && is_initialize(&body) {
+        let new_sid = uuid::Uuid::new_v4().to_string();
+        st.server.sessions.lock().unwrap().insert(new_sid.clone(), SessionState { last_active_ms: chrono::Utc::now().timestamp_millis() });
+        let resp = st.server.handle_rpc(&body).await.unwrap_or_else(|| json!({}));
+        let mut r = (StatusCode::OK, axum::Json(resp)).into_response();
+        if let Ok(hv) = HeaderValue::from_str(&new_sid) {
+            r.headers_mut().insert("mcp-session-id", hv);
+        }
+        r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        return r;
+    }
+
+    (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "bad request: 缺少 Mcp-Session-Id（先发送 initialize 请求）" }))).into_response()
+}

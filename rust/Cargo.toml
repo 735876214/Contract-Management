@@ -1,9 +1,23 @@
 [workspace]
 resolver = "2"
-members = ["cms-csv", "cms-calc", "cms-offline", "cms-outbox", "cms-domain", "cms-ffi", "cms-sync-core", "cms-s3", "cms-server"]
+members = ["cms-csv", "cms-calc", "cms-offline", "cms-outbox", "cms-domain", "cms-ffi", "cms-sync-core", "cms-s3", "cms-storage", "cms-server", "cms-admin", "cms-mcp"]
 
 [profile.release]
 opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
+
+[profile.dev]
+debug = 1
+
+[profile.test]
+debug = 1
+
+# 纯 Rust 大数运算在 debug 下极慢（影响 RSA 证书生成），单独提升优化等级
+[profile.dev.package.num-bigint]
+opt-level = 2
+[profile.dev.package.num-integer]
+opt-level = 2
+[profile.dev.package.num-traits]
+opt-level = 2
