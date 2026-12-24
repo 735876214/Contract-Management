@@ -1676,7 +1676,7 @@ pub async fn post_forms_fill_table(
     let (plan, projects) =
         run_analytics_plan(&state.store, &auth, &project_id, &plan_body, false, false, rid.clone()).await?;
     let range = super::ai_analytics::resolve_preset_period("all", Local::now().date_naive(), None, None)
-        .unwrap();
+        .ok_or_else(|| ApiError::bad_request("无法解析统计期间", rid.clone()))?;
     let (facts, _, _) =
         super::ai_analytics::collect_analytics_facts(&state.store, &plan, &projects, &range, None, rid.clone())
             .await?;
@@ -2162,7 +2162,7 @@ pub async fn post_report_generate(
     let from_d = match body.get("from").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
         Some(s) => NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
             .map_err(|_| ApiError::bad_request("开始日期格式应为 YYYY-MM-DD", rid.clone()))?,
-        None => NaiveDate::from_ymd_opt(now.year(), now.month(), 1).unwrap(),
+        None => NaiveDate::from_ymd_opt(now.year(), now.month(), 1).unwrap_or(now),
     };
     let to_d = match body.get("to").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
         Some(s) => NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
@@ -2177,7 +2177,8 @@ pub async fn post_report_generate(
         from: Some(from_d),
         to: to_d,
     };
-    let cmp = super::ai_analytics::compare_range(&range, "mom").unwrap();
+    let cmp = super::ai_analytics::compare_range(&range, "mom")
+        .ok_or_else(|| ApiError::bad_request("无法计算环比区间", rid.clone()))?;
     let plan_body = json!({ "scope": { "mode": "current" }, "period": { "preset": "custom", "from": from_d.format("%Y-%m-%d").to_string(), "to": to_d.format("%Y-%m-%d").to_string() } });
     let (plan, projects) =
         run_analytics_plan(&state.store, &auth, &project_id, &plan_body, false, false, rid.clone()).await?;

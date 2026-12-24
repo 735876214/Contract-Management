@@ -1,4 +1,4 @@
-﻿# MAP — whole-app Rust port (Contract-Management)
+# MAP — whole-app Rust port (Contract-Management)
 
 > 目标：把 Contract-Management 全量重写成纯 Rust app（原 TS 代码只留作参照）。
 > 状态：**Phase 0–3 已完成**（34 模块已迁移到 Rust 本地模式，见 DECISIONS.md ADR-012）。

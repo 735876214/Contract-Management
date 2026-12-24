@@ -510,7 +510,7 @@ fn date_in_range(raw: Option<&str>, range: &DayRange) -> bool {
 }
 
 fn date_to_epoch_ms_start(d: NaiveDate) -> i64 {
-    let ndt = d.and_hms_opt(0, 0, 0).unwrap();
+    let ndt = d.and_hms_opt(0, 0, 0).unwrap_or_default();
     Local
         .from_local_datetime(&ndt)
         .earliest()
@@ -519,7 +519,7 @@ fn date_to_epoch_ms_start(d: NaiveDate) -> i64 {
 }
 
 fn date_to_epoch_ms_end(d: NaiveDate) -> i64 {
-    let ndt = d.and_hms_milli_opt(23, 59, 59, 999).unwrap();
+    let ndt = d.and_hms_milli_opt(23, 59, 59, 999).unwrap_or_default();
     Local
         .from_local_datetime(&ndt)
         .earliest()

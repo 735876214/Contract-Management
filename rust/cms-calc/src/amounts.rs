@@ -19,7 +19,7 @@ struct DecimalParts {
 
 /// 任意数值字符串 → {符号, 整数尾数, 小数位数}；空/非法返回 None。复刻 `decimalOf`。
 fn decimal_of(value: &str) -> Option<DecimalParts> {
-    let mut s = value.trim().to_string();
+    let s = value.trim().to_string();
     if s.is_empty() {
         return None;
     }
