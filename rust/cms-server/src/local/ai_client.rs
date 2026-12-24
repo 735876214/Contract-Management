@@ -350,6 +350,163 @@ pub fn embeddings_url(base_url: &str) -> String {
     }
 }
 
+fn allow_private_endpoints() -> bool {
+    matches!(
+        std::env::var("AI_ALLOW_PRIVATE_ENDPOINTS")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes" | "on"
+    )
+}
+
+fn is_disallowed_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || o[0] == 0
+                || (o[0] == 100 && (o[1] & 0xc0) == 64)
+                || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_disallowed_ip(IpAddr::V4(v4));
+            }
+            let seg = v6.segments();
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (seg[0] & 0xfe00) == 0xfc00
+                || (seg[0] & 0xffc0) == 0xfe80
+                || (seg[0] == 0x2001 && seg[1] == 0x0db8)
+        }
+    }
+}
+
+/// 校验 AI 接口地址（保存配置与发起请求共用）：
+/// - 只允许 http/https，禁止 URL 内嵌凭据；
+/// - 默认禁止本机 / 内网 / 链路本地 / 组播等非公网地址（SSRF 防护）；
+/// - 本地调试或 CI mock 服务可设置环境变量 `AI_ALLOW_PRIVATE_ENDPOINTS=1` 放开私网限制。
+pub async fn validate_ai_base_url(base_url: &str) -> Result<(), String> {
+    let raw = base_url.trim();
+    if raw.is_empty() {
+        return Ok(());
+    }
+    let parsed = reqwest::Url::parse(raw).map_err(|_| {
+        "接口地址格式不对：要填 http(s):// 开头的完整地址，例：https://api.deepseek.com".to_string()
+    })?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(
+            "接口地址格式不对：只支持 http:// 或 https:// 开头的完整地址".to_string(),
+        );
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("接口地址不能包含用户名或密码".to_string());
+    }
+    let Some(host) = parsed.host() else {
+        return Err("接口地址缺少主机名".to_string());
+    };
+    if allow_private_endpoints() {
+        return Ok(());
+    }
+    let blocked_msg = || {
+        "出于安全考虑，AI 接口地址不能指向本机、内网或链路本地地址（如确需本地调试，请设置环境变量 AI_ALLOW_PRIVATE_ENDPOINTS=1）".to_string()
+    };
+    match host {
+        url::Host::Ipv4(v4) => {
+            if is_disallowed_ip(std::net::IpAddr::V4(v4)) {
+                return Err(blocked_msg());
+            }
+        }
+        url::Host::Ipv6(v6) => {
+            if is_disallowed_ip(std::net::IpAddr::V6(v6)) {
+                return Err(blocked_msg());
+            }
+        }
+        url::Host::Domain(domain) => {
+            let lower = domain.trim_end_matches('.').to_ascii_lowercase();
+            if lower == "localhost"
+                || lower.ends_with(".localhost")
+                || lower.ends_with(".local")
+                || lower.ends_with(".internal")
+                || lower == "metadata.google.internal"
+            {
+                return Err(blocked_msg());
+            }
+            let port = parsed.port_or_known_default().unwrap_or(443);
+            let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((domain, port))
+                .await
+                .map_err(|e| format!("无法解析 AI 接口地址的域名 {}：{}", domain, e))?
+                .collect();
+            if addrs.is_empty() {
+                return Err(format!("无法解析 AI 接口地址的域名 {}", domain));
+            }
+            if addrs.iter().any(|a| is_disallowed_ip(a.ip())) {
+                return Err(blocked_msg());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_outbound_err(msg: String) -> LlmError {
+    LlmError {
+        kind: LlmErrorKind::Http,
+        status: None,
+        message: msg,
+    }
+}
+
+#[cfg(test)]
+mod ssrf_tests {
+    use super::*;
+
+    #[test]
+    fn blocks_private_and_reserved_ips() {
+        use std::net::IpAddr;
+        for raw in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "fc00::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+        ] {
+            let ip: IpAddr = raw.parse().unwrap();
+            assert!(is_disallowed_ip(ip), "{raw} should be blocked");
+        }
+        for raw in ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"] {
+            let ip: IpAddr = raw.parse().unwrap();
+            assert!(!is_disallowed_ip(ip), "{raw} should be allowed");
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_bad_scheme_userinfo_and_private_hosts() {
+        std::env::remove_var("AI_ALLOW_PRIVATE_ENDPOINTS");
+        assert!(validate_ai_base_url("ftp://example.com").await.is_err());
+        assert!(validate_ai_base_url("https://user:x@example.com").await.is_err());
+        assert!(validate_ai_base_url("http://127.0.0.1:8080/v1").await.is_err());
+        assert!(validate_ai_base_url("http://localhost:8080/v1").await.is_err());
+        assert!(validate_ai_base_url("http://[::1]:8080/v1").await.is_err());
+    }
+}
+
 pub fn strip_fence(text: &str) -> String {
     let raw = text.trim();
     if let Some(rest) = raw.strip_prefix("```") {
@@ -391,6 +548,7 @@ pub fn extract_json_block(text: &str) -> Option<Value> {
 
 fn http_client(timeout_ms: u64) -> Result<reqwest::Client, LlmError> {
     reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_millis(timeout_ms.min(10_000).max(1000)))
         .timeout(Duration::from_millis(timeout_ms.max(1000)))
         .build()
@@ -490,6 +648,9 @@ pub async fn call_chat(
     }
 
     let started = std::time::Instant::now();
+    validate_ai_base_url(&url)
+        .await
+        .map_err(validate_outbound_err)?;
     let total_budget = opts.timeout_ms.max(1000);
     let (raw, reasoning, finish, usage) =
         chat_once(&url, opts, messages, json_mode, opts.max_tokens, total_budget).await?;
@@ -561,6 +722,9 @@ pub async fn embed_text(
     if texts.is_empty() {
         return Ok(Vec::new());
     }
+    validate_ai_base_url(&url)
+        .await
+        .map_err(validate_outbound_err)?;
     let client = http_client(timeout_ms)?;
     let res = client
         .post(&url)
@@ -680,6 +844,9 @@ where
         });
     }
     let client = http_client(opts.timeout_ms)?;
+    validate_ai_base_url(&url)
+        .await
+        .map_err(validate_outbound_err)?;
     let mut body = json!({
         "model": opts.model,
         "messages": messages,
