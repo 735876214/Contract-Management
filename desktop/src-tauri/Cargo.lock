@@ -667,13 +667,16 @@ dependencies = [
 name = "cms-s3"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "chrono",
+ "futures-util",
  "hex",
  "hmac",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tokio",
 ]
 
 [[package]]
@@ -683,6 +686,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bcrypt",
+ "bytes",
  "chrono",
  "cms-calc",
  "cms-csv",
@@ -691,12 +695,14 @@ dependencies = [
  "cms-offline",
  "cms-outbox",
  "cms-s3",
+ "cms-storage",
  "cms-sync-core",
  "crc",
  "flate2",
  "futures-util",
  "hex",
  "hmac",
+ "http-body-util",
  "reqwest 0.12.28",
  "rust-embed",
  "serde",
@@ -711,6 +717,25 @@ dependencies = [
  "url",
  "uuid",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "cms-storage"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bcrypt",
+ "bytes",
+ "chrono",
+ "cms-s3",
+ "futures-util",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -3731,6 +3756,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash 0.2.0",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",

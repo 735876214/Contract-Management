@@ -13,3 +13,6 @@ sha2 = "0.10"
 hex = "0.4"
 # 启用 native-tls：Windows 走 SChannel，macOS 走 SecureTransport，云服务 HTTPS 桶可直接访问
 reqwest = { version = "0.12", default-features = false, features = ["stream", "json", "native-tls"] }
+tokio = { version = "1", features = ["fs", "io-util"] }
+futures-util = "0.3"
+bytes = "1"

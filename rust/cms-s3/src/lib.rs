@@ -133,8 +133,20 @@ fn compute_signature(
     amz_date: &str,
 ) -> (String, String) {
     let payload_hash = hex::encode(Sha256::digest(payload));
+    compute_signature_with_hash(method, canonical_uri, &canonical_query_string(query), host_header, &payload_hash, cfg, amz_date)
+}
+
+fn compute_signature_with_hash(
+    method: &str,
+    canonical_uri: &str,
+    cq: &str,
+    host_header: &str,
+    payload_hash: &str,
+    cfg: &S3Config,
+    amz_date: &str,
+) -> (String, String) {
+    let payload_hash = payload_hash.to_string();
     let date = &amz_date[..8];
-    let cq = canonical_query_string(query);
     let canonical_headers = format!(
         "host:{}\nx-amz-content-sha256:{}\nx-amz-date:{}\n",
         host_header, payload_hash, amz_date
@@ -320,6 +332,242 @@ impl S3Client {
         }
         let bytes = resp.bytes().await.map_err(|e| format!("读取 S3 对象 {} 失败: {}", key, e))?;
         Ok(Some(bytes.to_vec()))
+    }
+
+    pub async fn head_object(&self, key: &str) -> Result<Option<u64>, String> {
+        let (url, canonical_uri, host_header) = self.build_target(Some(key), &[])?;
+        let (payload_hash, auth, amz_date) = self.signed_headers("HEAD", &canonical_uri, &[], &host_header, b"");
+        let resp = self
+            .http
+            .head(&url)
+            .header("x-amz-date", &amz_date)
+            .header("x-amz-content-sha256", &payload_hash)
+            .header("authorization", &auth)
+            .send()
+            .await
+            .map_err(|e| format!("S3 HEAD {} 失败: {}", key, e))?;
+        if resp.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            return Err(format!("S3 HEAD {} 失败: HTTP {}", key, resp.status().as_u16()));
+        }
+        let len = resp
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        Ok(Some(len))
+    }
+
+    /// 流式下载对象（可选字节范围 `(start, end)` 均为闭区间），返回 `None` 表示对象不存在。
+    pub async fn get_object_stream(
+        &self,
+        key: &str,
+        range: Option<(u64, u64)>,
+    ) -> Result<Option<(Option<u64>, reqwest::Response)>, String> {
+        let (url, canonical_uri, host_header) = self.build_target(Some(key), &[])?;
+        let (payload_hash, auth, amz_date) = self.signed_headers("GET", &canonical_uri, &[], &host_header, b"");
+        let mut req = self
+            .http
+            .get(&url)
+            .header("x-amz-date", &amz_date)
+            .header("x-amz-content-sha256", &payload_hash)
+            .header("authorization", &auth);
+        if let Some((start, end)) = range {
+            req = req.header("range", format!("bytes={}-{}", start, end));
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| format!("S3 GET {} 失败: {}", key, e))?;
+        if resp.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        if !resp.status().is_success() && resp.status().as_u16() != 206 {
+            let status = resp.status().as_u16();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!(
+                "S3 GET {} 失败: HTTP {} {}",
+                key,
+                status,
+                text.chars().take(200).collect::<String>()
+            ));
+        }
+        let total = if range.is_some() && resp.status().as_u16() == 206 {
+            resp.headers()
+                .get("content-range")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.rsplit('/').next())
+                .and_then(|s| s.parse::<u64>().ok())
+        } else {
+            None
+        };
+        Ok(Some((total.or_else(|| resp.content_length()), resp)))
+    }
+
+    pub async fn delete_object(&self, key: &str) -> Result<(), String> {
+        let (url, canonical_uri, host_header) = self.build_target(Some(key), &[])?;
+        let (payload_hash, auth, amz_date) = self.signed_headers("DELETE", &canonical_uri, &[], &host_header, b"");
+        let resp = self
+            .http
+            .delete(&url)
+            .header("x-amz-date", &amz_date)
+            .header("x-amz-content-sha256", &payload_hash)
+            .header("authorization", &auth)
+            .send()
+            .await
+            .map_err(|e| format!("S3 DELETE {} 失败: {}", key, e))?;
+        if !resp.status().is_success() && resp.status().as_u16() != 404 {
+            return Err(format!("S3 DELETE {} 失败: HTTP {}", key, resp.status().as_u16()));
+        }
+        Ok(())
+    }
+
+    pub async fn copy_object(&self, from_key: &str, to_key: &str) -> Result<(), String> {
+        let (url, canonical_uri, host_header) = self.build_target(Some(to_key), &[])?;
+        let source = format!(
+            "/{}/{}",
+            self.cfg.bucket,
+            uri_encode(from_key, false)
+        );
+        let (payload_hash, auth, amz_date) = self.signed_headers("PUT", &canonical_uri, &[], &host_header, b"");
+        let resp = self
+            .http
+            .put(&url)
+            .header("x-amz-date", &amz_date)
+            .header("x-amz-content-sha256", &payload_hash)
+            .header("x-amz-copy-source", source)
+            .header("authorization", &auth)
+            .body("")
+            .send()
+            .await
+            .map_err(|e| format!("S3 COPY {} -> {} 失败: {}", from_key, to_key, e))?;
+        if !resp.status().is_success() {
+            let status = resp.status().as_u16();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!(
+                "S3 COPY {} -> {} 失败: HTTP {} {}",
+                from_key,
+                to_key,
+                status,
+                text.chars().take(200).collect::<String>()
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn ensure_bucket(&self) -> Result<(), String> {
+        let (url, canonical_uri, host_header) = self.build_target(None, &[])?;
+        let (payload_hash, auth, amz_date) = self.signed_headers("HEAD", &canonical_uri, &[], &host_header, b"");
+        let resp = self
+            .http
+            .head(&url)
+            .header("x-amz-date", &amz_date)
+            .header("x-amz-content-sha256", &payload_hash)
+            .header("authorization", &auth)
+            .send()
+            .await
+            .map_err(|e| format!("S3 HEAD bucket 失败: {}", e))?;
+        if resp.status().is_success() {
+            return Ok(());
+        }
+        let (payload_hash, auth, amz_date) = self.signed_headers("PUT", &canonical_uri, &[], &host_header, b"");
+        let create = self
+            .http
+            .put(&url)
+            .header("x-amz-date", &amz_date)
+            .header("x-amz-content-sha256", &payload_hash)
+            .header("authorization", &auth)
+            .body("")
+            .send()
+            .await
+            .map_err(|e| format!("S3 创建桶 {} 失败: {}", self.cfg.bucket, e))?;
+        if create.status().is_success() || create.status().as_u16() == 409 {
+            Ok(())
+        } else {
+            Err(format!("S3 创建桶 {} 失败: HTTP {}", self.cfg.bucket, create.status().as_u16()))
+        }
+    }
+
+    pub async fn put_object_stream(
+        &self,
+        key: &str,
+        file_path: &std::path::Path,
+        content_type: Option<&str>,
+    ) -> Result<String, String> {
+        let file = tokio::fs::File::open(file_path)
+            .await
+            .map_err(|e| format!("打开待上传文件失败: {}", e))?;
+        let len = file
+            .metadata()
+            .await
+            .map_err(|e| format!("读取文件大小失败: {}", e))?
+            .len();
+        use tokio::io::AsyncReadExt;
+        let mut hasher = Sha256::new();
+        let mut reader = file;
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = reader
+                .read(&mut buf)
+                .await
+                .map_err(|e| format!("读取文件计算哈希失败: {}", e))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        let payload_hash = hex::encode(hasher.finalize());
+        let file2 = tokio::fs::File::open(file_path)
+            .await
+            .map_err(|e| format!("重新打开待上传文件失败: {}", e))?;
+        let stream = futures_util::stream::try_unfold(file2, |mut f| async move {
+            use tokio::io::AsyncReadExt;
+            let mut buf = vec![0u8; 64 * 1024];
+            match f.read(&mut buf).await {
+                Ok(0) => Ok(None),
+                Ok(n) => {
+                    buf.truncate(n);
+                    Ok(Some((bytes::Bytes::from(buf), f)))
+                }
+                Err(e) => Err(std::io::Error::new(std::io::ErrorKind::Other, e)),
+            }
+        });
+        let body = reqwest::Body::wrap_stream(stream);
+        let (url, canonical_uri, host_header) = self.build_target(Some(key), &[])?;
+        let amz_date = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+        let query: Vec<(&str, &str)> = Vec::new();
+        let cq = canonical_query_string(&query);
+        let (_, auth) = compute_signature_with_hash("PUT", &canonical_uri, &cq, &host_header, &payload_hash, &self.cfg, &amz_date);
+        let mut req = self
+            .http
+            .put(&url)
+            .header("x-amz-date", &amz_date)
+            .header("x-amz-content-sha256", &payload_hash)
+            .header("authorization", &auth)
+            .header("content-length", len.to_string());
+        if let Some(ct) = content_type {
+            req = req.header("content-type", ct);
+        }
+        let resp = req.body(body).send().await.map_err(|e| format!("S3 流式 PUT {} 失败: {}", key, e))?;
+        let status = resp.status();
+        if !status.is_success() {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(format!(
+                "S3 流式 PUT {} 失败: HTTP {} {}",
+                key,
+                status.as_u16(),
+                text.chars().take(200).collect::<String>()
+            ));
+        }
+        Ok(resp
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim_matches('"').to_string())
+            .unwrap_or(payload_hash))
     }
 
     pub async fn list_objects(&self, prefix: &str) -> Result<Vec<S3Object>, String> {

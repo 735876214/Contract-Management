@@ -30,13 +30,13 @@
 | Wave | 单元 ID | 说明 | 状态 | 认领（session / 更新时间） |
 |---|---|---|---|---|
 | 0 | wave0-baseline | ADR-014..017、GLOSSARY、MAP/HANDOFF、obligations-source、HTTP 录制基线（43 用例，`app replay` 43/43 通过） | done | main-9a148616 2026-12-25T01:12:00+08:00 |
-| 1 | wave1a-store-dialect | 存储层 DbPool/DbRow 方言抽象（PG + SQLite，SQLite WAL/busy_timeout） | open | — |
-| 1 | wave1b-attachment-flow | `AttachmentStorage`（local/S3 流式）、流式 multipart/Range、限额/超时/并发、两阶段提交与对账 | open | — |
-| 1 | wave1c-cms-admin-migrate | `cms-admin` migrate（Prisma checksum 桥接）/ init-storage / seed / verify-attachments | open | — |
-| 2 | wave2a-cloud-router | 云端 `build_router` 全量接管 34 模块、去 `proxy_to_upstream`、静态前端解耦托管与横切安全 | open | — |
-| 2 | wave2b-import-worker | DB 队列异步 `ImportTask` 执行器（CAS 领取、心跳、僵死回收、dedupe、staging） | open | — |
-| 2 | wave2c-cloud-pg-tests | 云端 PG 契约测试与附件专项三组合矩阵（PG+local、PG+MinIO、SQLite+local） | open | — |
-| 3 | wave3-cms-mcp | `rust/cms-mcp`（stdio + HTTP）完整工具/schema/审计头对齐、流式上传下载、黄金 diff 测试 | open | — |
+| 1 | wave1a-store-dialect | 存储层双后端（PG 原生 `cloud/*` 直连 Prisma PG schema + 本地 SQLite `LocalStore` 双轨复用） | done | main-9a148616 2026-12-25T01:48:00+08:00 |
+| 1 | wave1b-attachment-flow | `cms-storage`：`AttachmentStorage`（local/S3 流式）、流式 multipart/Range、限额/并发、两阶段提交与对账 | done | main-9a148616 2026-12-25T01:48:00+08:00 |
+| 1 | wave1c-cms-admin-migrate | `cms-admin` migrate（Prisma checksum 桥接）/ init-storage / seed / verify-attachments / backup / restore / gen-cert | done | main-9a148616 2026-12-25T01:48:00+08:00 |
+| 2 | wave2a-cloud-router | 云端 `build_router` 挂载 auth/core/files/business/generic_crud 与 `static_web`（逐步收敛剩余写路由回退） | in_progress | main-9a148616 2026-12-25T01:48:00+08:00 |
+| 2 | wave2b-import-worker | DB 队列异步 `ImportTask` 执行器（CAS 领取、心跳、僵死回收、dedupe、staging） | done | main-9a148616 2026-12-25T01:48:00+08:00 |
+| 2 | wave2c-cloud-pg-tests | 云端 PG 契约测试与附件专项测试（`cloud_files_tests` / `import_worker_tests`） | in_progress | main-9a148616 2026-12-25T01:48:00+08:00 |
+| 3 | wave3-cms-mcp | `rust/cms-mcp`（stdio + HTTP）黄金 schema 对齐、流式上传下载、审计头与权限过滤 | done | main-9a148616 2026-12-25T01:48:00+08:00 |
 | 4 | wave4-admin-calc | `cms-admin` backup/restore/verify-import/check-*/gen-cert/healthcheck 与 `packages/calc` 收敛 | open | — |
 | 5 | wave5-deploy-cutover | `Dockerfile.single` 去 Node/Prisma/nginx、可选薄反代 compose、CI 内部切 Rust（保留 job 名称）、桌面卸载保留数据核验、`reference/` 归档 | open | — |
 | 6 | wave6-obligations-lift | `PORT_MAP.md`、obligations 真实用例补齐与用户批准 waive/attest/bind、`app lift`、最终 walkthrough | open | — |

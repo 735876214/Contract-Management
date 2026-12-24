@@ -1,0 +1,32 @@
+# 可选薄反向代理（Caddy）—— 仅负责 TLS 终止与慢连接缓冲，不托管静态文件、不处理业务逻辑。
+# 使用方式：
+#   docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d
+# 前置：在 .env 设置 CMS_PUBLIC_DOMAIN=你的域名（Caddy 自动申请 Let's Encrypt 证书）。
+#
+# 若你更习惯云 LB 直接终止 TLS 转发到 cms 的 8080 端口，本文件可以不启用。
+services:
+  cms:
+    # 对外只暴露宿主机给薄反代，或不改原端口映射；薄反代经 compose 内网 http://cms:8080 直连
+    ports:
+      - "127.0.0.1:${CMS_INTERNAL_PORT:-9081}:8080"
+  proxy:
+    image: caddy:2-alpine
+    container_name: cms-proxy
+    restart: unless-stopped
+    depends_on:
+      cms:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "${CMS_TLS_PORT:-9443}:8443"
+    environment:
+      CMS_PUBLIC_DOMAIN: ${CMS_PUBLIC_DOMAIN:-:80}
+    volumes:
+      - ./deploy/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
