@@ -24,6 +24,8 @@ concurrency:
 jobs:
   windows-installer:
     runs-on: windows-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 1
     steps:
       - name: Checkout
         uses: actions/checkout@v5

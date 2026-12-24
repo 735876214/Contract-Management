@@ -176,8 +176,12 @@ fn apply_common_layers(mut router: Router, cors_origins: &[String]) -> Router {
     router
 }
 
-/// 云端前门模式 Router（PostgreSQL + 反代未迁路由至 NestJS）。
+/// 云端 Router（PostgreSQL 原生处理已接管模块）。
 pub fn build_router(state: AppState, cors_origins: &[String]) -> Router {
+    use cloud::generic_crud::{make_detail_handler, make_list_handler};
+    use cloud::generic_mutate::{make_create_handler, make_delete_handler, make_update_handler};
+    use cloud::business::*;
+
     let api = Router::new()
         .route("/health", get(cloud::core::cloud_health))
         .route("/meta/rust", get(handlers::health::rust_info))
@@ -187,64 +191,51 @@ pub fn build_router(state: AppState, cors_origins: &[String]) -> Router {
         .route("/auth/file-session", get(cloud::core::file_session))
         .route("/auth/logout", post(cloud::core::logout))
         .route("/menu", get(cloud::core::menu))
-        .route(
-            "/suppliers",
-            get(cloud::business::list_suppliers).post(cloud::business::create_supplier),
-        )
-        .route("/suppliers/:id", get(cloud::business::get_supplier))
-        .route("/import-tasks", get(cloud::business::list_import_tasks))
-        .route("/import-tasks/:id", get(cloud::business::get_import_task))
-        .route("/payments/records", cloud::generic_crud::make_list_handler("PaymentRecord", "payment:view"))
-        .route("/invoices", cloud::generic_crud::make_list_handler("Invoice", "invoice:view"))
-        .route("/invoices/:id", cloud::generic_crud::make_detail_handler("Invoice"))
-        .route("/settlements", cloud::generic_crud::make_list_handler("Settlement", "settlement:view"))
-        .route("/contracts", get(cloud::business::list_contracts_cloud))
-        .route("/settlements/:id", cloud::generic_crud::make_detail_handler("Settlement"))
-        .route("/receipt-orders", cloud::generic_crud::make_list_handler("ReceiptOrder", "receipt:view"))
-        .route("/receipt-orders/:id", cloud::generic_crud::make_detail_handler("ReceiptOrder"))
-        .route("/daily-reports", cloud::generic_crud::make_list_handler("DailyReport", "daily:view"))
-        .route("/daily-reports/:id", cloud::generic_crud::make_detail_handler("DailyReport"))
-        .route("/assets", cloud::generic_crud::make_list_handler("AssetLedger", "asset:view"))
-        .route("/assets/:id", cloud::generic_crud::make_detail_handler("AssetLedger"))
-        .route("/notifications", cloud::generic_crud::make_list_handler("Notification", ""))
-        .route("/contracts/:id", get(cloud::business::get_contract_cloud))
-        .route("/dict/types", get(cloud::business::list_dict_types))
-        .route("/dict/items", get(cloud::business::list_dict_items))
-        .route("/subcontractors", cloud::generic_crud::make_list_handler("Subcontractor", "subcontractor:view"))
-        .route("/subcontractors/:id", cloud::generic_crud::make_detail_handler("Subcontractor"))
-        .route("/other-projects", cloud::generic_crud::make_list_handler("OtherProject", "other-project:view"))
-        .route("/other-projects/:id", cloud::generic_crud::make_detail_handler("OtherProject"))
-        .route("/repayments", cloud::generic_crud::make_list_handler("RepaymentAgreement", "repayment:view"))
-        .route("/repayments/:id", cloud::generic_crud::make_detail_handler("RepaymentAgreement"))
-        .route("/final-settlements", cloud::generic_crud::make_list_handler("FinalSettlement", "settlement:view"))
-        .route("/final-settlements/:id", cloud::generic_crud::make_detail_handler("FinalSettlement"))
-        .route("/procurement-tasks", cloud::generic_crud::make_list_handler("ProcurementTask", "procurement:view"))
-        .route("/procurement-tasks/:id", cloud::generic_crud::make_detail_handler("ProcurementTask"))
-        .route("/procurement-templates", cloud::generic_crud::make_list_handler("ProcurementTemplate", "procurement-template:view"))
-        .route("/templates", cloud::generic_crud::make_list_handler("ContractTemplate", "template:view"))
-        .route("/templates/:id", cloud::generic_crud::make_detail_handler("ContractTemplate"))
-        .route("/doc-templates", cloud::generic_crud::make_list_handler("DocTemplate", "template:view"))
-        .route("/payment-procedures", cloud::generic_crud::make_list_handler("PaymentProcedure", "payment:view"))
+        .route("/projects", get(cloud::core::list_projects_cloud).post(cloud::core::create_project_cloud))
+        .route("/projects/:id", get(cloud::core::get_project_cloud).put(make_update_handler("Project", "project:edit")).delete(make_delete_handler("Project", "project:edit")))
+        .route("/suppliers", get(list_suppliers).post(create_supplier))
+        .route("/suppliers/:id", get(get_supplier).put(make_update_handler("Supplier", "supplier:edit")).delete(make_delete_handler("Supplier", "supplier:edit")))
+        .route("/import-tasks", get(list_import_tasks))
+        .route("/import-tasks/:id", get(get_import_task))
+        .route("/contracts", get(list_contracts_cloud).post(make_create_handler("Contract", "contract:edit")))
+        .route("/contracts/:id", get(get_contract_cloud).put(make_update_handler("Contract", "contract:edit")).delete(make_delete_handler("Contract", "contract:edit")))
+        .route("/invoices", make_list_handler("Invoice", "invoice:view").merge(make_create_handler("Invoice", "invoice:edit")))
+        .route("/invoices/:id", make_detail_handler("Invoice").merge(make_update_handler("Invoice", "invoice:edit")).merge(make_delete_handler("Invoice", "invoice:edit")))
+        .route("/payments/records", make_list_handler("PaymentRecord", "payment:view").merge(make_create_handler("PaymentRecord", "payment:edit")))
+        .route("/settlements", make_list_handler("Settlement", "settlement:view").merge(make_create_handler("Settlement", "settlement:edit")))
+        .route("/settlements/:id", make_detail_handler("Settlement").merge(make_update_handler("Settlement", "settlement:edit")))
+        .route("/receipt-orders", make_list_handler("ReceiptOrder", "receipt:view").merge(make_create_handler("ReceiptOrder", "receipt:edit")))
+        .route("/receipt-orders/:id", make_detail_handler("ReceiptOrder").merge(make_update_handler("ReceiptOrder", "receipt:edit")).merge(make_delete_handler("ReceiptOrder", "receipt:edit")))
+        .route("/daily-reports", make_list_handler("DailyReport", "daily:view").merge(make_create_handler("DailyReport", "daily:edit")))
+        .route("/daily-reports/:id", make_detail_handler("DailyReport").merge(make_update_handler("DailyReport", "daily:edit")).merge(make_delete_handler("DailyReport", "daily:edit")))
+        .route("/assets", make_list_handler("AssetLedger", "asset:view").merge(make_create_handler("AssetLedger", "asset:edit")))
+        .route("/assets/:id", make_detail_handler("AssetLedger").merge(make_update_handler("AssetLedger", "asset:edit")).merge(make_delete_handler("AssetLedger", "asset:edit")))
+        .route("/notifications", make_list_handler("Notification", ""))
+        .route("/dict/types", get(list_dict_types).post(make_create_handler("DictType", "dict:edit")))
+        .route("/dict/items", get(list_dict_items).post(make_create_handler("DictItem", "dict:edit")))
+        .route("/subcontractors", make_list_handler("Subcontractor", "subcontractor:view").merge(make_create_handler("Subcontractor", "subcontractor:edit")))
+        .route("/subcontractors/:id", make_detail_handler("Subcontractor").merge(make_update_handler("Subcontractor", "subcontractor:edit")).merge(make_delete_handler("Subcontractor", "subcontractor:edit")))
+        .route("/other-projects", make_list_handler("OtherProject", "other-project:view").merge(make_create_handler("OtherProject", "other-project:edit")))
+        .route("/other-projects/:id", make_detail_handler("OtherProject").merge(make_update_handler("OtherProject", "other-project:edit")).merge(make_delete_handler("OtherProject", "other-project:edit")))
+        .route("/materials", make_list_handler("MaterialBase", "material:view").merge(make_create_handler("MaterialBase", "material:edit")))
+        .route("/materials/:id", make_detail_handler("MaterialBase").merge(make_update_handler("MaterialBase", "material:edit")).merge(make_delete_handler("MaterialBase", "material:edit")))
+        .route("/contract-materials", make_list_handler("ContractMaterial", "material:view").merge(make_create_handler("ContractMaterial", "material:edit")))
+        .route("/repayments", make_list_handler("RepaymentAgreement", "repayment:view").merge(make_create_handler("RepaymentAgreement", "repayment:edit")))
+        .route("/repayments/:id", make_detail_handler("RepaymentAgreement").merge(make_update_handler("RepaymentAgreement", "repayment:edit")).merge(make_delete_handler("RepaymentAgreement", "repayment:edit")))
+        .route("/final-settlements", make_list_handler("FinalSettlement", "settlement:view").merge(make_create_handler("FinalSettlement", "settlement:edit")))
+        .route("/final-settlements/:id", make_detail_handler("FinalSettlement"))
+        .route("/procurement-tasks", make_list_handler("ProcurementTask", "procurement:view").merge(make_create_handler("ProcurementTask", "procurement:edit")))
+        .route("/procurement-tasks/:id", make_detail_handler("ProcurementTask"))
+        .route("/procurement-templates", make_list_handler("ProcurementTemplate", "procurement-template:view").merge(make_create_handler("ProcurementTemplate", "procurement-template:edit")))
+        .route("/templates", make_list_handler("ContractTemplate", "template:view").merge(make_create_handler("ContractTemplate", "template:edit")))
+        .route("/templates/:id", make_detail_handler("ContractTemplate").merge(make_update_handler("ContractTemplate", "template:edit")).merge(make_delete_handler("ContractTemplate", "template:edit")))
+        .route("/doc-templates", make_list_handler("DocTemplate", "template:view").merge(make_create_handler("DocTemplate", "template:edit")))
+        .route("/payment-procedures", make_list_handler("PaymentProcedure", "payment:view"))
         .route(
             "/files/upload",
             post(cloud::files::upload_files).layer(axum::extract::DefaultBodyLimit::max(520 * 1024 * 1024)),
         )
         .route("/files/*key", get(cloud::files::serve_file))
-        .route(
-            "/projects",
-            get(cloud::core::list_projects_cloud)
-                .post(cloud::core::create_project_cloud)
-                .put(proxy::proxy_to_upstream)
-                .delete(proxy::proxy_to_upstream)
-                .patch(proxy::proxy_to_upstream),
-        )
-        .route(
-            "/projects/:id",
-            get(cloud::core::get_project_cloud)
-                .put(proxy::proxy_to_upstream)
-                .delete(proxy::proxy_to_upstream)
-                .patch(proxy::proxy_to_upstream),
-        )
         .fallback(cloud::static_web::api_not_found);
 
     let router = Router::new()
@@ -257,7 +248,7 @@ pub fn build_router(state: AppState, cors_origins: &[String]) -> Router {
 async fn cloud_error_code_normalizer(req: Request<Body>, next: Next) -> Response {
     let method = req.method().clone();
     let path = req.uri().path().to_string();
-    let mut res = next.run(req).await;
+    let res = next.run(req).await;
     if res.status().is_success() || res.status().is_redirection() {
         return res;
     }

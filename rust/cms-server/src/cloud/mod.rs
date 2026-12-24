@@ -4,6 +4,7 @@ pub mod business;
 pub mod core;
 pub mod files;
 pub mod generic_crud;
+pub mod generic_mutate;
 pub mod import_worker;
 pub mod schema;
 pub mod static_web;

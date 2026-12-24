@@ -1,10 +1,10 @@
 //! 云端附件接口集成测试（需隔离 PostgreSQL，通过 `TEST_DATABASE_URL` 指定）。
 
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Request, StatusCode};
 use cms_server::{build_router, AppState};
 use http_body_util::BodyExt;
-use serde_json::Value;
+use serde_json::{json, Value};
 use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
@@ -228,5 +228,44 @@ async fn cloud_files_upload_download_range_permissions_and_lifecycle() {
     assert_eq!(res.status(), StatusCode::RANGE_NOT_SATISFIABLE);
 
     let _ = std::fs::remove_dir_all(&dir);
-    let _ = Method::GET;
+
+    // --- 通用写操作 CRUD 与乐观锁串行验证（共用上方已建好的 token_admin 与 pool）---
+    sqlx::query(r#"DELETE FROM "MaterialBase" WHERE name LIKE '测试物资-generic-%'"#).execute(&pool).await.unwrap();
+    let res = app.clone().oneshot(
+        Request::builder().method("POST").uri("/api/materials")
+            .header("authorization", format!("Bearer {}", token_admin))
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "name": "测试物资-generic-A", "spec": "HRB400-25", "unit": "吨", "unknownCol": "DROP TABLE" }).to_string()))
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let created: Value = serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let mid = created["data"]["id"].as_str().unwrap().to_string();
+    let ver = created["data"]["version"].as_i64().unwrap();
+
+    let res = app.clone().oneshot(
+        Request::builder().method("PUT").uri(format!("/api/materials/{}", mid))
+            .header("authorization", format!("Bearer {}", token_admin))
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "unit": "公斤", "version": ver }).to_string())).unwrap()
+    ).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let updated: Value = serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(updated["data"]["unit"], "公斤");
+
+    let res = app.clone().oneshot(
+        Request::builder().method("PUT").uri(format!("/api/materials/{}", mid))
+            .header("authorization", format!("Bearer {}", token_admin))
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "unit": "箱", "version": ver }).to_string())).unwrap()
+    ).await.unwrap();
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+
+    let res = app.clone().oneshot(
+        Request::builder().method("DELETE").uri(format!("/api/materials/{}", mid))
+            .header("authorization", format!("Bearer {}", token_admin))
+            .body(Body::empty()).unwrap()
+    ).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    sqlx::query(r#"DELETE FROM "MaterialBase" WHERE name LIKE '测试物资-generic-%'"#).execute(&pool).await.unwrap();
 }
