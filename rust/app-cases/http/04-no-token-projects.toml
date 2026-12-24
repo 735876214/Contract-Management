@@ -1,0 +1,15 @@
+[request]
+method = "GET"
+path = "/api/projects"
+
+[request.headers]
+x-request-id = "rec-04-no-token"
+
+[response]
+status = 401
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+x-request-id = "rec-04-no-token"

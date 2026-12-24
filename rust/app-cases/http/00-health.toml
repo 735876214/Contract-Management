@@ -1,0 +1,15 @@
+[request]
+method = "GET"
+path = "/api/health"
+
+[request.headers]
+x-request-id = "rec-00-health"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+x-request-id = "rec-00-health"

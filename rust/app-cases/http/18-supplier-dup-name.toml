@@ -1,0 +1,18 @@
+[request]
+method = "POST"
+path = "/api/suppliers"
+body = '{"name":"录制测试供应商甲"}'
+
+[request.headers]
+Authorization = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXMtcmVjb3JkLWFkbWluLTAwMDAwMDAwMDEiLCJ1c2VybmFtZSI6ImFkbWluIiwidHYiOjAsImV4cCI6NDEwMjQ0NDgwMH0.OagHo3NlPkBIOaOYAG_x6Hy5bLwYxybsiW6a6nS1QYU"
+Content-Type = "application/json"
+x-request-id = "rec-18-sup-dup"
+
+[response]
+status = 400
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+x-request-id = "rec-18-sup-dup"

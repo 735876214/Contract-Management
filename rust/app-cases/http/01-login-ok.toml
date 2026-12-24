@@ -1,0 +1,23 @@
+recorded_path = "/api/auth/login"
+[request]
+method = "POST"
+path = "/api/auth/login"
+body = '{"username":"admin","password":"RecordPass12345"}'
+
+[request.headers]
+Content-Type = "application/json"
+x-request-id = "rec-01-login-ok"
+
+[response]
+status = 201
+literal = ["header set-cookie"]
+optional_headers = []
+
+[response.headers]
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+set-cookie = "cms_token=[..]; Max-Age=604800; Path=/; Expires=Thu, 31 Dec 2026 [..] GMT; HttpOnly; SameSite=Lax"
+x-request-id = "rec-01-login-ok"
+
+[flow]
+expect_status = 201
