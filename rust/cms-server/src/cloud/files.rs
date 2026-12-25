@@ -68,11 +68,11 @@ fn normalize_storage_key(key: &str) -> String {
 }
 
 fn bad_req(code: i32, msg: impl Into<String>, rid: Option<String>) -> ApiError {
-    ApiError::new(StatusCode::BAD_REQUEST, code, msg, rid)
+    crate::cloud::guard::api_err(StatusCode::BAD_REQUEST, code, msg, rid)
 }
 
 fn forbidden(code: i32, msg: impl Into<String>, rid: Option<String>) -> ApiError {
-    ApiError::new(StatusCode::FORBIDDEN, code, msg, rid)
+    crate::cloud::guard::api_err(StatusCode::FORBIDDEN, code, msg, rid)
 }
 
 fn content_type_of(key: &str) -> &'static str {
@@ -355,11 +355,13 @@ pub async fn upload_files(
                 &final_key,
                 item.size,
                 &item.sha256,
-                if project_id.is_empty() { None } else { Some(project_id.as_str()) },
-                Some(&user.user_id),
-                None,
-                Some(&item.original_name),
-                item.mime.as_deref(),
+                cms_storage::PendingBlobMeta {
+                    project_id: if project_id.is_empty() { None } else { Some(project_id.as_str()) },
+                    uploader_id: Some(&user.user_id),
+                    idempotency_key: None,
+                    original_name: Some(&item.original_name),
+                    mime: item.mime.as_deref(),
+                },
             )
             .await;
         match committed {

@@ -19,23 +19,12 @@ use uuid::Uuid;
 use crate::auth::{authenticate, request_id_from_headers, AuthUser};
 use crate::cloud::generic_crud::check_perm_list;
 use crate::cloud::guard::{
-    api_err, assert_fk_in_project, assert_project_member, assert_row_scope, require_scoped_project,
-    write_operation_log,
+    api_err, assert_fk_in_project, assert_project_member, assert_row_scope, ok_resp,
+    require_pool as guard_require_pool, require_scoped_project, write_operation_log,
 };
 use crate::cloud::schema::{find_model, has_column, ColumnMeta, ModelMeta};
 use crate::AppState;
 use sqlx::PgPool;
-
-fn ok_resp(status: StatusCode, data: Value, rid: Option<String>) -> Response {
-    (status, Json(json!({
-        "code": 0,
-        "data": data,
-        "message": "ok",
-        "timestamp": Utc::now().timestamp_millis(),
-        "requestId": rid,
-    })))
-        .into_response()
-}
 
 fn row_json(r: &sqlx::postgres::PgRow, m: &ModelMeta) -> Value {
     let mut obj = Map::new();
@@ -151,7 +140,7 @@ fn sanitize_db_err(e: &sqlx::Error) -> String {
 }
 
 fn require_pool<'a>(state: &'a AppState, rid: Option<String>) -> Result<&'a PgPool, axum::response::Response> {
-    state.pool.as_ref().ok_or_else(|| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, "数据库未配置", rid).into_response())
+    guard_require_pool(state, rid).map_err(axum::response::IntoResponse::into_response)
 }
 
 fn find_model_safe(model_name: &str, rid: Option<String>) -> Result<ModelMeta, axum::response::Response> {

@@ -2,27 +2,20 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
-use chrono::{NaiveDateTime, SecondsFormat, Utc};
+use chrono::NaiveDateTime;
 use serde_json::{json, Value};
 use sqlx::{Postgres, QueryBuilder, Row};
 use std::collections::HashMap;
 
 use crate::auth::{authenticate, request_id_from_headers, ApiError};
 use crate::cloud::generic_mutate::update_project_safe;
-use crate::cloud::guard::{api_err, assert_project_member, has_any_perm, write_operation_log};
+use crate::cloud::guard::{api_err, assert_project_member, has_any_perm, ok_resp, write_operation_log};
 use crate::AppState;
 
-pub fn ok(data: Value, status: StatusCode, rid: Option<String>) -> Response {
-    (status, Json(json!({
-        "code": 0,
-        "data": data,
-        "message": "ok",
-        "timestamp": Utc::now().timestamp_millis(),
-        "requestId": rid,
-    })))
-        .into_response()
+pub(crate) fn ok(data: Value, status: StatusCode, rid: Option<String>) -> Response {
+    ok_resp(status, data, rid)
 }
 
 pub fn check_dict_perm(user: &crate::auth::AuthUser, edit: bool, rid: Option<String>) -> Result<(), ApiError> {
@@ -385,8 +378,4 @@ pub async fn ledger_contracts(
         "execStatus": r.try_get::<Option<String>, _>("execStatus").ok().flatten(),
     })).collect();
     Ok(ok(Value::Array(list), StatusCode::OK, rid))
-}
-
-pub fn _unused_ts(d: NaiveDateTime) -> String {
-    d.and_utc().to_rfc3339_opts(SecondsFormat::Millis, true)
 }

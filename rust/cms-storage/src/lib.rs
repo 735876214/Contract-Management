@@ -8,7 +8,7 @@ pub mod seed;
 pub use attachment::{
     hash_local_file, is_safe_key, parse_range, safe_join, spool_stream_to_staging,
     AttachmentBlobRow, AttachmentStorage, CommittedAttachment, LocalFsStorage, MetaDb,
-    ParsedRange, S3Storage, StagedFile, StoredObject, VerifyReport,
+    ParsedRange, PendingBlobMeta, S3Storage, StagedFile, StoredObject, VerifyReport,
 };
 pub use migrate::{migrate_postgres, sql_sha256_hex, MigrateReport};
 pub use seed::seed_postgres;

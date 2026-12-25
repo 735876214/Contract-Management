@@ -376,6 +376,15 @@ pub struct AttachmentBlobRow {
     pub original_name: Option<String>,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PendingBlobMeta<'a> {
+    pub project_id: Option<&'a str>,
+    pub uploader_id: Option<&'a str>,
+    pub idempotency_key: Option<&'a str>,
+    pub original_name: Option<&'a str>,
+    pub mime: Option<&'a str>,
+}
+
 impl MetaDb {
     pub async fn init_sqlite_meta(&self) -> Result<(), String> {
         if let MetaDb::Sqlite(pool) = self {
@@ -422,11 +431,7 @@ impl MetaDb {
         driver: &str,
         size_bytes: u64,
         sha256: &str,
-        project_id: Option<&str>,
-        uploader_id: Option<&str>,
-        idempotency_key: Option<&str>,
-        original_name: Option<&str>,
-        mime: Option<&str>,
+        meta: PendingBlobMeta<'_>,
     ) -> Result<(), String> {
         match self {
             MetaDb::Postgres(pool) => {
@@ -443,11 +448,11 @@ impl MetaDb {
                 .bind(driver)
                 .bind(size_bytes as i64)
                 .bind(sha256)
-                .bind(project_id)
-                .bind(uploader_id)
-                .bind(idempotency_key)
-                .bind(original_name)
-                .bind(mime)
+                .bind(meta.project_id)
+                .bind(meta.uploader_id)
+                .bind(meta.idempotency_key)
+                .bind(meta.original_name)
+                .bind(meta.mime)
                 .execute(pool)
                 .await
                 .map_err(|e| format!("写入 pending 附件记录失败: {}", e))?;
@@ -467,11 +472,11 @@ impl MetaDb {
                 .bind(driver)
                 .bind(size_bytes as i64)
                 .bind(sha256)
-                .bind(project_id)
-                .bind(uploader_id)
-                .bind(idempotency_key)
-                .bind(original_name)
-                .bind(mime)
+                .bind(meta.project_id)
+                .bind(meta.uploader_id)
+                .bind(meta.idempotency_key)
+                .bind(meta.original_name)
+                .bind(meta.mime)
                 .bind(now)
                 .execute(pool)
                 .await
@@ -543,7 +548,6 @@ impl MetaDb {
     /// 2. DB 事务外写 `pending`（或事务内关联后 commit）；
     /// 3. `storage.promote(staging, final)` 原子落键，成功后标记 `committed`；
     /// 任何失败路径都会尽力删除暂存文件并清理非 committed 记录。
-    #[allow(clippy::too_many_arguments)]
     pub async fn commit_staged_file(
         &self,
         storage: &dyn AttachmentStorage,
@@ -551,13 +555,9 @@ impl MetaDb {
         final_key: &str,
         size: u64,
         sha256: &str,
-        project_id: Option<&str>,
-        uploader_id: Option<&str>,
-        idempotency_key: Option<&str>,
-        original_name: Option<&str>,
-        mime: Option<&str>,
+        meta: PendingBlobMeta<'_>,
     ) -> Result<CommittedAttachment, String> {
-        if let Some(ik) = idempotency_key {
+        if let Some(ik) = meta.idempotency_key {
             if let Some(existing) = self.find_by_idempotency(ik).await? {
                 if existing.status == "committed" {
                     let _ = storage.delete(staging_key).await;
@@ -580,11 +580,7 @@ impl MetaDb {
             storage.driver_name(),
             size,
             sha256,
-            project_id,
-            uploader_id,
-            idempotency_key,
-            original_name,
-            mime,
+            meta,
         )
         .await?;
 
@@ -608,18 +604,18 @@ impl MetaDb {
     /// 崩溃恢复：扫描 `pending` 记录，若正式键已存在则补标 committed；超期未完成且无正式键的清理。
     pub async fn reconcile_pending(&self, storage: &dyn AttachmentStorage, stale_secs: i64) -> Result<usize, String> {
         let cutoff_ms = Utc::now().timestamp_millis() - stale_secs * 1000;
-        let cutoff_dt = chrono::DateTime::<Utc>::from_timestamp_millis(cutoff_ms).unwrap_or_else(Utc::now);
         let mut fixed = 0usize;
 
         match self {
             MetaDb::Postgres(pool) => {
-                let rows = sqlx::query(r#"SELECT id, storage_key, size_bytes FROM cms_attachment_blobs WHERE status='pending'"#)
+                let rows = sqlx::query(r#"SELECT id, storage_key, staging_key, size_bytes FROM cms_attachment_blobs WHERE status='pending'"#)
                     .fetch_all(pool)
                     .await
                     .map_err(|e| format!("查询 pending 附件失败: {}", e))?;
                 for r in rows {
                     let id: String = r.get("id");
                     let key: String = r.get("storage_key");
+                    let staging_key: String = r.get("staging_key");
                     let expected_sz: i64 = r.get("size_bytes");
                     if let Some(sz) = storage.size(&key).await? {
                         // 必须核对文件大小与登记大小一致，防止把半截/旧文件误标为 committed
@@ -628,34 +624,35 @@ impl MetaDb {
                             fixed += 1;
                         }
                     } else {
-                        let old: i64 = sqlx::query_scalar(r#"SELECT (EXTRACT(EPOCH FROM (now() - updated_at)) * 1000)::bigint FROM cms_attachment_blobs WHERE id=$1 AND status='pending'"#)
+                        let old: Option<i64> = sqlx::query_scalar(r#"SELECT (EXTRACT(EPOCH FROM (now() - updated_at)) * 1000)::bigint FROM cms_attachment_blobs WHERE id=$1 AND status='pending'"#)
                             .bind(&id)
-                            .fetch_one(pool)
+                            .fetch_optional(pool)
                             .await
-                            .unwrap_or(0);
-                        if old > stale_secs * 1000 {
+                            .map_err(|e| format!("查询 pending 附件超时状态失败: {}", e))?;
+                        if old.unwrap_or(0) > stale_secs * 1000 {
                             // 先原子移除仍为 pending 的 DB 记录，再清理对应的暂存键（绝不 delete 正式 storage_key，避免与并发 promote 竞态误删成品文件）
                             let deleted = sqlx::query(r#"DELETE FROM cms_attachment_blobs WHERE id=$1 AND status='pending'"#)
-                                .bind(&id).execute(pool).await.map(|r| r.rows_affected()).unwrap_or(0);
-                            if deleted > 0 {
-                                let stage_key: Option<String> = sqlx::query_scalar(r#"SELECT staging_key FROM cms_attachment_blobs WHERE id=$1"#)
-                                    .bind(&id).fetch_optional(pool).await.ok().flatten();
-                                if let Some(sk) = stage_key {
-                                    let _ = storage.delete(&sk).await;
-                                }
+                                .bind(&id)
+                                .execute(pool)
+                                .await
+                                .map_err(|e| format!("清理超时 pending 记录失败: {}", e))?
+                                .rows_affected();
+                            if deleted > 0 && !staging_key.is_empty() {
+                                let _ = storage.delete(&staging_key).await;
                             }
                         }
                     }
                 }
             }
             MetaDb::Sqlite(pool) => {
-                let rows = sqlx::query(r#"SELECT id, storage_key, size_bytes, updated_at FROM cms_attachment_blobs WHERE status='pending'"#)
+                let rows = sqlx::query(r#"SELECT id, storage_key, staging_key, size_bytes, updated_at FROM cms_attachment_blobs WHERE status='pending'"#)
                     .fetch_all(pool)
                     .await
                     .map_err(|e| format!("查询 pending 附件失败: {}", e))?;
                 for r in rows {
                     let id: String = r.get("id");
                     let key: String = r.get("storage_key");
+                    let staging_key: String = r.get("staging_key");
                     let updated: i64 = r.get("updated_at");
                     if storage.size(&key).await? == Some(sqlx::Row::get::<i64, _>(&r, "size_bytes") as u64) {
                         self.mark_committed(&id).await?;
@@ -663,19 +660,18 @@ impl MetaDb {
                     } else if updated < cutoff_ms {
                         // 仅清理暂存键，不触碰正式键文件
                         let deleted = sqlx::query("DELETE FROM cms_attachment_blobs WHERE id=?1 AND status='pending'")
-                            .bind(&id).execute(pool).await.map(|r| r.rows_affected()).unwrap_or(0);
-                        if deleted > 0 {
-                            if let Some(sk) = sqlx::query_scalar::<_, String>("SELECT staging_key FROM cms_attachment_blobs WHERE id=?1")
-                                .bind(&id).fetch_optional(pool).await.ok().flatten()
-                            {
-                                let _ = storage.delete(&sk).await;
-                            }
+                            .bind(&id)
+                            .execute(pool)
+                            .await
+                            .map_err(|e| format!("清理超时 pending 记录失败: {}", e))?
+                            .rows_affected();
+                        if deleted > 0 && !staging_key.is_empty() {
+                            let _ = storage.delete(&staging_key).await;
                         }
                     }
                 }
             }
         }
-        let _ = cutoff_dt;
         Ok(fixed)
     }
 

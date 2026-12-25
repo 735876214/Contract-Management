@@ -31,13 +31,9 @@ impl McpServer {
 
     pub async fn handle_rpc(&self, req: &Value) -> Option<Value> {
         let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
-        let id = req.get("id").cloned();
-
-        // 通知（无 id）处理
-        if id.is_none() {
+        let Some(id) = req.get("id").cloned() else {
             return None;
-        }
-        let id = id.unwrap();
+        };
         let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
 
         let result = match method {
@@ -75,9 +71,18 @@ impl McpServer {
                 let arg_name = argument.get("name").and_then(|v| v.as_str()).unwrap_or("");
                 if arg_name == "typeCode" {
                     let value = argument.get("value").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-                    let codes = self.client.dict_types("completion/complete").await;
-                    let filtered: Vec<Value> = codes.into_iter().filter(|c| c.to_lowercase().contains(&value)).map(Value::String).collect();
-                    Ok(json!({ "completion": { "values": filtered } }))
+                    self.client
+                        .dict_types("completion/complete")
+                        .await
+                        .map(|codes| {
+                            let filtered: Vec<Value> = codes
+                                .into_iter()
+                                .filter(|c| c.to_lowercase().contains(&value))
+                                .map(Value::String)
+                                .collect();
+                            json!({ "completion": { "values": filtered } })
+                        })
+                        .map_err(|e| (-32002, e.to_string()))
                 } else {
                     Ok(json!({ "completion": { "values": [] } }))
                 }
@@ -237,9 +242,9 @@ async fn mcp_http_handler(
 
     if method == axum::http::Method::GET || method == axum::http::Method::DELETE {
         if let Some(id) = sid {
-            if st.server.sessions.lock().unwrap().contains_key(&id) {
+            if st.server.sessions.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&id) {
                 if method == axum::http::Method::DELETE {
-                    st.server.sessions.lock().unwrap().remove(&id);
+                    st.server.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                 }
                 return (StatusCode::OK, axum::Json(json!({}))).into_response();
             }
@@ -261,12 +266,13 @@ async fn mcp_http_handler(
 
     // 处理批量 JSON-RPC 数组：必须先有合法会话（防无会话绕过）
     if let Some(arr) = body.as_array() {
-        let now_ms = chrono::Utc::now().timestamp_millis();
-        let has_valid_session = sid.as_ref().map(|id| st.server.sessions.lock().map(|m| m.contains_key(id)).unwrap_or(false)).unwrap_or(false);
+        let has_valid_session = sid
+            .as_ref()
+            .map(|id| st.server.sessions.lock().unwrap_or_else(|e| e.into_inner()).contains_key(id))
+            .unwrap_or(false);
         if !has_valid_session {
             return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "batch 请求需要有效的 Mcp-Session-Id（请先 initialize）" }))).into_response();
         }
-        let _ = now_ms;
         let mut out = Vec::new();
         for item in arr {
             if let Some(r) = st.server.handle_rpc(item).await {
@@ -279,7 +285,7 @@ async fn mcp_http_handler(
     if let Some(existing_sid) = sid.as_ref() {
         let now_ms = chrono::Utc::now().timestamp_millis();
         let exists = {
-            let mut sessions = st.server.sessions.lock().unwrap();
+            let mut sessions = st.server.sessions.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(s) = sessions.get_mut(existing_sid) {
                 s.last_active_ms = now_ms;
                 true

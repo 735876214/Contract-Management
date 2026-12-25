@@ -235,44 +235,46 @@ async fn run() -> Result<bool, String> {
                     let meta = MetaDb::Postgres(pool.clone());
                     migrate_postgres(&pool).await?;
                     let rep = restore_attachments(&from, storage.as_ref(), &meta).await?;
-                    println!("{}", serde_json::to_string_pretty(&rep).unwrap());
+                    let out = serde_json::to_string_pretty(&rep)
+                        .map_err(|e| format!("序列化恢复校验报告失败: {}", e))?;
+                    println!("{}", out);
                     Ok(rep.ok)
                 }
                 Commands::ScanLegacyAttachments { uploader } => {
                     let storage = build_storage_from_env().await?;
-                    let keys = storage.list_keys().await?;
                     let meta = MetaDb::Postgres(pool.clone());
+                    let rep = meta.verify(storage.as_ref(), false).await?;
                     let mut imported = 0usize;
-                    for k in keys {
+                    for k in rep.orphan_objects {
                         if k.starts_with(".staging/") {
                             continue;
                         }
-                        if let Ok(rep) = meta.verify(storage.as_ref(), false).await {
-                            if rep.orphan_objects.contains(&k) {
-                                let size = storage.size(&k).await?.unwrap_or(0);
-                                let sha = storage.sha256_of(&k).await?.unwrap_or_default();
-                                let pid = k.strip_prefix("p/").and_then(|r| r.split('/').next()).map(|s| s.to_string());
-                                if meta.insert_pending(
-                                    &uuid_like_id(),
-                                    &k,
-                                    &k,
-                                    storage.driver_name(),
-                                    size,
-                                    &sha,
-                                    pid.as_deref(),
-                                    Some(&uploader),
-                                    None,
-                                    Some(&k),
-                                    None,
-                                ).await.is_ok() {
-                                    let _ = sqlx::query(r#"UPDATE cms_attachment_blobs SET status='committed', committed_at=now(), updated_at=now() WHERE storage_key=$1"#)
-                                        .bind(&k)
-                                        .execute(&pool)
-                                        .await;
-                                    imported += 1;
-                                }
-                            }
-                        }
+                        let size = storage
+                            .size(&k)
+                            .await?
+                            .ok_or_else(|| format!("扫描历史附件时对象消失: {}", k))?;
+                        let sha = storage
+                            .sha256_of(&k)
+                            .await?
+                            .ok_or_else(|| format!("无法计算历史附件 SHA-256: {}", k))?;
+                        let pid = k.strip_prefix("p/").and_then(|r| r.split('/').next()).map(|s| s.to_string());
+                        meta.insert_pending(
+                            &uuid_like_id(),
+                            &k,
+                            &k,
+                            storage.driver_name(),
+                            size,
+                            &sha,
+                            cms_storage::PendingBlobMeta {
+                                project_id: pid.as_deref(),
+                                uploader_id: Some(&uploader),
+                                original_name: Some(&k),
+                                ..Default::default()
+                            },
+                        )
+                        .await?;
+                        meta.mark_committed_by_key(&k).await?;
+                        imported += 1;
                     }
                     println!("[scan-legacy] 新纳管 {} 个历史附件", imported);
                     Ok(true)

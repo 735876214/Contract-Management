@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use cms_storage::{
     hash_local_file, parse_range, seed_postgres, AttachmentStorage, LocalFsStorage, MetaDb,
-    ParsedRange,
+    ParsedRange, PendingBlobMeta,
 };
 use futures_util::stream;
 use sqlx::sqlite::SqlitePoolOptions;
@@ -56,11 +56,13 @@ async fn local_storage_two_phase_commit_and_idempotency_and_verify() {
             final_key,
             staged.size,
             &staged.sha256,
-            Some("proj1"),
-            Some("u1"),
-            Some("idem-key-1"),
-            Some("a.bin"),
-            Some("application/octet-stream"),
+            PendingBlobMeta {
+                project_id: Some("proj1"),
+                uploader_id: Some("u1"),
+                idempotency_key: Some("idem-key-1"),
+                original_name: Some("a.bin"),
+                mime: Some("application/octet-stream"),
+            },
         )
         .await
         .unwrap();
@@ -77,11 +79,13 @@ async fn local_storage_two_phase_commit_and_idempotency_and_verify() {
             "p/proj1/2026-12/other.bin",
             staged.size,
             &staged.sha256,
-            Some("proj1"),
-            Some("u1"),
-            Some("idem-key-1"),
-            Some("a.bin"),
-            None,
+            PendingBlobMeta {
+                project_id: Some("proj1"),
+                uploader_id: Some("u1"),
+                idempotency_key: Some("idem-key-1"),
+                original_name: Some("a.bin"),
+                mime: None,
+            },
         )
         .await
         .unwrap();

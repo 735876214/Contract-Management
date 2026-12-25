@@ -163,13 +163,20 @@ impl CmsClient {
         }
     }
 
+    pub async fn get_json(&self, path: &str, tool: &str) -> Result<Value, CmsApiError> {
+        self.request_json(path, "GET", None, None, None, tool).await
+    }
+
     pub async fn request_json(&self, path: &str, method: &str, query: Option<&Value>, project_id: Option<&str>, body: Option<&Value>, tool: &str) -> Result<Value, CmsApiError> {
+        let http_method: reqwest::Method = method
+            .parse()
+            .map_err(|_| CmsApiError { code: 1500, message: format!("非法 HTTP 方法: {}", method) })?;
         let mut attempt = 0;
         loop {
             attempt += 1;
             let token = self.ensure_token(tool).await?;
             let url = self.build_url(path, query).map_err(|message| CmsApiError { code: 1500, message })?;
-            let mut req = self.inner.http.request(method.parse().unwrap_or(reqwest::Method::GET), url)
+            let mut req = self.inner.http.request(http_method.clone(), url)
                 .headers(self.base_headers(&token, tool, project_id, body.is_some()))
                 .timeout(self.inner.config.timeout());
             if let Some(b) = body {
@@ -195,7 +202,7 @@ impl CmsClient {
     }
 
     pub async fn profile(&self, tool: &str) -> Result<Value, CmsApiError> {
-        self.request_json("/auth/profile", "GET", None, None, None, tool).await
+        self.get_json("/auth/profile", tool).await
     }
 
     pub async fn scope(&self, tool: &str) -> Result<UserScope, CmsApiError> {
@@ -217,24 +224,24 @@ impl CmsClient {
     }
 
     pub async fn dict_options(&self, type_code: &str, tool: &str) -> Result<Value, CmsApiError> {
-        let data = self.request_json(&format!("/dict/options/{}", urlencoding(type_code)), "GET", None, None, None, tool).await?;
+        let data = self.get_json(&format!("/dict/options/{}", urlencoding(type_code)), tool).await?;
         Ok(if data.is_array() { data } else { json!([]) })
     }
 
-    pub async fn dict_types(&self, tool: &str) -> Vec<String> {
-        let Ok(data) = self.request_json("/dict/types", "GET", None, None, None, tool).await else { return Vec::new() };
+    pub async fn dict_types(&self, tool: &str) -> Result<Vec<String>, CmsApiError> {
+        let data = self.get_json("/dict/types", tool).await?;
         let rows = if let Some(a) = data.as_array() { a.clone() } else {
             data.get("list").or_else(|| data.get("rows")).and_then(|v| v.as_array()).cloned().unwrap_or_default()
         };
-        rows.iter().filter_map(|r| {
+        Ok(rows.iter().filter_map(|r| {
             r.as_str().map(|s| s.to_string()).or_else(|| {
                 r.get("typeCode").or_else(|| r.get("code")).or_else(|| r.get("value")).and_then(|v| v.as_str()).map(|s| s.to_string())
             })
-        }).filter(|s| !s.is_empty()).collect()
+        }).filter(|s| !s.is_empty()).collect())
     }
 
     pub async fn context_doc(&self, key: &str, tool: &str) -> Result<Value, CmsApiError> {
-        self.request_json(&format!("/ai/context/{}", urlencoding(key)), "GET", None, None, None, tool).await
+        self.get_json(&format!("/ai/context/{}", urlencoding(key)), tool).await
     }
 
     pub async fn prompt_text(&self, key: &str, args: &Value, tool: &str) -> Result<String, CmsApiError> {

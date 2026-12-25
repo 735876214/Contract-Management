@@ -8,22 +8,18 @@ use axum::response::Response;
 use axum::Json;
 use chrono::{NaiveDateTime, SecondsFormat, Utc};
 use serde_json::{json, Value};
-use sqlx::{Postgres, QueryBuilder, Row};
+use sqlx::Row;
 use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::auth::{authenticate, request_id_from_headers, ApiError, AuthUser};
 use crate::cloud::extra::{check_password_strength, ok};
-use crate::cloud::guard::{api_err, assert_project_member, has_any_perm, write_operation_log};
+use crate::cloud::guard::{api_err, assert_project_member, has_any_perm, require_pool, write_operation_log};
 use crate::cloud::schema::paginate;
 use crate::AppState;
 
 fn fmt_ts(v: Option<NaiveDateTime>) -> Value {
     v.map(|d| Value::String(d.and_utc().to_rfc3339_opts(SecondsFormat::Millis, true))).unwrap_or(Value::Null)
-}
-
-fn require_pool<'a>(state: &'a AppState, rid: Option<String>) -> Result<&'a sqlx::PgPool, ApiError> {
-    state.pool.as_ref().ok_or_else(|| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, "数据库未配置", rid))
 }
 
 async fn require_perm(user: &AuthUser, codes: &[&str], pool: &sqlx::PgPool, action: &str, rid: Option<String>) -> Result<(), ApiError> {
@@ -760,5 +756,3 @@ pub async fn remove_project_member(
     write_operation_log(pool, Some(&user), "Project", "移除项目成员", "DELETE", &format!("/api/projects/{}/members/{}", id, user_id), None, Some(&id), rid.clone(), true, None).await;
     Ok(ok(json!(true), StatusCode::OK, rid))
 }
-
-pub fn _unused_qb(_q: QueryBuilder<Postgres>) {}

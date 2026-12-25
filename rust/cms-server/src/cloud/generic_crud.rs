@@ -2,27 +2,19 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::response::Response;
 use chrono::NaiveDateTime;
 use serde_json::{json, Map, Value};
 use sqlx::{Postgres, QueryBuilder, Row};
 use std::collections::HashMap;
 
 use crate::auth::{authenticate, request_id_from_headers, ApiError};
-use crate::cloud::guard::{assert_project_member, assert_row_scope, has_any_perm};
+use crate::cloud::guard::{assert_project_member, assert_row_scope, has_any_perm, ok_resp};
 use crate::cloud::schema::{find_model, has_column, paginate, ModelMeta};
 use crate::AppState;
 
 fn envelope(data: Value, rid: Option<String>) -> Response {
-    (StatusCode::OK, Json(json!({
-        "code": 0,
-        "data": data,
-        "message": "ok",
-        "timestamp": chrono::Utc::now().timestamp_millis(),
-        "requestId": rid,
-    })))
-        .into_response()
+    ok_resp(StatusCode::OK, data, rid)
 }
 
 fn quote_ident(s: &str) -> String {
@@ -234,5 +226,3 @@ async fn detail_model_row(model_name: &str, view_permission: &str, state: AppSta
     let v = pg_row_to_value(&row, &m);
     Ok(envelope(v, rid))
 }
-
-pub fn _unused_quote(m: &ModelMeta, f: &str) -> Option<String> { crate::cloud::schema::quote_col(m, f) }

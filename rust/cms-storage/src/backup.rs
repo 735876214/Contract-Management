@@ -2,10 +2,9 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::postgres::PgPool;
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::attachment::{hash_local_file, AttachmentStorage, MetaDb};
+use crate::attachment::{hash_local_file, AttachmentStorage, MetaDb, PendingBlobMeta};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,12 +62,12 @@ pub async fn backup_all(
             tname.replace('"', "\"\"")
         );
         let rows = sqlx::query(&q).fetch_all(&mut *tx).await.map_err(|e| format!("导出表 {} 失败: {}", tname, e))?;
-        let mut json_rows = Vec::new();
+        let mut json_rows = Vec::with_capacity(rows.len());
         for r in rows {
             let text: String = sqlx::Row::get(&r, "j");
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                json_rows.push(v);
-            }
+            let v: serde_json::Value = serde_json::from_str(&text)
+                .map_err(|e| format!("解析表 {} 快照行 JSON 失败: {}", tname, e))?;
+            json_rows.push(v);
         }
         all_rows.push((tname, json_rows));
     }
@@ -103,7 +102,8 @@ pub async fn backup_all(
         .map_err(|e| format!("写入 db-dump.sql 失败: {}", e))?;
     // 写入 JSON 快照文件并计算其 SHA-256（与附件清单在 manifest 中绑定）
     let json_path = out_dir.join("db-snapshot.json");
-    let json_text = serde_json::to_string_pretty(&all_rows).unwrap_or_else(|_| "[]".into());
+    let json_text = serde_json::to_string_pretty(&all_rows)
+        .map_err(|e| format!("序列化 db-snapshot.json 失败: {}", e))?;
     tokio::fs::write(&json_path, json_text.as_bytes()).await.map_err(|e| format!("写入 db-snapshot.json 失败: {}", e))?;
     let db_bytes = tokio::fs::read(&json_path).await.map_err(|e| format!("读取快照失败: {}", e))?;
     let db_sha256 = hex::encode(Sha256::digest(&db_bytes));
@@ -126,7 +126,10 @@ pub async fn backup_all(
         let Some(size) = storage.size(&key).await? else {
             return Err(format!("附件在备份过程中消失: {}", key));
         };
-        let sha = storage.sha256_of(&key).await?.unwrap_or_default();
+        let sha = storage
+            .sha256_of(&key)
+            .await?
+            .ok_or_else(|| format!("无法计算附件 SHA-256（对象不存在）: {}", key))?;
         let dst = files_dir.join(&key);
         if let Some(parent) = dst.parent() {
             tokio::fs::create_dir_all(parent).await.map_err(|e| format!("创建附件备份目录失败: {}", e))?;
@@ -142,7 +145,8 @@ pub async fn backup_all(
         entries.push(BackupFileEntry { storage_key: key, size_bytes: size, sha256: sha });
     }
 
-    let manifest_list_text = serde_json::to_string(&entries).unwrap_or_default();
+    let manifest_list_text = serde_json::to_string(&entries)
+        .map_err(|e| format!("序列化附件清单失败: {}", e))?;
     let attachments_manifest_sha256 = hex::encode(Sha256::digest(manifest_list_text.as_bytes()));
     let manifest = BackupManifest {
         version: 1,
@@ -154,7 +158,8 @@ pub async fn backup_all(
         attachments_count: entries.len(),
         attachments: entries,
     };
-    let manifest_bytes = serde_json::to_vec_pretty(&manifest).unwrap();
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest)
+        .map_err(|e| format!("序列化 backup-manifest.json 失败: {}", e))?;
     tokio::fs::write(out_dir.join("backup-manifest.json"), manifest_bytes)
         .await
         .map_err(|e| format!("写入 backup-manifest.json 失败: {}", e))?;
@@ -182,7 +187,10 @@ pub async fn restore_attachments(
 
     for entry in &manifest.attachments {
         let src = backup_dir.join("attachments").join(&entry.storage_key);
-        if !tokio::fs::try_exists(&src).await.unwrap_or(false) {
+        let exists = tokio::fs::try_exists(&src)
+            .await
+            .map_err(|e| format!("检查备份附件 {} 失败: {}", entry.storage_key, e))?;
+        if !exists {
             return Err(format!("备份包缺失附件文件: {}", entry.storage_key));
         }
         let (size, sha) = hash_local_file(&src).await?;
@@ -199,11 +207,10 @@ pub async fn restore_attachments(
             storage.driver_name(),
             entry.size_bytes,
             &entry.sha256,
-            None,
-            None,
-            None,
-            Some(&entry.storage_key),
-            None,
+            PendingBlobMeta {
+                original_name: Some(&entry.storage_key),
+                ..Default::default()
+            },
         )
         .await?;
         meta.mark_committed_by_key(&entry.storage_key).await?;
@@ -277,7 +284,6 @@ pub async fn restore_db_from_snapshot(pool: &PgPool, backup_dir: &Path) -> Resul
             for row_val in table_rows {
                 let Some(obj) = row_val.as_object() else { continue };
                 let col_sql: Vec<String> = cols.iter().map(|(c, _)| format!("\"{}\"", c.replace('"', "\"\""))).collect();
-                let placeholders: Vec<String> = (1..=cols.len()).map(|i| format!("${}", i)).collect();
                 let mut qb: sqlx::QueryBuilder<sqlx::Postgres> = sqlx::QueryBuilder::new(format!(
                     "INSERT INTO \"{}\" ({}) VALUES (",
                     tname.replace('"', "\"\""),
@@ -291,7 +297,6 @@ pub async fn restore_db_from_snapshot(pool: &PgPool, backup_dir: &Path) -> Resul
                 qb.push(")");
                 qb.build().execute(&mut *conn).await
                     .map_err(|e| format!("恢复表 {} 数据行失败: {}", tname, e))?;
-                let _ = placeholders;
             }
             total_inserted += table_rows.len();
         }
@@ -339,5 +344,3 @@ fn which_pg_dump() -> Option<PathBuf> {
     }
     None
 }
-
-pub fn _unused_map(_m: BTreeMap<String, String>) {}

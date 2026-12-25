@@ -3,7 +3,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
 use chrono::{NaiveDateTime, SecondsFormat, Utc};
 use serde_json::{json, Map, Value};
@@ -11,23 +11,9 @@ use sqlx::{Postgres, QueryBuilder, Row};
 use std::collections::HashMap;
 
 use crate::auth::{authenticate, request_id_from_headers, ApiError};
+use crate::cloud::guard::{api_err as err, assert_project_member, ok_resp as envelope, require_pool};
 use crate::cloud::import_worker;
 use crate::AppState;
-
-fn envelope(status: StatusCode, data: Value, rid: Option<String>) -> Response {
-    (status, Json(json!({
-        "code": 0,
-        "data": data,
-        "message": "ok",
-        "timestamp": Utc::now().timestamp_millis(),
-        "requestId": rid,
-    })))
-    .into_response()
-}
-
-fn err(status: StatusCode, code: i32, msg: impl Into<String>, rid: Option<String>) -> ApiError {
-    ApiError::new(status, code, msg, rid)
-}
 
 fn ts(dt: Option<NaiveDateTime>) -> Value {
     match dt {
@@ -84,19 +70,14 @@ async fn assert_member(state: &AppState, user_id: &str, is_super: bool, pid: &st
     if is_super {
         return Ok(());
     }
-    let Some(pool) = &state.pool else {
-        return Err(err(StatusCode::INTERNAL_SERVER_ERROR, 1500, "数据库未配置", rid));
+    let pool = require_pool(state, rid.clone())?;
+    let user = crate::auth::AuthUser {
+        user_id: user_id.to_string(),
+        username: String::new(),
+        is_super_admin: is_super,
+        permissions: Vec::new(),
     };
-    let ok: bool = sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2)"#)
-        .bind(pid)
-        .bind(user_id)
-        .fetch_one(pool)
-        .await
-        .unwrap_or(false);
-    if !ok {
-        return Err(err(StatusCode::FORBIDDEN, 1411, "无权访问该项目", rid));
-    }
-    Ok(())
+    assert_project_member(pool, &user, pid, rid).await
 }
 
 pub async fn list_suppliers(

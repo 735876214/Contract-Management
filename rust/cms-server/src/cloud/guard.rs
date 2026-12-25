@@ -1,13 +1,28 @@
 //! 云端原生 PG 路由共享安全守卫：项目成员身份、请求项目上下文、行级归属与外键归属校验、写操作审计日志。
 
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use cms_domain::ApiResponse;
 use serde_json::Value;
 use sqlx::PgPool;
 
 use crate::auth::{ApiError, AuthUser};
+use crate::AppState;
 
 pub fn api_err(status: StatusCode, code: i32, msg: impl Into<String>, rid: Option<String>) -> ApiError {
     ApiError::new(status, code, msg, rid)
+}
+
+pub fn ok_resp(status: StatusCode, data: Value, rid: Option<String>) -> Response {
+    (status, Json(ApiResponse::ok_with_request_id(data, rid))).into_response()
+}
+
+pub fn require_pool<'a>(state: &'a AppState, rid: Option<String>) -> Result<&'a PgPool, ApiError> {
+    state
+        .pool
+        .as_ref()
+        .ok_or_else(|| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, "数据库未配置（DATABASE_URL）", rid))
 }
 
 /// 校验用户是否为指定项目成员（超管放行）。
