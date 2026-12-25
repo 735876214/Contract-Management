@@ -69,7 +69,7 @@ jobs:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: cms
-          POSTGRES_PASSWORD: cms_int_pw
+          POSTGRES_PASSWORD: cms123456
           POSTGRES_DB: cms_int
         ports:
           - 5432:5432
@@ -81,7 +81,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://cms:cms123456@localhost:5432/cms_int?schema=public
       TEST_DATABASE_URL: postgresql://cms:cms123456@localhost:5432/cms_int?schema=public
-      JWT_SECRET: {{SECRET_e2qzh5vd}}
+      JWT_SECRET: cms-int-test-secret
       UPLOAD_DIR: /tmp/cms-ci-uploads
       CARGO_PROFILE_DEV_DEBUG: 1
       CARGO_NET_OFFLINE: false
@@ -105,6 +105,14 @@ jobs:
             rust -> rust/target
       - name: Install system deps
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Install Prisma client for replay db-reset script
+        working-directory: reference/server
+        run: |
+          npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          npx prisma generate
+      - name: cms-admin migrate（初始化回放与集成测试 schema）
+        working-directory: rust
+        run: cargo run -p cms-admin -- migrate
       - name: cms-admin 代码质量门禁
         working-directory: rust
         run: |
@@ -115,16 +123,24 @@ jobs:
       - name: 构建 cms-server 并执行 HTTP 录制基线回放
         working-directory: rust
         run: cargo build -p cms-server
-      - name: rust-anything app replay（43 个录制用例）
-        run: |
-          node scripts/rust-record/replay-baseline.mjs "$(pwd)/rust/target/debug/cms-server"
-      - name: cms-admin migrate + seed + 附件一致性验证
+      - name: cms-admin migrate + seed + init-storage + 附件一致性验证（干净库）
         working-directory: rust
+        env:
+          UPLOAD_DIR: /tmp/cms-admin-verify-uploads
         run: |
           cargo run -p cms-admin -- migrate
           cargo run -p cms-admin -- seed
           cargo run -p cms-admin -- init-storage
           cargo run -p cms-admin -- verify-attachments
+      - name: rust-anything app replay（43 个录制用例）
+        env:
+          RECORD_PG_HOST: 127.0.0.1
+          RECORD_PG_PORT: '5432'
+          RECORD_PG_USER: cms
+          RECORD_PG_PASSWORD: cms123456
+          RECORD_PG_DB: cms_int
+        run: |
+          node scripts/rust-record/replay-baseline.mjs "$(pwd)/rust/target/debug/cms-server"
   web:
     runs-on: ubuntu-24.04
     steps:
