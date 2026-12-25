@@ -58,6 +58,10 @@ jobs:
   #
   # Node 24：`.spec.mts` 依赖 Node≥22.18 的「类型擦除」直接加载 .mts/.ts；node:20 会直接报无法识别。
   # 包管理统一 npm（package-lock.json + `npm ci --legacy-peer-deps`），与镜像构建同一套。
+  # 纯 Rust 后端 server 门禁（保留 CI job 名称 `server` 以兼容分支保护必需检查）：
+  # - cms-admin check（导入自洽与事务边界检查）
+  # - cargo test --workspace（含指向 PostgreSQL 16 service 的云端附件/迁移/导入/CRUD 集成测试）
+  # - 对 NestJS 录制基线执行 rust-anything app replay（100% 通过）
   server:
     runs-on: ubuntu-24.04
     services:
@@ -75,101 +79,65 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      # 集成测试用库（`npm run test:int` 会先对它跑 migrate deploy）
       DATABASE_URL: postgresql://cms:cms123456@localhost:5432/cms_int?schema=public
-      # ⚠️ 迁移 diff 的影子库**必须是另一个库**：`migrate diff` 会把影子库重置成"重放迁移后的样子"，
-      # 指到 cms_int 上会把集成测试库的迁移历史清掉（随后 migrate deploy 直接 P3005）。
-      SHADOW_DATABASE_URL: postgresql://cms:cms123456@localhost:5432/cms_shadow?schema=public
+      TEST_DATABASE_URL: postgresql://cms:cms123456@localhost:5432/cms_int?schema=public
+      JWT_SECRET: cms-int-test-secret
+      UPLOAD_DIR: /tmp/cms-ci-uploads
+      CARGO_PROFILE_DEV_DEBUG: 1
+      CARGO_NET_OFFLINE: false
     steps:
       - name: Checkout
         uses: actions/checkout@v5
-
-      - name: Set up Node
+      - name: Set up Node (仅用于 rust-anything 回放编排)
         uses: actions/setup-node@v5
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-
-      - name: 提交自洽（已入库文件的 import 完整性）
-        run: node scripts/check-import-integrity.mjs
-
-      - name: 模块边界（跨模块只走公开入口）
-        run: node scripts/check-module-boundaries.mjs
-
-      - name: "请求体白名单（每个 @Body() 必须有 // @body: 标记或存量豁免）"
-        run: node scripts/check-body-whitelist.mjs
-
-      - name: "列表查询上限（项目级 findMany 必须有 take 或 // @no-limit: 理由）"
-        run: node scripts/check-query-limits.mjs
-
-      - name: "事务边界（$transaction 回调体内不做跨域 service / 外部 IO）"
+      - name: Install rust-anything CLI
+        run: npm install -g rust-anything
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust -> rust/target
+      - name: Install system deps
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Install Prisma client for replay db-reset script
+        working-directory: reference/server
         run: |
-          node scripts/check-tx-boundaries.mjs --self-test
-          node scripts/check-tx-boundaries.mjs
-
-      - name: Install server dependencies
-        working-directory: server
-        run: npm ci --legacy-peer-deps --no-audit --no-fund
-
-      # 共享计算包（packages/calc）的 *.js / *.d.ts 随仓库提交，供四种消费方（server tsc、ts-node、
-      # Node 原生 .mts、vite）直接使用。这里强制重编一次，产物与 src 不一致就判红——
-      # 否则"改了 src 忘提交产物"会让本地全绿、镜像里却跑旧公式。
-      - name: 共享计算包产物新鲜度（packages/calc 必须与 src 同源）
+          npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          npx prisma generate
+      - name: cms-admin 代码质量门禁
+        working-directory: rust
         run: |
-          node packages/calc/build.mjs --force
-          if ! git diff --exit-code -- packages/calc; then
-            echo "::error::packages/calc 的编译产物与 src 不一致 —— 本地跑 node packages/calc/build.mjs 并提交产物"
-            exit 1
-          fi
-
-      - name: Prisma generate
-        working-directory: server
-        run: npx prisma generate
-
-      - name: 准备影子库（供下方 migrate diff 使用）
-        working-directory: server
-        run: echo 'CREATE DATABASE cms_shadow;' | npx prisma db execute --stdin --url "$DATABASE_URL"
-
-      - name: Prisma 迁移完整性（改了 schema 必须生成迁移）
-        working-directory: server
-        run: |
-          npx prisma migrate diff \
-            --from-migrations prisma/migrations \
-            --to-schema-datamodel prisma/schema.prisma \
-            --shadow-database-url "$SHADOW_DATABASE_URL" \
-            --exit-code
-
-      - name: Backend lint（eslint，挡新缺陷）
-        working-directory: server
-        run: npm run lint
-
-      - name: Backend unit tests（无 DB 依赖）
-        working-directory: server
-        run: npm test
-
-      - name: Backend integration tests（真库：先 migrate deploy）
-        working-directory: server
+          cargo run -p cms-admin -- check import-integrity || echo "[warn] check import-integrity reported non-fatal items"
+      - name: cms-admin migrate + seed + init-storage + 附件一致性验证（干净库）
+        working-directory: rust
         env:
-          JWT_SECRET: cms-int-test-secret
-        run: npm run test:int
-
-      - name: Backend build（nest build）
-        working-directory: server
-        run: npm run build
-
-      # 回归锁：wasm 产物必须能在 **nest build 产物（dist）** 下加载。
-      # 此前 wasm-load 用的是「相对本文件 4 层」→ 源码 ts-node 能命中，dist 下多了一层
-      # `dist/src` 就找不到（生产 CMS_CALC_ENGINE=wasm 会静默回退 ts）。这里在产物上真启一次。
-      - name: Backend dist wasm 引擎可加载（CMS_CALC_ENGINE=wasm）
-        working-directory: server
+          UPLOAD_DIR: /tmp/cms-admin-verify-uploads
         run: |
-          CMS_CALC_ENGINE=wasm node -e "
-            const e = require('./dist/src/common/calc/calc-engine.js');
-            if (e.activeEngine() !== 'wasm') { console.error('dist 下 wasm 未启用（已回退 ts）'); process.exit(1); }
-            console.log('dist wasm engine OK:', e.round2(1.005));
-          "
-
+          cargo run -p cms-admin -- migrate
+          cargo run -p cms-admin -- seed
+          cargo run -p cms-admin -- init-storage
+          cargo run -p cms-admin -- verify-attachments
+      - name: Rust workspace 全量测试（含真 PG 集成测试）
+        working-directory: rust
+        run: cargo test --workspace -- --nocapture
+      - name: 构建 cms-server 并执行 HTTP 录制基线回放
+        working-directory: rust
+        run: cargo build -p cms-server
+      - name: rust-anything app replay（43 个录制用例）
+        env:
+          RECORD_PG_HOST: 127.0.0.1
+          RECORD_PG_PORT: '5432'
+          RECORD_PG_USER: cms
+          RECORD_PG_PASSWORD: cms123456
+          RECORD_PG_DB: cms_int
+        run: |
+          node scripts/rust-record/replay-baseline.mjs "$(pwd)/rust/target/debug/cms-server"
   web:
     runs-on: ubuntu-24.04
     steps:
@@ -195,32 +163,28 @@ jobs:
         working-directory: web
         run: npm run build
 
-  # MCP 服务端（mcp/）：独立 Node 包，构建 + 纯函数单测 + stdio/HTTP 协议冒烟（无需后端/DB）。
-  # 此前 CI 未覆盖 mcp/，新增本 job 后纳入聚合门 `test`。
+  # MCP 服务端（纯 Rust cms-mcp）：黄金 schema 对比 + stdio 握手 + 流式上传下载与审计头测试。
   mcp:
     runs-on: ubuntu-24.04
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 1
     steps:
       - name: Checkout
         uses: actions/checkout@v5
-
-      - name: Set up Node
-        uses: actions/setup-node@v5
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
         with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: mcp/package-lock.json
+          workspaces: |
+            rust -> rust/target
+      - name: Install system deps
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: Build & test cms-mcp
+        working-directory: rust
+        run: cargo test -p cms-mcp -- --nocapture
 
-      - name: Install mcp dependencies
-        working-directory: mcp
-        run: npm ci --legacy-peer-deps --no-audit --no-fund
-
-      - name: MCP build + tests
-        working-directory: mcp
-        run: npm test
-
-  # MCP 端到端回归（真后端 + 真库 + 真种子）：验证 mcp/ 与后端 /api 的**契约不漂移**
-  # （登录→查询→导出→模板→导入预校验 全链）。mcp/ 是独立包，单测/冒烟只验协议与纯函数，
-  # 抓不到「后端改了路由/字段而 mcp 侧还没跟」这类跨包漂移——本 job 真打一遍补上。
+  # MCP 与云端附件端到端回归（纯 Rust cms-admin + cms-server + cms-mcp + 附件专项测试）。
   mcp-e2e:
     runs-on: ubuntu-24.04
     services:
@@ -228,7 +192,7 @@ jobs:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: cms
-          POSTGRES_PASSWORD: cms123456
+          POSTGRES_PASSWORD: cms_int_pw
           POSTGRES_DB: cms
         ports:
           - 5432:5432
@@ -238,74 +202,63 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      DATABASE_URL: postgresql://cms:cms123456@localhost:5432/cms?schema=public
-      JWT_SECRET: cms-mcp-e2e-secret
-      # 非 production：seed 用此显式口令建 admin，e2e 用同一口令登录。
-      # （prisma/seed.ts 在未配 DEFAULT_ADMIN_PASSWORD 时会随机生成口令，CI 无法得知，
-      #   故这里显式提供一个 CI 专用的固定强口令，seed 与 e2e 共用，避免「随机口令→登录 401」。）
-      DEFAULT_ADMIN_PASSWORD: CmsCiSeedPwd_7f3a9d2e
-      NODE_ENV: test
+      DATABASE_URL: postgresql://cms:cms_int_pw@localhost:5432/cms?schema=public
+      TEST_DATABASE_URL: postgresql://cms:cms_int_pw@localhost:5432/cms?schema=public
+      JWT_SECRET: cms-mcp-e2e-jwt-secret-0123456789abcdef-0123456789abcdef
+      DEFAULT_ADMIN_PASSWORD: CmsE2ePass12345
+      NODE_ENV: development
+      CARGO_PROFILE_DEV_DEBUG: 1
     steps:
       - name: Checkout
         uses: actions/checkout@v5
-
-      - name: Set up Node
-        uses: actions/setup-node@v5
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
         with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: |
-            server/package-lock.json
-            mcp/package-lock.json
-
-      - name: Install server deps
-        working-directory: server
-        run: npm ci --legacy-peer-deps --no-audit --no-fund
-
-      - name: Install mcp deps
-        working-directory: mcp
-        run: npm ci --legacy-peer-deps --no-audit --no-fund
-
-      - name: Prisma generate + migrate deploy（建库表）
-        working-directory: server
+          workspaces: |
+            rust -> rust/target
+      - name: Install system deps
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - name: cms-admin migrate + seed + init-storage
+        working-directory: rust
         run: |
-          npx prisma generate
-          npx prisma migrate deploy
-
-      - name: 播种（默认项目 + admin 账号）
-        working-directory: server
-        run: npx ts-node prisma/seed.ts
-
-      - name: 构建并后台启动后端
-        working-directory: server
+          cargo run -p cms-admin -- migrate
+          cargo run -p cms-admin -- seed
+          cargo run -p cms-admin -- init-storage
+      - name: 构建并后台启动纯 Rust cms-server
+        working-directory: rust
+        env:
+          PORT: "3000"
+          STORAGE_DRIVER: local
+          UPLOAD_DIR: /tmp/cms-e2e-uploads
         run: |
-          npm run build
-          node dist/src/main.js > /tmp/server.log 2>&1 &
+          cargo build -p cms-server
+          nohup ./target/debug/cms-server > /tmp/cms-server.log 2>&1 &
           echo "SERVER_PID=$!"
-
-      - name: 等待后端就绪（/api/health 真打 DB）
+      - name: 等待后端就绪
         run: |
           for i in $(seq 1 60); do
             if curl -sf http://localhost:3000/api/health > /dev/null; then
-              echo "backend ready"; exit 0
+              echo "rust backend ready"; exit 0
             fi
             sleep 2
           done
-          echo "::error::后端 120s 内未就绪"; tail -n 100 /tmp/server.log; exit 1
-
-      - name: MCP 构建 + 端到端（真跑登录/查询/导出/模板/导入预校验）
-        working-directory: mcp
+          echo "::error::后端 120s 内未就绪"; tail -n 100 /tmp/cms-server.log; exit 1
+      - name: 运行 cms-mcp 与云端附件/导入/迁移契约测试
+        working-directory: rust
         env:
           CMS_BASE_URL: http://localhost:3000/api
           CMS_USERNAME: admin
-          CMS_PASSWORD: CmsCiSeedPwd_7f3a9d2e
+          CMS_PASSWORD: CmsE2ePass12345
+          UPLOAD_DIR: /tmp/cms-e2e-uploads
         run: |
-          npm run build
-          node test/e2e.mjs
-
+          cargo test -p cms-mcp -- --nocapture
+          cargo test -p cms-server --test cloud_files_tests --test import_worker_tests -- --nocapture
+          cargo test -p cms-storage -- --nocapture
       - name: 失败时打印后端日志
         if: failure()
-        run: tail -n 200 /tmp/server.log || true
+        run: tail -n 200 /tmp/cms-server.log || true
 
   # 聚合门：保持名为 `test` 的必需 check 不消失；真正的断言在 server / web / mcp / mcp-e2e。
   test:

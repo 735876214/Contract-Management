@@ -80,7 +80,9 @@ mcp/exports/
 mcp/exports-e2e/
 
 # 本地临时脚本 / WPS 文档清理产物 / 扫描缓存（2026-12-06 审计：曾被散落在仓库根，误 add 会污染提交）
-reference/
+# 已归档的原 TS 参照目录（纳入 Git 版本管理，仅忽略其内部依赖与构建产物）
+reference/**/node_modules/
+reference/**/dist/
 .tmp_*.ps1
 .tmp_delete.ps1
 .tmp_plan.ps1

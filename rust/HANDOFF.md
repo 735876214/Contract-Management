@@ -1,22 +1,26 @@
 # HANDOFF — whole-app Rust 全量迁移接续说明
 
-## 当前进度与位置
-- 计划：用户批准的 v2 强化方案（附件与元数据解耦、流式 I/O、两阶段提交、显式迁移、DB 队列异步导入、React 保留）。
-- **Wave 0 已合并 `main`（PR #97，`6d944ec`）**：ADR-014..017、MAP/GLOSSARY/HANDOFF、`obligations-source.toml` 与 43 个 HTTP 录制用例（`app replay` 原 NestJS 43/43 通过）。
-- **当前在 `feat/rust-full-wave1-admin-storage` 分支工作区（Wave 1 + Wave 3 + 部分 Wave 2/5 并行推进）**：
-  - 新增 crate `cms-storage`（Prisma checksum 迁移桥接、幂等 Seed、`AttachmentStorage` local/S3 流式、两阶段提交、元数据对账与 `verify`、backup/restore）；
-  - 新增 crate `cms-admin`（`migrate`/`seed`/`init-storage`/`verify-attachments`/`backup`/`restore`/`scan-legacy-attachments`/`healthcheck`/`gen-cert`/`check`）；
-  - 新增 crate `cms-mcp`（stdio + Streamable HTTP，黄金 schema 10 工具对齐、8 核心工具 + 2 插件工具、流式上传下载与审计头，测试全绿）；
-  - `cms-server` 新增 `cloud/*`（原生 PG 鉴权/项目/供应商/字典/导入任务/通用模型只读查询、流式附件上传下载、`static_web` 静态前端托管、`import_worker` DB 队列执行器）。
-- **Docker 环境**：`cms-rec-pg`（PostgreSQL 16，宿主机端口 55432，user `cms` / password `postgres`）已启动并应用全部 57 个 Prisma 迁移。
+## 迁移状态：已完成（终局）
+- **Wave 0（PR #97，`6d944ec`）**：ADR-014..017、`MAP.md`/`GLOSSARY.md`/`HANDOFF.md`、`obligations-source.toml` 与 43 个 HTTP 黑盒录制用例（`rust/app-cases/`）。
+- **Wave 1 / Wave 3（PR #98，`09d6d91`）**：
+  - `cms-storage`：Prisma `_prisma_migrations` checksum 桥接迁移（57 个迁移内嵌于 `cms-storage/prisma-migrations/`，0 重跑）、幂等 Seed、`AttachmentStorage`（local/S3 流式、Range、两阶段提交、checksum 校验）、backup/restore 一致性；
+  - `cms-admin`：`migrate`/`seed`/`init-storage`/`verify-attachments`/`backup`/`restore`/`scan-legacy-attachments`/`healthcheck`/`gen-cert`/`check`；
+  - `cms-mcp`：stdio + Streamable HTTP（会话管理、TTL 回收、Bearer 鉴权），黄金清单 10 工具 schema 对齐、流式上传下载与审计头；
+  - `cms-server/src/cloud/*`：原生 PG 鉴权/菜单/项目/供应商/字典/导入任务/通用模型读写、流式附件上传下载、`static_web` 托管前端 `web/dist`、`import_worker` DB 队列执行器。生产 `build_router` 已无 NestJS `proxy_to_upstream` 回退。
+- **Wave 2（PR #99，`0289f1e`）**：白名单参数化通用写操作与乐观锁 `version`（`generic_mutate.rs`），扩展 20+ 业务模块原生 PG 写路由。
+- **终局归档与 CI 切换（PR #100）**：
+  - 原 NestJS `server/` 与原 TS `mcp/` 归档至 `reference/server` 与 `reference/mcp-ts`（仅作参考与基线 `db-reset` Prisma Client 来源，生产运行与镜像均不再包含 Node/Prisma/nginx）；
+  - `obligations . --check` 清零（ADR-018 attest，ADR-019..025 经用户授权 waive；`obligations-decisions.toml` 入库）；
+  - `storage-key-rs` 桥接 crate `gate` 通过（16/16 diff 匹配）；
+  - 按 ADR-026 采用原生纯 Rust 验收（生产 `build_router` 零回退 + 纯 Rust 运行时镜像 + 43/43 黑盒回放 100% 匹配），未执行破坏性机械 `app lift`（避免破坏既有 workspace 分层 crate）；
+  - CI `server`、`mcp`、`mcp-e2e` 全部切换为纯 Rust 门禁（保留 `server`/`web`/`mcp`/`mcp-e2e`/`test`/`build`/`windows-installer` job 名称不变），镜像构建改为纯 Rust 单进程运行时。
 
-## 接下来做什么
-1. 跑通 `cargo test --workspace` 与 `cargo test`（desktop/src-tauri），提交推送当前分支并创建 PR（Wave 1+3）。
-2. 构建 `cms-server` 后运行 `node scripts/rust-record/replay-baseline.mjs` 对 43 用例做 `app replay`，收敛已接管路由的差异；逐步补齐剩余写路由（合同/结算/收付款/发票等状态机）最终摘除 `proxy_to_upstream`。
-3. CI `build.yml` 将 `mcp`/`mcp-e2e` 切到 `cms-mcp`（保留 job 名称），后续 Wave 5 归档 `reference/` 并推进 `obligations --check` 清零与 `app lift`。
+## 运维与验证命令
+- 本地回放前置：准备 PG 16 并设置 `RECORD_PG_HOST` / `RECORD_PG_PORT` / `RECORD_PG_USER` / `RECORD_PG_PASSWORD` / `RECORD_PG_DB`（默认对应本机 Docker 55432 录制库），在 `reference/server` 下 `npm ci --ignore-scripts` + `npx prisma generate` 供 `scripts/rust-record/db-reset.cjs` 重置数据使用。
+- 回放命令：`node scripts/rust-record/replay-baseline.mjs "<cms-server 二进制路径>"`。
+- 生产部署：容器入口先执行 `cms-admin migrate && cms-admin seed`（或显式 operator 执行）再启动 `cms-server`；附件一致性用 `cms-admin verify-attachments [--deep]`，备份恢复用 `cms-admin backup --out <dir>` / `cms-admin restore --from <dir>`。
 
-## 关键约束与避坑
-- 版本固定 `1.4.0`；`web/` 不改；安装包只走 GitHub Actions；`--admin` 禁用；只显式 `git add <paths>`。
-- 本机 Docker Desktop 已启动，直接用 Docker PG 做测试（不要用便携版 PG）。Docker Hub 拉 `minio` 当前报 denied，MinIO/S3 测试可在 CI 或用本地 stub 验证。
-- 本机 cargo 并发跑两个会互相等缓存锁，务必**串行执行**并带 `--offline`（及 `$env:CARGO_NET_OFFLINE='true'`）；`[profile.dev] debug = 1` 与 `num-bigint` 优化已写入 `rust/Cargo.toml` 加速链接与 RSA 生成。
-- PowerShell 5.1 不支持 `&&`；不要把 `password`/`secret` 字面量直接写进会被提交的文件而不做防泄密检查（`app record` 会拒绝提交含环境密钥值的 case）。
+## 关键约束（持续有效）
+- 版本固定 `1.4.0`（不 bump、不打 tag/release）；`web/` React 交互不改；macOS/HarmonyOS 不构建。
+- 安装包只走 GitHub Actions，不在本地打包安装包；合并 PR 用 `gh pr merge --squash --delete-branch`（禁 `--admin`）；只显式 `git add <paths>`。
+- 桌面端 Tauri 代码位于 `desktop/src-tauri`，共用 `cms-storage` SQLite 本地库与本地附件目录，升级/卸载不得删除用户附件目录。

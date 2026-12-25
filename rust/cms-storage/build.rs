@@ -5,8 +5,11 @@ fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
 
-    // 1. Prisma 迁移目录：<root>/server/prisma/migrations/<name>/migration.sql
-    let prisma_dir = manifest.join("../../server/prisma/migrations");
+    // 1. 内嵌 Prisma 迁移目录（已随 cms-storage 一起入库，脱离原 TS server/ 目录独立存在）：
+    // cms-storage/prisma-migrations/<name>/migration.sql
+    let local_vendor = manifest.join("prisma-migrations");
+    let fallback_ts = manifest.join("../../server/prisma/migrations");
+    let prisma_dir = if local_vendor.exists() { local_vendor } else { fallback_ts };
     println!("cargo:rerun-if-changed={}", prisma_dir.display());
     let mut prisma_files: Vec<(String, PathBuf)> = Vec::new();
     if prisma_dir.exists() {

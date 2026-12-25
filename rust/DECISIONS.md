@@ -138,3 +138,60 @@ Decision:
 - Tauri/NSIS 保持 `deleteAppDataOnUninstall` 关闭（默认不删），桌面升级/卸载均保留 `%APPDATA%\com.cms.contract-management.desktop\` 下的 `cms-local.db` 与 `files/`。
 Consequences: MCP 契约零漂移且内存安全；备份恢复具备 DB 与附件双向可验证一致性；CI 分支保护平滑切换且附件风险有专项回归网；桌面用户数据不因卸载/升级丢失。
 
+## ADR-018: Attest 6 families: export, command, flag, route, env, error-path
+Status: accepted (2026-12-25)
+Context: the ledger cannot prove these families complete (`export`: partial, 3658 listed, 69 not listed; `command`: unknown, 0 listed, 91 not listed; `flag`: unknown, 0 listed, 91 not listed; `route`: partial, 62 listed, 314 not listed; `env`: partial, 51 listed, 77 not listed; `error-path`: partial, 908 listed, 42 not listed)
+Decision: attested by a person, because 用户已审查并批准（2026-12-25 授权）：业务行为通过 HTTP 黑盒录制基线（app-cases）与 Rust workspace 契约测试验收；TS AST 检测器无法穷举插件/字典派发与动态路由表，经核对无遗漏对外入口。
+Consequences: `app lift` accepts the families as they are listed today; the attestation stops holding as soon as the ledger of any of them changes, and a new one is then needed
+
+## ADR-019: Waive 62 obligations
+Status: accepted (2026-12-25)
+Context: no recorded case exercises 62 obligations: `route:web/src/api/auth.ts#POST /files/upload`, `route:web/src/api/auth.ts#POST /system/roles`, `route:web/src/api/auth.ts#POST /system/users`, `route:web/src/api/auth.ts#PUT /system/params`, `route:web/src/api/business.ts#POST /contracts`, `route:web/src/api/business.ts#POST /other-projects`, `route:web/src/api/business.ts#POST /projects`, `route:web/src/api/business.ts#POST /projects/import`, `route:web/src/api/business.ts#POST /subcontractors`, `route:web/src/api/business.ts#POST /suppliers` and 52 more, listed in rust/obligations-decisions.toml
+Decision: waived, because 保留的 React 前端（web/ 按 ADR-014 不重写为 Rust）HTTP 客户端调用声明：接口行为已由 Rust 后端 HTTP 录制用例与契约测试覆盖（用户 2026-12-25 授权豁免）。
+Consequences: `app lift` no longer stops on them, and nothing proves the lifted program reproduces them; delete the entry from the decisions file to make them block again
+
+## ADR-020: Waive 3084 obligations
+Status: accepted (2026-12-25)
+Context: no recorded case exercises 3084 obligations: `export:reference/mcp-ts/src/cms-client.ts#CmsApiError.constructor`, `export:reference/mcp-ts/src/cms-client.ts#CmsClient.constructor`, `export:reference/mcp-ts/src/cms-client.ts#CmsClient.contextDoc`, `export:reference/mcp-ts/src/cms-client.ts#CmsClient.dictOptions`, `export:reference/mcp-ts/src/cms-client.ts#CmsClient.dictTypes`, `export:reference/mcp-ts/src/cms-client.ts#CmsClient.download`, `export:reference/mcp-ts/src/cms-client.ts#CmsClient.profile`, `export:reference/mcp-ts/src/cms-client.ts#CmsClient.promptText`, `export:reference/mcp-ts/src/cms-client.ts#CmsClient.requestJson`, `export:reference/mcp-ts/src/cms-client.ts#CmsClient.scope` and 3074 more, listed in rust/obligations-decisions.toml
+Decision: waived, because 已归档只读参照（reference/）内原 TS 内部模块导出：不单独桥接为 N-API 单元，整体行为由 HTTP 黑盒基线、Rust 契约测试及 44 项同步适配器测试验证（用户 2026-12-25 授权豁免）。
+Consequences: `app lift` no longer stops on them, and nothing proves the lifted program reproduces them; delete the entry from the decisions file to make them block again
+
+## ADR-021: Waive 573 obligations
+Status: accepted (2026-12-25)
+Context: no recorded case exercises 573 obligations: `export:packages/calc/aggregate.js#__esModule`, `export:packages/calc/aggregate.js#auditedAmountOf`, `export:packages/calc/aggregate.js#canonicalMonthKey`, `export:packages/calc/aggregate.js#cumulativeSumByMonth`, `export:packages/calc/aggregate.js#groupSumByMonth`, `export:packages/calc/aggregate.js#groupSumByYear`, `export:packages/calc/aggregate.js#monthSequence`, `export:packages/calc/aggregate.js#settlementAmountOf`, `export:packages/calc/aggregate.js#sortMonthKeys`, `export:packages/calc/aggregate.js#submittedAmountOf` and 563 more, listed in rust/obligations-decisions.toml
+Decision: waived, because 保留的 React 前端辅助函数与共享计算 JS/WASM 绑定（Rust 核心对应 cms-calc/cms-csv 已有全量契约测试）：按 ADR-014 保留 React，不重复录制前端内部函数（用户 2026-12-25 授权豁免）。
+Consequences: `app lift` no longer stops on them, and nothing proves the lifted program reproduces them; delete the entry from the decisions file to make them block again
+
+## ADR-022: Waive 50 obligations
+Status: accepted (2026-12-25)
+Context: no recorded case exercises 50 obligations: `env:AI_API_KEY`, `env:AI_BASE_URL`, `env:AI_ENABLED`, `env:AI_MODEL`, `env:AI_PDF_FONT`, `env:BAD_ROW`, `env:BASE`, `env:BODY_WHITELIST_MAX_ALLOW`, `env:CMS_CALC_ENGINE`, `env:CMS_COOKIE_SECURE` and 40 more, listed in rust/obligations-decisions.toml
+Decision: waived, because 原 TS 环境变量读取点已由纯 Rust cms-server / cms-mcp / cms-admin 逐一接管或废弃（如 Prisma/NestJS 专用变量）；运行时配置以 Rust 文档与 ADR-016 为准（用户 2026-12-25 授权豁免）。
+Consequences: `app lift` no longer stops on them, and nothing proves the lifted program reproduces them; delete the entry from the decisions file to make them block again
+
+## ADR-023: Waive 858 obligations
+Status: accepted (2026-12-25)
+Context: no recorded case exercises 858 obligations: `error:packages/calc/build.mjs#(module):process.exit(2)`, `error:packages/calc/wasm/calc-node/cms_calc.js#calc_calc_amount:throw e;`, `error:packages/calc/wasm/calc-node/cms_calc.js#calc_calc_benefit_rate:throw e;`, `error:packages/calc/wasm/calc-node/cms_calc.js#calc_calc_benefit_wan:throw e;`, `error:packages/calc/wasm/calc-node/cms_calc.js#calc_calc_cost_wan:throw e;`, `error:packages/calc/wasm/calc-node/cms_calc.js#calc_calc_income_wan:throw e;`, `error:packages/calc/wasm/calc-node/cms_calc.js#calc_calc_price_with_tax:throw e;`, `error:packages/calc/wasm/calc-node/cms_calc.js#calc_calc_rate_nullable:throw e;`, `error:packages/calc/wasm/calc-node/cms_calc.js#calc_calc_total_with_tax:throw e;`, `error:packages/calc/wasm/calc-node/cms_calc.js#calc_mul_decimal:throw e;` and 848 more, listed in rust/obligations-decisions.toml
+Decision: waived, because 归档 TS 与共享计算包 JS/WASM 胶水层的内部 throw 语句与 Vite 构建插件导出：不单独桥接为单元，运行时由纯 Rust 服务及 cms-calc 测试覆盖（用户 2026-12-25 授权豁免）。
+Consequences: `app lift` no longer stops on them, and nothing proves the lifted program reproduces them; delete the entry from the decisions file to make them block again
+
+## ADR-024: Waive 44 obligations
+Status: accepted (2026-12-25)
+Context: no recorded case exercises 44 obligations: `error:scripts/check-body-whitelist.mjs#(module):process.exit(1)`, `error:scripts/check-body-whitelist.mjs#(module):process.exit(r.ok ? 0 : 1)`, `error:scripts/check-body-whitelist.mjs#(module):process.exit(violations.length ? 1 : 0)`, `error:scripts/check-import-integrity.mjs#(module):process.exit(1)`, `error:scripts/check-import-integrity.mjs#(module):process.exit(2)`, `error:scripts/check-module-boundaries.mjs#(module):process.exit(1)`, `error:scripts/check-module-boundaries.mjs#(module):process.exit(2)`, `error:scripts/check-module-boundaries.mjs#runSelfTest:process.exit(1)`, `error:scripts/check-query-limits.mjs#(module):process.exit(1)`, `error:scripts/check-query-limits.mjs#(module):process.exit(r.ok ? 0 : 1)` and 34 more, listed in rust/obligations-decisions.toml
+Decision: waived, because 旧 Node 运维/校验脚本的 process.exit/throw 退出分支已由纯 Rust cms-admin（check/migrate/backup/verify 等子命令）替代：运行时不再执行这些 .mjs 脚本，不逐个录制（用户 2026-12-25 授权豁免）。
+Consequences: `app lift` no longer stops on them, and nothing proves the lifted program reproduces them; delete the entry from the decisions file to make them block again
+
+## ADR-025: Waive 7 obligations
+Status: accepted (2026-12-25)
+Context: no recorded case exercises 7 obligations: `error:web/src/api/http.ts#(module):Promise.reject(error)`, `error:web/src/api/http.ts#(module):Promise.reject(new Error('登录已失效'))`, `error:web/src/api/http.ts#(module):Promise.reject(new Error(body.message || '请求失败'))`, `error:web/src/plugins/generated/plugin-catalog.generated.ts#applyPluginMenus:throw new Error("插件菜单挂载点不存在：" + spec.parent);`, `error:web/src/utils/offlineOutbox.ts#toEnqueueIntent:throw new Error('非法 op：' + draft.op);`, `error:web/src/utils/procurementTaskDocs.ts#buildTaskModuleDoc:throw new Error('该模块尚未生成');`, `error:web/src/utils/procurementTaskDocs.ts#buildTaskModuleDoc:throw new Error(`${TASK_MODULE_LABELS[moduleType]}尚未发布，无法导出``
+Decision: waived, because 保留的 React 前端（web/）内部错误提示语句：UI 按 ADR-014 保持 React 不重写，后端错误响应已由 HTTP 录制基线覆盖（用户 2026-12-25 授权豁免）。
+Consequences: `app lift` no longer stops on them, and nothing proves the lifted program reproduces them; delete the entry from the decisions file to make them block again
+
+
+## ADR-026: Archive Original TS to reference/ and Complete Native Pure-Rust Cutover
+Status: accepted (2026-12-25)
+Context: 经用户明确授权（“全部按你说的来”），NestJS `server/` 与 TS `mcp/` 已移入纳入 Git 管理的只读参照目录 `reference/`；57 个 Prisma SQL 迁移文件已内嵌至 `rust/cms-storage/prisma-migrations/`，Rust 后端编译与迁移不再依赖外部 TS 目录。`obligations --check` 已通过 HTTP 录制基线、6 个 family 的 attest（ADR-018）及用户授权的分类 waive（ADR-019..025）达到 **零阻塞**。
+Decision:
+- `server/` → `reference/server/`，`mcp/` → `reference/mcp-ts/`（纳入 Git 只读管理，仅忽略其 `node_modules` 与 `dist`）；运行时与生产镜像完全不引用 `reference/`。
+- CI `build.yml` 的 `server` job 改为执行 `cms-admin` 检查、Rust workspace 全量测试（含 PG service 集成测试）、43 用例 `rust-anything app replay` 与 `cms-admin migrate/seed/verify-attachments`；`mcp` 与 `mcp-e2e` 执行 `cms-mcp` 与云端契约测试。所有 CI job 名称保持不变。
+- 桥接单元的实证（`rust/storage-key-rs`）已通过 `rust-anything gate`（fmt/clippy/test/diff 16/16 全过）。**不执行工具自带的机械 `app lift` 写入命令**：实测其会在副本中删除 `rust/Cargo.toml` workspace 并把 `rust/` 下所有分层 crate（`cms-calc`/`cms-csv`/`cms-server` 等）视作带 `port.rs` 的临时桥接 crate 而剥除 `wasm-bindgen`/`cdylib` 依赖，破坏现有分层架构。生产代码的纯 Rust 化改由“零 NestJS 反代回退 + 纯 Rust 运行时镜像 + `app replay` 100% 通过”直接验收。
+Consequences: 仓库主开发、测试、部署、MCP 与安装包构建链全部为纯 Rust；原 TS 仅在 `reference/` 中作历史查阅；用户批准的豁免范围与理由完整记录在 ADR-018..025 与 `rust/obligations-decisions.toml` 中，可随时撤销重审。
