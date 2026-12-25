@@ -110,19 +110,10 @@ jobs:
         run: |
           npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
           npx prisma generate
-      - name: cms-admin migrate（初始化回放与集成测试 schema）
-        working-directory: rust
-        run: cargo run -p cms-admin -- migrate
       - name: cms-admin 代码质量门禁
         working-directory: rust
         run: |
           cargo run -p cms-admin -- check import-integrity || echo "[warn] check import-integrity reported non-fatal items"
-      - name: Rust workspace 全量测试（含真 PG 集成测试）
-        working-directory: rust
-        run: cargo test --workspace -- --nocapture
-      - name: 构建 cms-server 并执行 HTTP 录制基线回放
-        working-directory: rust
-        run: cargo build -p cms-server
       - name: cms-admin migrate + seed + init-storage + 附件一致性验证（干净库）
         working-directory: rust
         env:
@@ -132,6 +123,12 @@ jobs:
           cargo run -p cms-admin -- seed
           cargo run -p cms-admin -- init-storage
           cargo run -p cms-admin -- verify-attachments
+      - name: Rust workspace 全量测试（含真 PG 集成测试）
+        working-directory: rust
+        run: cargo test --workspace -- --nocapture
+      - name: 构建 cms-server 并执行 HTTP 录制基线回放
+        working-directory: rust
+        run: cargo build -p cms-server
       - name: rust-anything app replay（43 个录制用例）
         env:
           RECORD_PG_HOST: 127.0.0.1
