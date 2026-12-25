@@ -1,8 +1,8 @@
 //! 合同模板 + 条款库 + 向导生成接口（15 endpoints）。
 
 use super::{
-    authenticate_local, optional_project_id_header, read_single_multipart_file, require_permission,
-    require_project_id,
+    authenticate_local, optional_project_id, optional_project_id_header, read_single_multipart_file,
+    require_permission, require_project_id,
 };
 use crate::auth::{request_id_from_headers, ApiError, AuthUser};
 use crate::local::store::{now_ms, safe_join, FileRecord};
@@ -74,7 +74,7 @@ pub async fn list_templates(
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::GET).await?;
     require_permission(&auth, &["template:view"], rid.clone())?;
-    let pid = require_project_id(
+    let pid = optional_project_id(
         &state.store,
         &auth,
         &headers,
@@ -93,12 +93,12 @@ pub async fn list_templates(
         "pageSize": page.page_size,
         "categoryCode": query.get("categoryCode"),
         "keyword": query.get("keyword"),
-        "status": query.get("status").and_then(|s| s.parse::<i64>().ok()),
+        "status": query.get("status"),
         "includeHistory": query.get("includeHistory"),
     });
     let (list, total) = state
         .store
-        .list_contract_templates(Some(&pid), &q)
+        .list_contract_templates(pid.as_deref(), &q)
         .await
         .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(

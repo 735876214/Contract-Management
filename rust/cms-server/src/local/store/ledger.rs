@@ -102,7 +102,7 @@ fn resolve_chain_amounts(rows: &[ChainRow], contract_id: &str) -> (Option<String
     let main_amt = root_row.amount.filter(|v| v.is_finite()).map(round2);
     let supp_total: f64 = round2(
         rows.iter()
-            .filter(|r| r.parent_contract_id.as_deref() == Some(root_id.as_str()))
+            .filter(|r| r.id != root_id && resolve_chain_root(&by_id, &r.id) == root_id)
             .filter_map(|r| r.change_amount.filter(|v| v.is_finite()))
             .sum(),
     );

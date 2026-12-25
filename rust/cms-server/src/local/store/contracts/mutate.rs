@@ -701,6 +701,9 @@ impl LocalStore {
         .execute(&self.pool)
         .await
         .map_err(db_err)?;
+        if let Some(ref tid) = c.task_id {
+            let _ = self.sync_contract_status(tid).await;
+        }
         Ok(json!({ "status": status }))
     }
 
@@ -782,6 +785,10 @@ impl LocalStore {
         .await
         .map_err(db_err)?;
 
+        if let Some(ref tid) = existing.task_id {
+            let _ = self.sync_contract_status(tid).await;
+        }
+
         self.get_contract_detail(id, Some(project_id))
             .await?
             .ok_or_else(|| DomainError::Internal("签章后读取合同失败".into()))
@@ -814,6 +821,9 @@ impl LocalStore {
         .await
         .map_err(db_err)?;
         self.sync_pay_ratio(id).await?;
+        if let Some(ref tid) = c.task_id {
+            let _ = self.sync_contract_status(tid).await;
+        }
         self.get_contract_detail(id, Some(project_id))
             .await?
             .ok_or_else(|| DomainError::Internal("驳回后读取合同失败".into()))

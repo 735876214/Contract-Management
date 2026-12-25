@@ -21,16 +21,40 @@ const ALLOWED_OFFLINE_ENTITIES: &[&str] = &[
     "dailyReport",
     "receiptOrder",
     "settlement",
+    "settlementItem",
+    "settlementLedger",
     "finalSettlement",
     "invoice",
     "paymentRecord",
     "paymentProcedure",
     "repaymentAgreement",
+    "factoringCost",
+    "overduePayable",
+    "overduePayment",
     "assetLedger",
+    "contractFulfillment",
+    "contractMaterial",
+    "subcontractor",
+    "otherProject",
     "laborAuthLedger",
     "laborReceivingDoc",
+    "laborReceivingSummary",
     "monthlyProfitLoss",
     "procurementTask",
+    "procurementTotalItem",
+    "procurementNotice",
+    "procurementResultReport",
+    "procurementPriceCompare",
+    "procurementDocument",
+    "procurementBidder",
+    "procurementEvaluation",
+    "procurementTemplate",
+    "procurementTemplateVersion",
+    "frameworkExplanation",
+    "preMeetingMinutes",
+    "inspectionReport",
+    "contractTemplate",
+    "materialBase",
 ];
 
 fn is_offline_entity(entity_type: &str) -> bool {
@@ -174,6 +198,62 @@ fn norm_table(entity_type: &str) -> Option<&'static str> {
             Some("monthly_profit_losses")
         }
         "procurementtask" | "procurement_task" | "procurement_tasks" => Some("procurement_tasks"),
+        "settlementitem" | "settlement_item" | "settlement_items" => Some("settlement_items"),
+        "settlementledger" | "settlement_ledger" | "settlement_ledgers" => {
+            Some("settlement_ledgers")
+        }
+        "factoringcost" | "factoring_cost" | "factoring_costs" => Some("factoring_costs"),
+        "overduepayable" | "overdue_payable" | "overdue_payables" => Some("overdue_payables"),
+        "overduepayment" | "overdue_payment" | "overdue_payments" => Some("overdue_payments"),
+        "contractfulfillment" | "contract_fulfillment" | "contract_fulfillments" => {
+            Some("contract_fulfillments")
+        }
+        "contractmaterial" | "contract_material" | "contract_materials" => {
+            Some("contract_materials")
+        }
+        "subcontractor" | "subcontractors" => Some("subcontractors"),
+        "otherproject" | "other_project" | "other_projects" => Some("other_projects"),
+        "laborreceivingsummary" | "labor_receiving_summary" | "labor_receiving_summaries" => {
+            Some("labor_receiving_summaries")
+        }
+        "procurementtotalitem" | "procurement_total_item" | "procurement_total_items" => {
+            Some("procurement_total_items")
+        }
+        "procurementnotice" | "procurement_notice" | "procurement_notices" => {
+            Some("procurement_notices")
+        }
+        "procurementresultreport"
+        | "procurement_result_report"
+        | "procurement_result_reports" => Some("procurement_result_reports"),
+        "procurementpricecompare"
+        | "procurement_price_compare"
+        | "procurement_price_compares" => Some("procurement_price_compares"),
+        "procurementdocument" | "procurement_document" | "procurement_documents" => {
+            Some("procurement_documents")
+        }
+        "procurementbidder" | "procurement_bidder" | "procurement_bidders" => {
+            Some("procurement_bidders")
+        }
+        "procurementevaluation" | "procurement_evaluation" | "procurement_evaluations" => {
+            Some("procurement_evaluations")
+        }
+        "procurementtemplate" | "procurement_template" | "procurement_templates" => {
+            Some("procurement_templates")
+        }
+        "procurementtemplateversion"
+        | "procurement_template_version"
+        | "procurement_template_versions" => Some("procurement_template_versions"),
+        "frameworkexplanation" | "framework_explanation" | "framework_explanations" => {
+            Some("framework_explanations")
+        }
+        "premeetingminutes" | "pre_meeting_minutes" => Some("pre_meeting_minutes"),
+        "inspectionreport" | "inspection_report" | "inspection_reports" => {
+            Some("inspection_reports")
+        }
+        "contracttemplate" | "contract_template" | "contract_templates" => {
+            Some("contract_templates")
+        }
+        "materialbase" | "material_base" | "material_bases" => Some("material_bases"),
         _ => None,
     }
 }
@@ -209,6 +289,7 @@ fn validate_offline_asset_qty(
 }
 
 mod snapshots;
+mod snapshots_ext;
 mod apply;
 mod claims;
 

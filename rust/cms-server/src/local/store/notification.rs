@@ -83,13 +83,19 @@ impl LocalStore {
             .filter(|s| !s.is_empty());
         let is_read = query.get("isRead").and_then(|v| {
             v.as_bool().or_else(|| {
-                v.as_str().and_then(|s| match s {
-                    "true" | "1" => Some(true),
-                    "false" | "0" => Some(false),
-                    _ => None,
-                })
+                v.as_str()
+                    .and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
+                        "true" | "1" | "read" => Some(true),
+                        "false" | "0" | "unread" => Some(false),
+                        _ => None,
+                    })
             })
         });
+        let project_id = query
+            .get("projectId")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty());
 
         let mut conds = vec!["user_id = ?".to_string(), "deleted = 0".to_string()];
         if notif_type.is_some() {
@@ -97,6 +103,9 @@ impl LocalStore {
         }
         if is_read.is_some() {
             conds.push("is_read = ?".to_string());
+        }
+        if project_id.is_some() {
+            conds.push("project_id = ?".to_string());
         }
         let where_sql = conds.join(" AND ");
 
@@ -107,6 +116,9 @@ impl LocalStore {
         }
         if let Some(r) = is_read {
             cq = cq.bind(if r { 1_i64 } else { 0_i64 });
+        }
+        if let Some(pid) = project_id {
+            cq = cq.bind(pid);
         }
         let total = cq.fetch_one(&self.pool).await.map_err(db_err)?;
 
@@ -120,6 +132,9 @@ impl LocalStore {
         }
         if let Some(r) = is_read {
             lq = lq.bind(if r { 1_i64 } else { 0_i64 });
+        }
+        if let Some(pid) = project_id {
+            lq = lq.bind(pid);
         }
         let rows = lq
             .bind(page_size)

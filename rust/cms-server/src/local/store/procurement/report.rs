@@ -164,6 +164,47 @@ impl LocalStore {
             self.sync_bidders_from_suppliers(&task.project_id, task_id, sups)
                 .await?;
         }
+        // Sync candidates (WON + finalPreTaxTotal) into procurement_bidders
+        if let Some(cands) = input.get("candidates").and_then(|v| v.as_array()) {
+            let mut won_names: std::collections::HashMap<String, Option<f64>> = std::collections::HashMap::new();
+            for c in cands {
+                if let Some(cname) = opt_str(c, &["name", "bidderName", "unitName"]) {
+                    let price = c.get("finalPreTaxPrice")
+                        .or_else(|| c.get("finalPreTaxTotal"))
+                        .and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| cms_calc::calc_num(s))));
+                    won_names.insert(cname, price);
+                }
+            }
+            let bidders = sqlx::query("SELECT id, bidder_name, status, passed_first FROM procurement_bidders WHERE task_id = ? AND deleted = 0")
+                .bind(task_id)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db_err)?;
+            for b in bidders {
+                let bid: String = b.try_get("id").unwrap_or_default();
+                let bname: String = b.try_get("bidder_name").unwrap_or_default();
+                let cur_st: Option<String> = b.try_get("status").ok().flatten();
+                let passed_first: Option<String> = b.try_get("passed_first").ok().flatten();
+                if let Some(price_opt) = won_names.get(&bname) {
+                    sqlx::query("UPDATE procurement_bidders SET status = 'WON', final_pre_tax_total = COALESCE(?, final_pre_tax_total), version = version + 1, synced = 0, updated_at = ? WHERE id = ?")
+                        .bind(*price_opt)
+                        .bind(now)
+                        .bind(&bid)
+                        .execute(&self.pool)
+                        .await
+                        .map_err(db_err)?;
+                } else if cur_st.as_deref() == Some("WON") {
+                    let not_won = bidder_status_when_not_won(passed_first.as_deref());
+                    sqlx::query("UPDATE procurement_bidders SET status = ?, version = version + 1, synced = 0, updated_at = ? WHERE id = ?")
+                        .bind(not_won)
+                        .bind(now)
+                        .bind(&bid)
+                        .execute(&self.pool)
+                        .await
+                        .map_err(db_err)?;
+                }
+            }
+        }
 
         let row = sqlx::query("SELECT * FROM procurement_result_reports WHERE task_id = ? AND deleted = 0")
             .bind(task_id)
@@ -327,8 +368,8 @@ impl LocalStore {
             .position(|(k, _, _)| *k == "RESULT_REPORT")
             .ok_or_else(|| DomainError::BadRequest("当前任务不包含成交报告阶段".into()))?
             as i64;
-        if task.stage < report_idx {
-            return Err(DomainError::BadRequest("当前尚未进入成交报告阶段".into()));
+        if task.stage <= report_idx {
+            return Err(DomainError::BadRequest("成交报告尚未发布，无需退回".into()));
         }
         let non_draft: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM contracts WHERE task_id = ? AND deleted = 0 AND COALESCE(status,'DRAFT') <> 'DRAFT'",
@@ -363,13 +404,6 @@ impl LocalStore {
             .await;
         let _ = sqlx::query(
             "UPDATE procurement_result_reports SET published_at = NULL, updated_at = ? WHERE task_id = ?",
-        )
-        .bind(now)
-        .bind(task_id)
-        .execute(&self.pool)
-        .await;
-        let _ = sqlx::query(
-            "UPDATE procurement_price_compares SET published_at = NULL, updated_at = ? WHERE task_id = ?",
         )
         .bind(now)
         .bind(task_id)

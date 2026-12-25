@@ -2371,8 +2371,6 @@ async fn test_10a_project_isolation_headers_and_query() {
         "/api/cost/monthly-profit-loss",
         "/api/offline/conflicts",
         "/api/claims/mine",
-        "/api/templates",
-        "/api/doc-templates",
     ] {
         let (st, v) = app.json_req(Method::GET, ep, Some(&tok_a), None, None).await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "missing projectId on {} -> {:?}", ep, v);
@@ -2404,8 +2402,6 @@ async fn test_10a_project_isolation_headers_and_query() {
         "/api/cost/labor-receiving/docs",
         "/api/offline/conflicts",
         "/api/claims/mine",
-        "/api/templates",
-        "/api/doc-templates",
     ] {
         let (st, v) = app.json_req(Method::GET, ep, Some(&tok_a), Some(&pid_b), None).await;
         assert_eq!(st, StatusCode::FORBIDDEN, "non-member on {} -> {:?}", ep, v);
@@ -3609,8 +3605,8 @@ async fn test_14_archive_zip_integrity_and_labor_xss_and_cost_rounding() {
 
     // 插入收领单与明细：receivedQty=100, price_before_tax=100 (total=10000)
     sqlx::query(
-        "INSERT INTO receipt_orders (id, project_id, order_no, subcontractor_id, receiving_unit_type, receiving_unit_id, status, version, synced, deleted, created_at, updated_at)
-         VALUES ('ro-cost-1', ?, 'RO-COST-1', 'sub-cost-1', 'SUBCONTRACTOR', 'sub-cost-1', 'CONFIRMED', 0, 0, 0, ?, ?)",
+        "INSERT INTO receipt_orders (id, project_id, order_no, subcontractor_id, receiving_unit_type, receiving_unit_id, order_date, status, version, synced, deleted, created_at, updated_at)
+         VALUES ('ro-cost-1', ?, 'RO-COST-1', 'sub-cost-1', 'SUBCONTRACTOR', 'sub-cost-1', '2026-05-10', 'CONFIRMED', 0, 0, 0, ?, ?)",
     )
     .bind(pid)
     .bind(now)
@@ -3630,8 +3626,8 @@ async fn test_14_archive_zip_integrity_and_labor_xss_and_cost_rounding() {
 
     // 负向用例：供货方虽为 sub-cost-1，但收货方为 PROJECT（非 SUBCONTRACTOR），必须排除出劳务领用统计
     sqlx::query(
-        "INSERT INTO receipt_orders (id, project_id, order_no, subcontractor_id, receiving_unit_type, receiving_unit_id, status, version, synced, deleted, created_at, updated_at)
-         VALUES ('ro-supply-excluded', ?, 'RO-SUP-EXCL', 'sub-cost-1', 'PROJECT', ?, 'CONFIRMED', 0, 0, 0, ?, ?)",
+        "INSERT INTO receipt_orders (id, project_id, order_no, subcontractor_id, receiving_unit_type, receiving_unit_id, order_date, status, version, synced, deleted, created_at, updated_at)
+         VALUES ('ro-supply-excluded', ?, 'RO-SUP-EXCL', 'sub-cost-1', 'PROJECT', ?, '2026-05-10', 'CONFIRMED', 0, 0, 0, ?, ?)",
     )
     .bind(pid)
     .bind(pid)

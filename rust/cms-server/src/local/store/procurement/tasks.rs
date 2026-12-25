@@ -419,7 +419,7 @@ impl LocalStore {
             .map_err(db_err)?
             .ok_or_else(|| DomainError::BadRequest("所选条款不存在，请刷新后重试".into()))?;
         let actual_type: String = row.try_get("type").unwrap_or_default();
-        if actual_type != expected_type {
+        if !actual_type.eq_ignore_ascii_case(expected_type) {
             return Err(DomainError::BadRequest(format!(
                 "条款类型与所选槽位不匹配（{} 需要 {}，实际为 {}）",
                 slot_label, expected_type, actual_type

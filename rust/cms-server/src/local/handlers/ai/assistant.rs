@@ -1,4 +1,6 @@
 ﻿use super::*;
+use crate::local::store::now_ms;
+use sqlx::Row;
 
 fn normalize_entity_name(raw: &str) -> String {
     let mut s = raw.replace('\u{3000}', " ").replace('（', "(").replace('）', ")");
@@ -1102,6 +1104,34 @@ pub async fn get_supply_chain_analysis(
         tot_paid = round2(tot_paid + paid);
         tot_invoiced = round2(tot_invoiced + invoiced);
 
+        let mut p_milestone_count: i64 = 0;
+        let mut p_overdue_milestones: i64 = 0;
+        let today_ms = Local::now()
+            .date_naive()
+            .and_hms_opt(0, 0, 0)
+            .map(|dt| dt.and_utc().timestamp_millis())
+            .unwrap_or_else(now_ms);
+        if let Ok(m_rows) = sqlx::query(
+            "SELECT f.status, f.plan_date FROM contract_fulfillments f JOIN contracts c ON c.id = f.contract_id WHERE c.project_id = ? AND c.deleted = 0 AND f.deleted = 0",
+        )
+        .bind(&p.id)
+        .fetch_all(&state.store.pool)
+        .await
+        {
+            p_milestone_count = m_rows.len() as i64;
+            for mr in m_rows {
+                let st: Option<String> = mr.try_get("status").ok().flatten();
+                let pd: Option<i64> = mr.try_get("plan_date").ok().flatten();
+                if !matches!(st.as_deref(), Some("DONE") | Some("SKIPPED")) {
+                    if let Some(pms) = pd {
+                        if pms < today_ms {
+                            p_overdue_milestones += 1;
+                        }
+                    }
+                }
+            }
+        }
+
         proj_facts.push(json!({
             "projectId": p.id,
             "code": p.code,
@@ -1117,8 +1147,8 @@ pub async fn get_supply_chain_analysis(
             "payRatioPct": if settled > 0.0 { json!(round2(paid / settled * 100.0)) } else { Value::Null },
             "settleRatioPct": if signed > 0.0 { json!(round2(settled / signed * 100.0)) } else { Value::Null },
             "invoiceRatioPct": if settled > 0.0 { json!(round2(invoiced / settled * 100.0)) } else { Value::Null },
-            "milestoneCount": 0,
-            "overdueMilestones": 0,
+            "milestoneCount": p_milestone_count,
+            "overdueMilestones": p_overdue_milestones,
         }));
     }
 
@@ -1169,6 +1199,36 @@ pub async fn get_supply_chain_analysis(
         format!("所选 {} 个项目（累计至今）", projects.len())
     };
 
+    let tot_overdue_milestones: i64 = proj_facts
+        .iter()
+        .filter_map(|p| p["overdueMilestones"].as_i64())
+        .sum();
+    let mut risks: Vec<Value> = Vec::new();
+    if tot_overdue_milestones > 0 {
+        risks.push(json!({
+            "code": "OVERDUE_MILESTONES",
+            "level": "HIGH",
+            "message": format!("共有 {} 个履约里程碑已逾期未完成", tot_overdue_milestones),
+        }));
+    }
+    if tot_settled > 0.0 && (tot_settled - tot_invoiced) / tot_settled * 100.0 >= 20.0 {
+        risks.push(json!({
+            "code": "INVOICE_GAP",
+            "level": "MEDIUM",
+            "message": format!("累计未开票缺口 {:.2} 元（超过 20% 阈值）", round2(tot_settled - tot_invoiced)),
+        }));
+    }
+    if let Some(top_sup) = sup_facts.first() {
+        let share = top_sup["sharePct"].as_f64().unwrap_or(0.0);
+        if share >= 50.0 {
+            risks.push(json!({
+                "code": "SUPPLIER_CONCENTRATION",
+                "level": "MEDIUM",
+                "message": format!("单一供应商「{}」签约占比达 {:.2}%", top_sup["name"].as_str().unwrap_or(""), share),
+            }));
+        }
+    }
+
     Ok(Json(ApiResponse::ok_with_request_id(
         json!({
             "enabled": true,
@@ -1194,11 +1254,11 @@ pub async fn get_supply_chain_analysis(
                     "payRatioPct": if tot_settled > 0.0 { json!(round2(tot_paid / tot_settled * 100.0)) } else { Value::Null },
                     "settleRatioPct": if tot_signed > 0.0 { json!(round2(tot_settled / tot_signed * 100.0)) } else { Value::Null },
                     "invoiceRatioPct": if tot_settled > 0.0 { json!(round2(tot_invoiced / tot_settled * 100.0)) } else { Value::Null },
-                    "overdueMilestones": 0,
+                    "overdueMilestones": tot_overdue_milestones,
                 },
                 "projects": proj_facts,
                 "suppliers": sup_facts,
-                "risks": [],
+                "risks": risks,
                 "empty": tot_contracts == 0,
             },
             "markdown": markdown,

@@ -1194,6 +1194,7 @@ impl LocalStore {
         .await
         .map_err(db_err)?;
 
+        let _ = self.b2_sync_ledger_by_contract(&contract_id).await;
         self.get_contract_material_by_id(&id)
             .await?
             .ok_or_else(|| DomainError::Internal("创建合同物资清单行后读取失败".into()))
@@ -1300,6 +1301,7 @@ impl LocalStore {
         if res.rows_affected() == 0 {
             return Err(DomainError::Conflict("数据已被其他用户修改，请刷新后重试".into()));
         }
+        let _ = self.b2_sync_ledger_by_contract(&existing.contract_id).await;
         self.get_contract_material_by_id(id)
             .await?
             .ok_or_else(|| DomainError::Internal("更新合同物资清单行后读取失败".into()))
@@ -1325,6 +1327,7 @@ impl LocalStore {
         .execute(&self.pool)
         .await
         .map_err(db_err)?;
+        let _ = self.b2_sync_ledger_by_contract(&existing.contract_id).await;
         Ok(true)
     }
 
@@ -1442,6 +1445,7 @@ impl LocalStore {
             .map_err(db_err)?;
         }
         tx.commit().await.map_err(db_err)?;
+        let _ = self.b2_sync_ledger_by_contract(&cid).await;
         Ok(json!({ "created": bases.len(), "removed": true }))
     }
 
@@ -1743,6 +1747,7 @@ impl LocalStore {
             .map_err(db_err)?;
         }
         tx.commit().await.map_err(db_err)?;
+        let _ = self.b2_sync_ledger_by_contract(&cid).await;
         Ok(json!({ "total": total_rows, "created": created, "updated": 0, "errors": [] }))
     }
 }

@@ -1084,28 +1084,49 @@ async fn batch1_project_isolation_and_rbac_boundaries() {
             Some(json!({ "qty": 6, "version": 0 })),
         ),
         ("DELETE", format!("/api/contract-materials/{}", cm.id), None),
-        ("GET", "/api/subcontractors".to_string(), None),
-        ("GET", "/api/subcontractors/options".to_string(), None),
-        ("GET", "/api/subcontractors/export".to_string(), None),
-        (
-            "POST",
-            "/api/subcontractors".to_string(),
-            Some(json!({ "name": "无头分包商", "projectId": "local-default-project" })),
-        ),
-        ("GET", "/api/other-projects".to_string(), None),
-        ("GET", "/api/other-projects/options".to_string(), None),
-        ("GET", "/api/other-projects/export".to_string(), None),
-        (
-            "POST",
-            "/api/other-projects".to_string(),
-            Some(json!({ "name": "无头他项", "projectId": "local-default-project" })),
-        ),
     ];
     for (method, uri, body) in missing_pid_routes {
         let (st, res) = json_req(&app, method, &uri, &admin_token, None, body).await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "{} {} should be 400", method, uri);
         assert_eq!(res["code"], 1412, "{} {} should return code 1412", method, uri);
     }
+
+    // 1b. GLOBAL 模式下 subcontractors / other-projects 无需 x-project-id；PROJECT 模式下强校验 400
+    let (st_global_sub, _) = json_req(&app, "GET", "/api/subcontractors", &admin_token, None, None).await;
+    assert_eq!(st_global_sub, StatusCode::OK, "GLOBAL scope should allow GET /api/subcontractors without x-project-id");
+    let (st_set_proj, _) = json_req(
+        &app,
+        "PUT",
+        "/api/system/params",
+        &admin_token,
+        None,
+        Some(json!([{ "key": "supplier.share.scope", "value": "PROJECT" }])),
+    )
+    .await;
+    assert_eq!(st_set_proj, StatusCode::OK);
+    for (method, uri, body) in [
+        ("GET", "/api/subcontractors", None),
+        ("GET", "/api/subcontractors/options", None),
+        ("GET", "/api/subcontractors/export", None),
+        ("POST", "/api/subcontractors", Some(json!({ "name": "无头分包商", "projectId": "local-default-project" }))),
+        ("GET", "/api/other-projects", None),
+        ("GET", "/api/other-projects/options", None),
+        ("GET", "/api/other-projects/export", None),
+        ("POST", "/api/other-projects", Some(json!({ "name": "无头他项", "projectId": "local-default-project" }))),
+    ] {
+        let (st, res) = json_req(&app, method, uri, &admin_token, None, body).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "PROJECT scope {} {} should be 400", method, uri);
+        assert_eq!(res["code"], 1412, "PROJECT scope {} {} should return code 1412", method, uri);
+    }
+    let _ = json_req(
+        &app,
+        "PUT",
+        "/api/system/params",
+        &admin_token,
+        None,
+        Some(json!([{ "key": "supplier.share.scope", "value": "GLOBAL" }])),
+    )
+    .await;
 
     // 2. ?projectId= query fallback works for window.open GET downloads & lists
     let exp_res = app

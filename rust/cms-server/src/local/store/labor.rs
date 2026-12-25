@@ -444,12 +444,20 @@ impl LocalStore {
         if !is_safe_file_url(&sig_shot) {
             return Err(DomainError::BadRequest("签字页截图地址协议不安全".into()));
         }
+        let auth_person = opt_str(input, &["authorizedPerson"]).or(existing.authorized_person);
+        let auth_id_no = opt_str(input, &["authorizedPersonIdNo"]).or(existing.authorized_person_id_no);
+        let sub_content = opt_str(input, &["subcontractContent"]).or(existing.subcontract_content);
+        let remark = opt_str(input, &["remark"]).or(existing.remark);
         let now = now_ms();
         sqlx::query(
-            "UPDATE labor_auth_ledgers SET signed_auth_file = ?, signature_screenshot = ?, status = 'COMPLETED', version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND project_id = ?",
+            "UPDATE labor_auth_ledgers SET signed_auth_file = ?, signature_screenshot = ?, authorized_person = ?, authorized_person_id_no = ?, subcontract_content = ?, remark = ?, status = 'COMPLETED', version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND project_id = ?",
         )
         .bind(&signed_file)
         .bind(&sig_shot)
+        .bind(&auth_person)
+        .bind(&auth_id_no)
+        .bind(&sub_content)
+        .bind(&remark)
         .bind(now)
         .bind(id)
         .bind(project_id)
@@ -561,6 +569,7 @@ impl LocalStore {
 <style>body{{font-family:"SimSun","Microsoft YaHei",sans-serif;line-height:1.9;padding:36px;color:#111}}h1{{text-align:center;font-size:22px;margin-bottom:24px}}.sig{{margin-top:48px;display:flex;justify-content:space-between}}</style>
 </head>
 <body>
+<div style="text-align:right;font-size:12px;color:#555;margin-bottom:8px;">表号：CCCEC-SW-B40410</div>
 <h1>分包材料员授权委托书</h1>
 <p>兹委托 <strong>{auth}</strong>（身份证号：{id_no}）作为我单位（<strong>{sub}</strong>，法定代表人：{legal}）在 <strong>{proj}</strong> 的专职材料员，负责工程材料收领及对账工作。</p>
 <p>分包施工内容：{content}。</p>

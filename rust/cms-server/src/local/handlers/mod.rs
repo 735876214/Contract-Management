@@ -327,11 +327,37 @@ fn mask_json_secrets(v: &mut Value) {
     match v {
         Value::Object(map) => {
             for (k, val) in map.iter_mut() {
-                let kl = k.to_ascii_lowercase();
+                let kl = k.to_ascii_lowercase().replace('_', "");
                 if matches!(
                     kl.as_str(),
-                    "password" | "oldpassword" | "newpassword" | "apikey" | "secretkey" | "token"
-                        | "old_password" | "new_password" | "api_key" | "secret_key"
+                    "password"
+                        | "oldpassword"
+                        | "newpassword"
+                        | "confirmpassword"
+                        | "pwd"
+                        | "apikey"
+                        | "secretkey"
+                        | "token"
+                        | "accesstoken"
+                        | "refreshtoken"
+                        | "authorization"
+                        | "bankaccount"
+                        | "bankaccountno"
+                        | "accountno"
+                        | "idno"
+                        | "idnumber"
+                        | "contractauthidno"
+                        | "authorizedpersonidno"
+                        | "legalpersonidno"
+                        | "phone"
+                        | "mobile"
+                        | "legalphone"
+                        | "contractauthphone"
+                        | "contactphone"
+                        | "contactphones"
+                        | "tel"
+                        | "email"
+                        | "contactemail"
                 ) {
                     *val = Value::String("***".to_string());
                 } else {

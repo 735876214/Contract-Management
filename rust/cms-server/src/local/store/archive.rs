@@ -208,40 +208,161 @@ fn month_from_ms(ms: Option<i64>) -> String {
         .unwrap_or_else(|| "未分期".to_string())
 }
 
+fn ext_key_of_name(name: &str) -> String {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    if let Some(pos) = base.rfind('.') {
+        if pos > 0 && pos + 1 < base.len() {
+            let ext = base[pos + 1..].to_ascii_lowercase();
+            if !ext.is_empty() {
+                return ext;
+            }
+        }
+    }
+    "other".to_string()
+}
+
+fn cmp_natural_name(a: &str, b: &str) -> std::cmp::Ordering {
+    fn split_num_prefix(s: &str) -> (Option<u64>, &str) {
+        let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if digits.is_empty() {
+            (None, s)
+        } else {
+            (digits.parse::<u64>().ok(), &s[digits.len()..])
+        }
+    }
+    match (split_num_prefix(a), split_num_prefix(b)) {
+        ((Some(na), ra), (Some(nb), rb)) if na != nb => na.cmp(&nb).then_with(|| ra.cmp(rb)),
+        _ => a.cmp(b),
+    }
+}
+
+struct ArchiveDirAcc {
+    name: String,
+    id: String,
+    children: BTreeMap<String, ArchiveDirAcc>,
+    files: Vec<Value>,
+}
+
+impl ArchiveDirAcc {
+    fn new(name: String, id: String) -> Self {
+        Self {
+            name,
+            id,
+            children: BTreeMap::new(),
+            files: Vec::new(),
+        }
+    }
+
+    fn finalize(self, is_root: bool) -> (Value, usize, BTreeMap<String, usize>) {
+        let mut ext_counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut child_nodes: Vec<Value> = Vec::new();
+        let mut total_files = 0usize;
+
+        let mut dirs: Vec<ArchiveDirAcc> = self.children.into_values().collect();
+        dirs.sort_by(|a, b| cmp_natural_name(&a.name, &b.name));
+        for d in dirs {
+            let (node, cnt, sub_ext) = d.finalize(false);
+            total_files += cnt;
+            for (k, v) in sub_ext {
+                *ext_counts.entry(k).or_insert(0) += v;
+            }
+            child_nodes.push(node);
+        }
+
+        let mut files = self.files;
+        files.sort_by(|a, b| {
+            let na = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let nb = b.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            cmp_natural_name(na, nb)
+        });
+        for f in files {
+            let k = f
+                .get("ext")
+                .and_then(|v| v.as_str())
+                .unwrap_or("other")
+                .to_string();
+            *ext_counts.entry(k).or_insert(0) += 1;
+            total_files += 1;
+            child_nodes.push(f);
+        }
+
+        let node = json!({
+            "id": self.id,
+            "name": self.name,
+            "kind": if is_root { "root" } else { "dir" },
+            "fileCount": total_files,
+            "extCounts": ext_counts,
+            "children": child_nodes,
+        });
+        (node, total_files, ext_counts)
+    }
+}
+
 fn build_archive_tree(entries: &[ArchiveEntry], root_name: &str) -> Value {
-    let mut root_children: Vec<Value> = Vec::new();
-    let mut by_dir: BTreeMap<String, Vec<&ArchiveEntry>> = BTreeMap::new();
+    let mut root = ArchiveDirAcc::new(
+        if root_name.is_empty() {
+            "项目".to_string()
+        } else {
+            root_name.to_string()
+        },
+        "root".to_string(),
+    );
+    let prefix = if root_name.is_empty() {
+        String::new()
+    } else {
+        format!("{}/", root_name)
+    };
+
     for e in entries {
-        by_dir
-            .entry(e.category_dir.clone())
-            .or_default()
-            .push(e);
+        let rest = if !prefix.is_empty() && e.zip_path.starts_with(&prefix) {
+            &e.zip_path[prefix.len()..]
+        } else {
+            e.zip_path.as_str()
+        };
+        let segs: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+        if segs.is_empty() {
+            continue;
+        }
+        let file_name = segs[segs.len() - 1];
+        let dir_segs = &segs[..segs.len() - 1];
+        let mut acc = &mut root;
+        for i in 0..dir_segs.len() {
+            let seg = dir_segs[i];
+            let id = dir_segs[..=i].join("/");
+            acc = acc
+                .children
+                .entry(seg.to_string())
+                .or_insert_with(|| ArchiveDirAcc::new(seg.to_string(), id));
+        }
+        if file_name == "_说明.txt" {
+            continue;
+        }
+        let dir_path = dir_segs.join("/");
+        let ext = ext_key_of_name(file_name);
+        let file_id = if dir_path.is_empty() {
+            file_name.to_string()
+        } else {
+            format!("{}/{}", dir_path, file_name)
+        };
+        let mut node = json!({
+            "id": file_id,
+            "name": file_name,
+            "kind": "file",
+            "fileCount": 1,
+            "zipPath": e.zip_path,
+            "ext": ext,
+        });
+        if let Some(ref sk) = e.storage_key {
+            node.as_object_mut()
+                .map(|m| m.insert("storageKey".into(), json!(sk)));
+        } else {
+            node.as_object_mut()
+                .map(|m| m.insert("generated".into(), json!(true)));
+        }
+        acc.files.push(node);
     }
-    for (dir, items) in by_dir {
-        let children: Vec<Value> = items
-            .into_iter()
-            .map(|e| {
-                json!({
-                    "name": e.file_name,
-                    "type": "file",
-                    "zipPath": e.zip_path,
-                    "storageKey": e.storage_key,
-                    "generated": e.generated_kind.is_some(),
-                })
-            })
-            .collect();
-        root_children.push(json!({
-            "name": dir,
-            "type": "dir",
-            "children": children,
-        }));
-    }
-    json!({
-        "name": root_name,
-        "type": "dir",
-        "fileCount": entries.len(),
-        "children": root_children,
-    })
+
+    root.finalize(true).0
 }
 
 impl LocalStore {

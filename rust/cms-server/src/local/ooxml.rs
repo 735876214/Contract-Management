@@ -1399,22 +1399,185 @@ pub fn write_simple_pdf(title: &str, lines: &[String]) -> Vec<u8> {
     pdf
 }
 
-/// 若模板本身是 `.docx`，对 `word/document.xml` 中的 `{占位符}` 做安全 XML 转义替换。
-pub fn render_docx_template_bytes(
+/// 合并同一 `<w:p>` 段落内跨 `<w:t>` 拆分的占位符（Word 常把 `{{合同名称}}` 拆成多个 run）。
+fn merge_split_docx_runs_in_paragraph(para_xml: &str) -> String {
+    if !para_xml.contains('<') || (!para_xml.contains('{') && !para_xml.contains('}')) {
+        return para_xml.to_string();
+    }
+    // 收集所有 `<w:t...>` 到 `</w:t>` 的文本内容切片位置
+    let mut spans: Vec<(usize, usize, String)> = Vec::new();
+    let mut pos = 0usize;
+    while let Some(open_rel) = para_xml[pos..].find("<w:t") {
+        let open_idx = pos + open_rel;
+        let after_tag = &para_xml[open_idx + 4..];
+        let next_ch = after_tag.chars().next();
+        if !matches!(next_ch, Some('>') | Some(' ')) {
+            pos = open_idx + 4;
+            continue;
+        }
+        let Some(gt_rel) = para_xml[open_idx..].find('>') else {
+            break;
+        };
+        let content_start = open_idx + gt_rel + 1;
+        // 跳过自闭合 `<w:t/>`
+        if para_xml[open_idx..content_start].ends_with("/>") {
+            pos = content_start;
+            continue;
+        }
+        let Some(close_rel) = para_xml[content_start..].find("</w:t>") else {
+            break;
+        };
+        let content_end = content_start + close_rel;
+        spans.push((
+            content_start,
+            content_end,
+            para_xml[content_start..content_end].to_string(),
+        ));
+        pos = content_end + 6;
+    }
+    if spans.len() <= 1 {
+        return para_xml.to_string();
+    }
+    let full: String = spans.iter().map(|s| s.2.as_str()).collect();
+    if !full.contains("{{") && !full.contains('{') {
+        return para_xml.to_string();
+    }
+    // 将整个段落文本放回第一个 `<w:t>`，其余 `<w:t>` 置空（仅当存在跨 run 的 `{` 时）
+    let any_unclosed_in_single = spans.iter().any(|(_, _, t)| {
+        let opens = t.matches('{').count();
+        let closes = t.matches('}').count();
+        opens != closes
+    });
+    if !any_unclosed_in_single {
+        return para_xml.to_string();
+    }
+    let mut out = String::with_capacity(para_xml.len());
+    let mut cursor = 0usize;
+    for (idx, (s, e, _)) in spans.iter().enumerate() {
+        out.push_str(&para_xml[cursor..*s]);
+        if idx == 0 {
+            out.push_str(&full);
+        }
+        cursor = *e;
+    }
+    out.push_str(&para_xml[cursor..]);
+    out
+}
+
+fn merge_split_docx_runs(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len());
+    let mut pos = 0usize;
+    while let Some(p_rel) = xml[pos..].find("<w:p") {
+        let p_start = pos + p_rel;
+        let next_ch = xml[p_start + 4..].chars().next();
+        if !matches!(next_ch, Some('>') | Some(' ')) {
+            out.push_str(&xml[pos..p_start + 4]);
+            pos = p_start + 4;
+            continue;
+        }
+        let Some(end_rel) = xml[p_start..].find("</w:p>") else {
+            break;
+        };
+        let p_end = p_start + end_rel + 6;
+        out.push_str(&xml[pos..p_start]);
+        out.push_str(&merge_split_docx_runs_in_paragraph(&xml[p_start..p_end]));
+        pos = p_end;
+    }
+    out.push_str(&xml[pos..]);
+    out
+}
+
+fn replace_docx_placeholders(
+    mut text: String,
+    replacements: &HashMap<String, String>,
+    strip_unmatched: bool,
+) -> String {
+    for (k, v) in replacements {
+        let single = format!("{{{}}}", k);
+        let double = format!("{{{{{}}}}}", k);
+        let spaced = format!("{{{{ {} }}}}", k);
+        let escaped = xml_escape(v);
+        text = text
+            .replace(&spaced, &escaped)
+            .replace(&double, &escaped)
+            .replace(&single, &escaped);
+    }
+    if strip_unmatched {
+        let mut cleaned = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(open) = rest.find("{{") {
+            cleaned.push_str(&rest[..open]);
+            let after = &rest[open + 2..];
+            if let Some(close) = after.find("}}") {
+                let key = &after[..close];
+                if !key.contains('<') && !key.contains('>') && key.len() <= 64 {
+                    rest = &after[close + 2..];
+                    continue;
+                }
+            }
+            cleaned.push_str("{{");
+            rest = after;
+        }
+        cleaned.push_str(rest);
+        text = cleaned;
+    }
+    text
+}
+
+fn expand_docx_table_loops(
+    mut xml: String,
+    loops: &HashMap<String, Vec<HashMap<String, String>>>,
+) -> String {
+    for (array_key, items) in loops {
+        let open_tag = format!("{{{{#{}}}}}", array_key);
+        let close_tag = format!("{{{{/{}}}}}", array_key);
+        while let Some(open_pos) = xml.find(&open_tag) {
+            let Some(tr_start) = xml[..open_pos].rfind("<w:tr") else {
+                break;
+            };
+            let Some(close_rel) = xml[open_pos..].find(&close_tag) else {
+                break;
+            };
+            let close_pos = open_pos + close_rel;
+            let Some(tr_end_rel) = xml[close_pos..].find("</w:tr>") else {
+                break;
+            };
+            let tr_end = close_pos + tr_end_rel + 7;
+            let row_tpl = xml[tr_start..tr_end]
+                .replace(&open_tag, "")
+                .replace(&close_tag, "");
+            let mut expanded = String::new();
+            for item in items {
+                expanded.push_str(&replace_docx_placeholders(row_tpl.clone(), item, true));
+            }
+            xml.replace_range(tr_start..tr_end, &expanded);
+        }
+    }
+    xml
+}
+
+/// 若模板本身是 `.docx`，对 `word/document.xml` 等中的 `{占位符}` / `{{占位符}}` 及 `{#array}...{/array}` 做安全 XML 转义替换。
+pub fn render_docx_template_with_loops(
     template_bytes: &[u8],
     replacements: &HashMap<String, String>,
+    loops: &HashMap<String, Vec<HashMap<String, String>>>,
+    strip_unmatched: bool,
 ) -> Result<Vec<u8>, String> {
     let entries = read_zip_entries(template_bytes)?;
     let mut out = Vec::with_capacity(entries.len());
     for (path, data) in entries {
-        if path == "word/document.xml" || path.starts_with("word/header") || path.starts_with("word/footer") {
-            let mut text = String::from_utf8_lossy(&data).to_string();
-            for (k, v) in replacements {
-                let single = format!("{{{}}}", k);
-                let double = format!("{{{{{}}}}}", k);
-                let escaped = xml_escape(v);
-                text = text.replace(&double, &escaped).replace(&single, &escaped);
-            }
+        if path == "word/document.xml"
+            || path.starts_with("word/header")
+            || path.starts_with("word/footer")
+        {
+            let raw = String::from_utf8_lossy(&data).to_string();
+            let merged = merge_split_docx_runs(&raw);
+            let looped = if loops.is_empty() {
+                merged
+            } else {
+                expand_docx_table_loops(merged, loops)
+            };
+            let text = replace_docx_placeholders(looped, replacements, strip_unmatched);
             out.push(ZipEntryInput {
                 path,
                 data: text.into_bytes(),
@@ -1424,6 +1587,14 @@ pub fn render_docx_template_bytes(
         }
     }
     write_zip_bytes(&out)
+}
+
+/// 若模板本身是 `.docx`，对 `word/document.xml` 中的 `{占位符}` 做安全 XML 转义替换。
+pub fn render_docx_template_bytes(
+    template_bytes: &[u8],
+    replacements: &HashMap<String, String>,
+) -> Result<Vec<u8>, String> {
+    render_docx_template_with_loops(template_bytes, replacements, &HashMap::new(), false)
 }
 
 pub fn render_xlsx_template(

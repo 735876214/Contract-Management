@@ -254,7 +254,8 @@ impl LocalStore {
                     Some(p) => p,
                     None => continue,
                 },
-                None => String::new(),
+                // 无日期收领单不计入任何月度盘点/盈亏账期（与 TS labor-receiving.service.ts 一致）
+                None => continue,
             };
             let price_before_tax: Option<f64> = r.try_get("price_before_tax").ok().flatten();
 
@@ -275,7 +276,7 @@ impl LocalStore {
     ) -> HashMap<(String, String, String), f64> {
         let mut totals: HashMap<(String, String, String), (f64, f64)> = HashMap::new();
         for (p, bucket) in &agg.by_period {
-            if !p.is_empty() && p.as_str() > target_period {
+            if p.as_str() > target_period {
                 continue;
             }
             for (k, rec) in bucket {
@@ -300,11 +301,6 @@ impl LocalStore {
         let mut out = HashMap::new();
         if let Some(bucket) = agg.by_period.get(target_period) {
             for (k, rec) in bucket {
-                *out.entry(k.clone()).or_insert(0.0) += rec.received_qty;
-            }
-        }
-        if let Some(undated) = agg.by_period.get("") {
-            for (k, rec) in undated {
                 *out.entry(k.clone()).or_insert(0.0) += rec.received_qty;
             }
         }
@@ -640,11 +636,7 @@ impl LocalStore {
             let loss_rate = saved.and_then(|s| s.loss_rate);
 
             let net_qty = received_qty.and_then(|rec| calc_round(Some(rec - return_qty.unwrap_or(0.0)), 3));
-            let used_cum = if prev_cum == 0.0 && net_qty.is_none() {
-                None
-            } else {
-                calc_round(Some(prev_cum + net_qty.unwrap_or(0.0)), 3)
-            };
+            let used_cum = calc_round(Some(prev_cum + net_qty.unwrap_or(0.0)), 3);
             let actual_use = used_cum.and_then(|u| calc_round(Some(u - stock_take_qty.unwrap_or(0.0)), 3));
             let deduct_price = unit_price.map(|p| calc_round4(Some(p * 1.2)));
             let design_subtotal = design_qty_cum

@@ -779,8 +779,13 @@ impl LocalStore {
             ));
         }
         let next_status = match inv.status_code.as_deref() {
-            None | Some("WAIT_VERIFY") => "VERIFIED",
+            Some("WAIT_VERIFY") => "VERIFIED",
             Some(other) => other,
+            None => {
+                return Err(DomainError::BadRequest(
+                    "当前发票缺少状态，无法执行查验".into(),
+                ));
+            }
         };
         if inv.status_code.as_deref() != Some(next_status) {
             let now = now_ms();
@@ -1306,11 +1311,7 @@ impl LocalStore {
     }
 }
 
-pub fn recognize_invoice_bytes(file_name: &str, bytes: &[u8]) -> Value {
-    // 1. 搜索增值税二维码 payload: 01,10,<code?>,<no>,<amount>,<YYYYMMDD>
-    let text = String::from_utf8_lossy(bytes);
-    let mut parsed: Option<(Option<String>, String, Option<f64>, Option<String>)> = None;
-
+fn parse_vat_qr_payload(text: &str) -> Option<(Option<String>, String, Option<f64>, Option<String>)> {
     for candidate in text.split(|c: char| c == '\n' || c == '\r' || c == '\0') {
         if let Some(pos) = candidate.find("01,10,") {
             let sub = &candidate[pos..];
@@ -1333,11 +1334,52 @@ pub fn recognize_invoice_bytes(file_name: &str, bytes: &[u8]) -> Value {
                     } else {
                         None
                     };
-                    parsed = Some((code, no_raw.to_string(), amt, date));
-                    break;
+                    return Some((code, no_raw.to_string(), amt, date));
                 }
             }
         }
+    }
+    None
+}
+
+fn scan_qr_from_image_bytes(bytes: &[u8]) -> Option<String> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let luma = img.to_luma8();
+    let try_decode = |gray: &image::GrayImage| -> Option<String> {
+        let mut prepared = rqrr::PreparedImage::prepare(gray.clone());
+        let grids = prepared.detect_grids();
+        for grid in grids {
+            if let Ok((_meta, content)) = grid.decode() {
+                if !content.trim().is_empty() {
+                    return Some(content);
+                }
+            }
+        }
+        None
+    };
+    if let Some(c) = try_decode(&luma) {
+        return Some(c);
+    }
+    // 小图/模糊图尝试 2 倍放大后二次识别（对齐 TS 1.5x/2x 重试）
+    let (w, h) = (luma.width(), luma.height());
+    if w > 0 && h > 0 && w <= 2000 && h <= 2000 {
+        let scaled = image::imageops::resize(&luma, w * 2, h * 2, image::imageops::FilterType::Triangle);
+        if let Some(c) = try_decode(&scaled) {
+            return Some(c);
+        }
+    }
+    None
+}
+
+pub fn recognize_invoice_bytes(file_name: &str, bytes: &[u8]) -> Value {
+    // 1. 优先尝试图片（PNG/JPEG）像素解码 + 二维码识别；否则回退扫描原始文本字节中的 VAT 二维码载荷
+    let mut parsed: Option<(Option<String>, String, Option<f64>, Option<String>)> = None;
+    if let Some(qr_text) = scan_qr_from_image_bytes(bytes) {
+        parsed = parse_vat_qr_payload(&qr_text);
+    }
+    if parsed.is_none() {
+        let text = String::from_utf8_lossy(bytes);
+        parsed = parse_vat_qr_payload(&text);
     }
 
     // 2. 确定性文件名兜底解析：例如 "INV_26358871_1000.00.pdf" 或 "12345678.jpg"

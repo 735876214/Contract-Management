@@ -477,9 +477,7 @@ impl LocalStore {
         vars.insert("开累结算金额(元)".into(), settle_str.clone());
         vars.insert("开累付款金额(元)".into(), paid_str.clone());
         vars.insert("未付款金额(元)".into(), unpaid_str.clone());
-        if !pay_date_str.is_empty() {
-            vars.insert("付款时间".into(), pay_date_str);
-        }
+        vars.insert("付款时间".into(), pay_date_str);
         vars.insert("项目名称".into(), proj_name.clone());
         vars.insert("项目简称".into(), proj_abbr);
         vars.insert("项目编码".into(), proj_code);

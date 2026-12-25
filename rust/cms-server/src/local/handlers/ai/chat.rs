@@ -378,6 +378,7 @@ pub async fn get_chat_run_stream(
     tokio::spawn(async move {
         let mut last_event = String::new();
         let started = std::time::Instant::now();
+        let mut last_ping = std::time::Instant::now();
         loop {
             let events = get_run_events_from(&id, from).await;
             for ev in events {
@@ -386,6 +387,7 @@ pub async fn get_chat_run_stream(
                     return;
                 }
                 last_event = ev.event;
+                last_ping = std::time::Instant::now();
                 from += 1;
             }
 
@@ -431,6 +433,12 @@ pub async fn get_chat_run_stream(
                     &json!({ "message": "等待生成超时，请刷新页面查看结果" }),
                 ))));
                 break;
+            }
+            if last_ping.elapsed() >= std::time::Duration::from_secs(15) {
+                if tx.send(Ok(Bytes::from(": ping\n\n"))).is_err() {
+                    return;
+                }
+                last_ping = std::time::Instant::now();
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }

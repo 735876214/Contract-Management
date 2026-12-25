@@ -43,6 +43,8 @@ cms-s3 = { path = "../cms-s3" }
 cms-storage = { path = "../cms-storage" }
 bytes = "1"
 http-body-util = "0.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+rqrr = "0.10"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

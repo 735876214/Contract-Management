@@ -175,17 +175,43 @@ impl LocalStore {
             .map(|r| {
                 let ca: i64 = r.try_get("created_at").unwrap_or(0);
                 let ua: i64 = r.try_get("updated_at").unwrap_or(0);
+                let qty: Option<f64> = r.try_get("qty").ok().flatten();
+                let price_before_tax: Option<f64> = r.try_get("price_before_tax").ok().flatten();
+                let tax_rate_pct: Option<f64> = r
+                    .try_get::<Option<f64>, _>("tax_rate_pct")
+                    .ok()
+                    .flatten()
+                    .or(c.tax_rate_pct);
+                let price_with_tax: Option<f64> = r
+                    .try_get::<Option<f64>, _>("price_with_tax")
+                    .ok()
+                    .flatten()
+                    .or_else(|| {
+                        match (price_before_tax, tax_rate_pct) {
+                            (Some(p), Some(tr)) => calc_price_with_tax_opt(Some(p), Some(tr)),
+                            (Some(p), None) => Some(p),
+                            _ => None,
+                        }
+                    });
+                let total_with_tax: Option<f64> = r
+                    .try_get::<Option<f64>, _>("total_with_tax")
+                    .ok()
+                    .flatten()
+                    .or_else(|| match (qty, price_with_tax) {
+                        (Some(q), Some(p)) => calc_total_with_tax_opt(Some(p), Some(q), 2),
+                        _ => None,
+                    });
                 ContractDraftMaterial {
                     id: r.try_get("id").unwrap_or_default(),
                     contract_id: r.try_get("contract_id").unwrap_or_default(),
                     material_base_id: r.try_get("material_base_id").unwrap_or_default(),
                     seq_no: r.try_get("seq_no").ok().flatten(),
                     unit: r.try_get("unit").ok().flatten(),
-                    qty: r.try_get("qty").ok().flatten(),
-                    price_before_tax: r.try_get("price_before_tax").ok().flatten(),
-                    tax_rate_pct: r.try_get("tax_rate_pct").ok().flatten(),
-                    price_with_tax: r.try_get("price_with_tax").ok().flatten(),
-                    total_with_tax: r.try_get("total_with_tax").ok().flatten(),
+                    qty,
+                    price_before_tax,
+                    tax_rate_pct,
+                    price_with_tax,
+                    total_with_tax,
                     remark: r.try_get("remark").ok().flatten(),
                     sort_order: r.try_get("sort_order").unwrap_or(0),
                     created_at: fmt_ms(ca),
@@ -553,6 +579,10 @@ impl LocalStore {
         .await
         .map_err(db_err)?;
         tx.commit().await.map_err(db_err)?;
+
+        if let Some(ref tid) = c.task_id {
+            let _ = self.sync_contract_status(tid).await;
+        }
 
         let mut resp = json!({
             "pushed": drafts.len(),

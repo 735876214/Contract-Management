@@ -1,8 +1,8 @@
 //! 单据/公文模板管理 + 付款手续单套打输出（6 endpoints）。
 
 use super::{
-    authenticate_local, encode_rfc5987_disposition, optional_project_id_header, raw_file_response,
-    require_permission, require_project_id,
+    authenticate_local, encode_rfc5987_disposition, optional_project_id, optional_project_id_header,
+    raw_file_response, require_permission, require_project_id,
 };
 use crate::auth::{request_id_from_headers, ApiError, AuthUser};
 use crate::local::store::LocalStore;
@@ -70,7 +70,7 @@ pub async fn list_doc_templates(
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::GET).await?;
     require_permission(&auth, &["template:view"], rid.clone())?;
-    let pid = require_project_id(
+    let pid = optional_project_id(
         &state.store,
         &auth,
         &headers,
@@ -82,10 +82,11 @@ pub async fn list_doc_templates(
         "categoryCode": query.get("categoryCode"),
         "category": query.get("category"),
         "keyword": query.get("keyword"),
+        "status": query.get("status"),
     });
     let list = state
         .store
-        .list_doc_templates(Some(&pid), &q)
+        .list_doc_templates(pid.as_deref(), &q)
         .await
         .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(json!(list), rid)))
@@ -134,7 +135,7 @@ pub async fn create_doc_template(
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::POST).await?;
     require_permission(&auth, &["template:edit"], rid.clone())?;
-    let pid = require_project_id(
+    let pid = optional_project_id(
         &state.store,
         &auth,
         &headers,
@@ -143,9 +144,8 @@ pub async fn create_doc_template(
     )
     .await?;
     if let Some(obj) = body.as_object_mut() {
-        if !obj.contains_key("projectId") {
-            obj.insert("projectId".into(), json!(pid));
-        }
+        obj.entry("projectId".to_string())
+            .or_insert_with(|| pid.map(Value::String).unwrap_or(Value::Null));
     }
     let created = state
         .store

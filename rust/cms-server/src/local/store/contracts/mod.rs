@@ -86,11 +86,11 @@ fn resolve_effective_pay_ratio(
     custom_ratio: Option<f64>,
 ) -> Option<f64> {
     if exec_status == Some("DONE_SETTLED") {
-        return Some(100.0);
+        return Some(1.0);
     }
     match payment_mode {
-        Some("100") | Some("3382") => Some(100.0),
-        Some("M65_1") | Some("M65_3") => Some(65.0),
+        Some("100") | Some("3382") => Some(1.0),
+        Some("M65_1") | Some("M65_3") => Some(0.65),
         _ => custom_ratio.filter(|r| r.is_finite() && *r > 0.0),
     }
 }

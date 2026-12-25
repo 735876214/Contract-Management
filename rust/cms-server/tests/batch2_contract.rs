@@ -1073,7 +1073,7 @@ async fn settlement_and_final_settlement_chain() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(fs_att["data"]["statusCode"], "SETTLED");
 
-    // Contract execStatus == DONE_SETTLED and currentPayRatio == 100
+    // Contract execStatus == DONE_SETTLED and currentPayRatio == 1.0
     let (st, con_after) = api_call(
         &app,
         "GET",
@@ -1085,7 +1085,7 @@ async fn settlement_and_final_settlement_chain() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(con_after["data"]["execStatus"], "DONE_SETTLED");
-    assert_eq!(con_after["data"]["ext"]["currentPayRatio"], 100.0);
+    assert_eq!(con_after["data"]["ext"]["currentPayRatio"], 1.0);
 
     let (st, fs_xlsx) = api_bytes(
         &app,

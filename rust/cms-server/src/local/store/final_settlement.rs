@@ -176,7 +176,7 @@ impl LocalStore {
     }
 
     async fn build_final_doc_number(&self, project_id: &str, include_self: bool) -> DomainResult<String> {
-        let now = Local::now();
+        let now = Utc::now();
         let year = now.year();
         let year_start_ms = chrono::NaiveDate::from_ymd_opt(year, 1, 1)
             .and_then(|d| d.and_hms_opt(0, 0, 0))

@@ -295,14 +295,14 @@ impl LocalStore {
                 version, synced, deleted, created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
             ON CONFLICT(task_id) DO UPDATE SET
-                framework_intro = COALESCE(excluded.framework_intro, framework_explanations.framework_intro),
-                negotiation = COALESCE(excluded.negotiation, framework_explanations.negotiation),
-                inquiry_rows = COALESCE(excluded.inquiry_rows, framework_explanations.inquiry_rows),
-                price_compare_rows = COALESCE(excluded.price_compare_rows, framework_explanations.price_compare_rows),
-                execution = COALESCE(excluded.execution, framework_explanations.execution),
-                cost_rows = COALESCE(excluded.cost_rows, framework_explanations.cost_rows),
-                attachments = COALESCE(excluded.attachments, framework_explanations.attachments),
-                reference_suppliers = COALESCE(excluded.reference_suppliers, framework_explanations.reference_suppliers),
+                framework_intro = CASE WHEN ? THEN excluded.framework_intro ELSE framework_explanations.framework_intro END,
+                negotiation = CASE WHEN ? THEN excluded.negotiation ELSE framework_explanations.negotiation END,
+                inquiry_rows = CASE WHEN ? THEN excluded.inquiry_rows ELSE framework_explanations.inquiry_rows END,
+                price_compare_rows = CASE WHEN ? THEN excluded.price_compare_rows ELSE framework_explanations.price_compare_rows END,
+                execution = CASE WHEN ? THEN excluded.execution ELSE framework_explanations.execution END,
+                cost_rows = CASE WHEN ? THEN excluded.cost_rows ELSE framework_explanations.cost_rows END,
+                attachments = CASE WHEN ? THEN excluded.attachments ELSE framework_explanations.attachments END,
+                reference_suppliers = CASE WHEN ? THEN excluded.reference_suppliers ELSE framework_explanations.reference_suppliers END,
                 version = framework_explanations.version + 1,
                 synced = 0,
                 updated_at = excluded.updated_at"#,
@@ -320,6 +320,14 @@ impl LocalStore {
         .bind(dump("referenceSuppliers"))
         .bind(now)
         .bind(now)
+        .bind(input.get("frameworkIntro").is_some())
+        .bind(input.get("negotiation").is_some())
+        .bind(input.get("inquiryRows").is_some())
+        .bind(input.get("priceCompareRows").is_some())
+        .bind(input.get("execution").is_some())
+        .bind(input.get("costRows").is_some())
+        .bind(input.get("attachments").is_some())
+        .bind(input.get("referenceSuppliers").is_some())
         .execute(&self.pool)
         .await
         .map_err(db_err)?;
@@ -464,18 +472,18 @@ impl LocalStore {
                 version, synced, deleted, created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
             ON CONFLICT(task_id) DO UPDATE SET
-                meeting_time = COALESCE(excluded.meeting_time, pre_meeting_minutes.meeting_time),
-                content = COALESCE(excluded.content, pre_meeting_minutes.content),
-                host = COALESCE(excluded.host, pre_meeting_minutes.host),
-                attendees = COALESCE(excluded.attendees, pre_meeting_minutes.attendees),
-                writer = COALESCE(excluded.writer, pre_meeting_minutes.writer),
-                reviewer = COALESCE(excluded.reviewer, pre_meeting_minutes.reviewer),
-                purchase_items = COALESCE(excluded.purchase_items, pre_meeting_minutes.purchase_items),
-                tech_quality = COALESCE(excluded.tech_quality, pre_meeting_minutes.tech_quality),
-                acceptance = COALESCE(excluded.acceptance, pre_meeting_minutes.acceptance),
-                payment_terms = COALESCE(excluded.payment_terms, pre_meeting_minutes.payment_terms),
-                cost_rows = COALESCE(excluded.cost_rows, pre_meeting_minutes.cost_rows),
-                inquiry_sheets = COALESCE(excluded.inquiry_sheets, pre_meeting_minutes.inquiry_sheets),
+                meeting_time = CASE WHEN ? THEN excluded.meeting_time ELSE pre_meeting_minutes.meeting_time END,
+                content = CASE WHEN ? THEN excluded.content ELSE pre_meeting_minutes.content END,
+                host = CASE WHEN ? THEN excluded.host ELSE pre_meeting_minutes.host END,
+                attendees = CASE WHEN ? THEN excluded.attendees ELSE pre_meeting_minutes.attendees END,
+                writer = CASE WHEN ? THEN excluded.writer ELSE pre_meeting_minutes.writer END,
+                reviewer = CASE WHEN ? THEN excluded.reviewer ELSE pre_meeting_minutes.reviewer END,
+                purchase_items = CASE WHEN ? THEN excluded.purchase_items ELSE pre_meeting_minutes.purchase_items END,
+                tech_quality = CASE WHEN ? THEN excluded.tech_quality ELSE pre_meeting_minutes.tech_quality END,
+                acceptance = CASE WHEN ? THEN excluded.acceptance ELSE pre_meeting_minutes.acceptance END,
+                payment_terms = CASE WHEN ? THEN excluded.payment_terms ELSE pre_meeting_minutes.payment_terms END,
+                cost_rows = CASE WHEN ? THEN excluded.cost_rows ELSE pre_meeting_minutes.cost_rows END,
+                inquiry_sheets = CASE WHEN ? THEN excluded.inquiry_sheets ELSE pre_meeting_minutes.inquiry_sheets END,
                 version = pre_meeting_minutes.version + 1,
                 synced = 0,
                 updated_at = excluded.updated_at"#,
@@ -497,6 +505,18 @@ impl LocalStore {
         .bind(dump("inquirySheets"))
         .bind(now)
         .bind(now)
+        .bind(input.get("meetingTime").is_some())
+        .bind(input.get("content").is_some())
+        .bind(input.get("host").is_some())
+        .bind(input.get("attendees").is_some())
+        .bind(input.get("writer").is_some())
+        .bind(input.get("reviewer").is_some())
+        .bind(input.get("purchaseItems").is_some())
+        .bind(input.get("techQuality").is_some())
+        .bind(input.get("acceptance").is_some())
+        .bind(input.get("paymentTerms").is_some())
+        .bind(input.get("costRows").is_some())
+        .bind(input.get("inquirySheets").is_some())
         .execute(&self.pool)
         .await
         .map_err(db_err)?;

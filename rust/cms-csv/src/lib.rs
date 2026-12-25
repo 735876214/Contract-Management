@@ -95,6 +95,58 @@ pub fn parse_csv_rows(text: &str) -> Vec<Vec<String>> {
     rows
 }
 
+fn is_plain_number(raw: &str) -> bool {
+    let s = raw.strip_prefix('+').or_else(|| raw.strip_prefix('-')).unwrap_or(raw);
+    if s.is_empty() {
+        return false;
+    }
+    let mut parts = s.split('.');
+    let int_part = parts.next().unwrap_or("");
+    if int_part.is_empty() || !int_part.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    match parts.next() {
+        None => true,
+        Some(frac) => !frac.is_empty() && frac.chars().all(|c| c.is_ascii_digit()) && parts.next().is_none(),
+    }
+}
+
+/// CSV 单元格转义 + 公式注入防护（对齐 TS `csv.ts::csvCell`）。
+pub fn csv_cell(value: &str) -> String {
+    let starts_formula = matches!(
+        value.chars().next(),
+        Some('=' | '+' | '-' | '@' | '\t' | '\r')
+    );
+    let guarded = if starts_formula && !is_plain_number(value) {
+        format!("'{}", value)
+    } else {
+        value.to_string()
+    };
+    if guarded.chars().any(|c| matches!(c, '"' | ',' | '\n' | '\r')) {
+        format!("\"{}\"", guarded.replace('"', "\"\""))
+    } else {
+        guarded
+    }
+}
+
+/// 将二维字符串数组拼成 CSV 文本（不含 BOM，CRLF 行分隔）。
+pub fn to_csv<R, C>(rows: &[R]) -> String
+where
+    R: AsRef<[C]>,
+    C: AsRef<str>,
+{
+    rows.iter()
+        .map(|cols| {
+            cols.as_ref()
+                .iter()
+                .map(|c| csv_cell(c.as_ref()))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .collect::<Vec<_>>()
+        .join("\r\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

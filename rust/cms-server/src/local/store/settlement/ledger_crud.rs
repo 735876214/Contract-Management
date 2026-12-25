@@ -181,10 +181,41 @@ impl LocalStore {
             old.settle_month.clone()
         };
         let new_contract = if data.get("contractId").is_some() {
-            opt_str(data, "contractId").filter(|s| !s.is_empty())
+            let nc = opt_str(data, "contractId").filter(|s| !s.is_empty());
+            if let Some(ref cid) = nc {
+                let exists: Option<String> = sqlx::query_scalar(
+                    "SELECT id FROM contracts WHERE id = ? AND project_id = ? AND deleted = 0",
+                )
+                .bind(cid)
+                .bind(project_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(db_err)?;
+                if exists.is_none() {
+                    return Err(DomainError::BadRequest("关联合同不存在或不属于当前项目".into()));
+                }
+            }
+            nc
         } else {
             old.contract_id.clone()
         };
+        if new_contract != old.contract_id || new_month != old.settle_month {
+            if let (Some(ref cid), Some(ref sm)) = (&new_contract, &new_month) {
+                let dup: Option<String> = sqlx::query_scalar(
+                    "SELECT id FROM settlement_ledgers WHERE project_id = ? AND contract_id = ? AND settle_month = ? AND id <> ? AND deleted = 0 LIMIT 1",
+                )
+                .bind(project_id)
+                .bind(cid)
+                .bind(sm)
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(db_err)?;
+                if dup.is_some() {
+                    return Err(DomainError::Conflict(format!("该合同在 {} 已存在结算台账记录", sm)));
+                }
+            }
+        }
 
         let res = sqlx::query(
             "UPDATE settlement_ledgers SET contract_id = ?, settle_month = ?, year_settle_income = ?, cum_settle_income = ?, is_on_account = ?, remark = ?, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND version = ?",
@@ -204,6 +235,16 @@ impl LocalStore {
 
         if res.rows_affected() == 0 {
             return Err(DomainError::Conflict("数据已被其他用户修改，请刷新后重试".into()));
+        }
+        if old.settlement_id.is_none() && (new_contract != old.contract_id || new_month != old.settle_month) {
+            if let Some(ref cid) = new_contract {
+                let _ = self.b2_sync_ledger_by_contract(cid).await;
+            }
+            if old.contract_id.is_some() && old.contract_id != new_contract {
+                if let Some(ref ocid) = old.contract_id {
+                    let _ = self.b2_sync_ledger_by_contract(ocid).await;
+                }
+            }
         }
         self.get_settlement_ledger(id, Some(project_id))
             .await?
@@ -460,8 +501,9 @@ impl LocalStore {
                 self.assert_contract_writable(opt_str(payload, "contractId").as_deref(), "导入结算台账")
                     .await?;
                 sqlx::query(
-                    "UPDATE settlement_ledgers SET year_settle_income = ?, cum_settle_income = ?, is_on_account = ?, remark = ?, version = version + 1, synced = 0, updated_at = ? WHERE id = ?",
+                    "UPDATE settlement_ledgers SET month_invoice_amount = COALESCE(?, month_invoice_amount), year_settle_income = ?, cum_settle_income = ?, is_on_account = ?, remark = ?, version = version + 1, synced = 0, updated_at = ? WHERE id = ?",
                 )
+                .bind(json_num(payload.get("monthInvoiceAmount")))
                 .bind(json_num(payload.get("yearSettleIncome")))
                 .bind(json_num(payload.get("cumSettleIncome")))
                 .bind(opt_str(payload, "isOnAccount"))

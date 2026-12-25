@@ -127,11 +127,14 @@ impl LocalStore {
         }
         if source_code.is_some() {
             conds.push("a.source_code = ?".to_string());
-        } else if let Some(ref dir) = direction {
+        }
+        if let Some(ref dir) = direction {
             if dir.eq_ignore_ascii_case("IN") {
                 conds.push("a.source_code IN ('PURCHASE','TRANSFER_IN')".to_string());
             } else if dir.eq_ignore_ascii_case("OUT") {
                 conds.push("a.source_code IN ('TRANSFER_OUT','DISPOSE_SALE','DISPOSE_RENT')".to_string());
+            } else if dir.eq_ignore_ascii_case("FEE") {
+                conds.push("a.source_code IN ('TRANSFER_IN_FEE','MAINTENANCE')".to_string());
             }
         }
         if cat_l1.is_some() {
@@ -469,7 +472,8 @@ impl LocalStore {
         let start_ms = start_date
             .and_then(|s| parse_date_ms(Some(&json!(s))).ok().flatten());
         let end_ms = end_date
-            .and_then(|s| parse_date_ms(Some(&json!(s))).ok().flatten());
+            .and_then(|s| parse_date_ms(Some(&json!(s))).ok().flatten())
+            .map(|ms| if ms % 86_400_000 == 0 { ms + 86_399_999 } else { ms });
 
         let rows = sqlx::query(
             "SELECT source_code, qty, total_amount, date, created_at FROM asset_ledgers WHERE project_id = ? AND deleted = 0",
@@ -484,6 +488,8 @@ impl LocalStore {
         let mut out_qty = 0.0_f64;
         let mut out_amount = 0.0_f64;
         let mut fee_amount = 0.0_f64;
+        let mut unknown_qty = 0.0_f64;
+        let mut unknown_amount = 0.0_f64;
         let mut by_source: HashMap<String, (f64, f64)> = HashMap::new();
 
         for r in rows {
@@ -529,15 +535,25 @@ impl LocalStore {
                 "TRANSFER_IN_FEE" | "MAINTENANCE" => {
                     fee_amount += amt;
                 }
-                _ => {}
+                _ => {
+                    unknown_qty += qty;
+                    unknown_amount += amt;
+                }
             }
         }
 
         let sources: Vec<Value> = by_source
             .into_iter()
             .map(|(k, (q, a))| {
+                let dir = match k.as_str() {
+                    "PURCHASE" | "TRANSFER_IN" => "IN",
+                    "TRANSFER_OUT" | "DISPOSE_SALE" | "DISPOSE_RENT" => "OUT",
+                    "TRANSFER_IN_FEE" | "MAINTENANCE" => "FEE",
+                    _ => "UNKNOWN",
+                };
                 json!({
                     "sourceCode": k,
+                    "direction": dir,
                     "qty": calc_round2(Some(q)),
                     "totalAmount": calc_round2(Some(a)),
                 })
@@ -552,6 +568,8 @@ impl LocalStore {
             "outAmount": calc_round2(Some(out_amount)),
             "netQty": calc_round2(Some(in_qty - out_qty)),
             "feeAmount": calc_round2(Some(fee_amount)),
+            "unknownQty": calc_round2(Some(unknown_qty)),
+            "unknownAmount": calc_round2(Some(unknown_amount)),
             "bySource": sources,
             "startDate": start_date,
             "endDate": end_date,

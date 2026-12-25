@@ -57,7 +57,7 @@ impl McpServer {
                 let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
                 Ok(tools::call_tool(&self.client, name, &args).await)
             }
-            "resources/list" => Ok(tools::list_resources_value()),
+            "resources/list" => Ok(tools::list_resources_with_dicts(&self.client).await),
             "resources/templates/list" => Ok(tools::list_resource_templates_value()),
             "resources/read" => {
                 let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
@@ -216,13 +216,18 @@ async fn mcp_http_handler(
         }
     }
     if !st.expected_token.is_empty() {
-        let ok = headers
+        let bearer_ok = headers
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.strip_prefix("Bearer "))
             .map(|t| t.trim() == st.expected_token)
             .unwrap_or(false);
-        if !ok {
+        let x_mcp_ok = headers
+            .get("x-mcp-token")
+            .and_then(|v| v.to_str().ok())
+            .map(|t| t.trim() == st.expected_token)
+            .unwrap_or(false);
+        if !bearer_ok && !x_mcp_ok {
             return (
                 StatusCode::UNAUTHORIZED,
                 [(header::WWW_AUTHENTICATE, "Bearer")],

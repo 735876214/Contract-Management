@@ -24,6 +24,22 @@ fn map_domain_err(e: DomainError, rid: Option<String>) -> ApiError {
     }
 }
 
+async fn resolve_scope_project_id(
+    state: &LocalState,
+    auth: &crate::auth::AuthUser,
+    headers: &HeaderMap,
+    query_pid: Option<&str>,
+    rid: Option<String>,
+) -> Result<Option<String>, ApiError> {
+    if state.store.supplier_share_scope().await == "PROJECT" {
+        Ok(Some(
+            require_project_id(&state.store, auth, headers, query_pid, rid).await?,
+        ))
+    } else {
+        optional_project_id(&state.store, auth, headers, query_pid, rid).await
+    }
+}
+
 pub async fn list(
     State(state): State<LocalState>,
     headers: HeaderMap,
@@ -32,8 +48,8 @@ pub async fn list(
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::GET).await?;
     require_permission(&auth, &["other-project:view"], rid.clone())?;
-    let project_id = require_project_id(
-        &state.store,
+    let project_id = resolve_scope_project_id(
+        &state,
         &auth,
         &headers,
         query.get("projectId").map(|s| s.as_str()),
@@ -50,11 +66,15 @@ pub async fn list(
         .get("status")
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-        .and_then(|s| s.parse::<i64>().ok());
+        .and_then(|s| match s.to_ascii_lowercase().as_str() {
+            "1" | "true" | "启用" => Some(1),
+            "0" | "false" | "停用" => Some(0),
+            _ => s.parse::<i64>().ok(),
+        });
     let (list, total) = state
         .store
         .list_other_projects(
-            Some(&project_id),
+            project_id.as_deref(),
             query.get("keyword").map(|s| s.as_str()),
             status,
             page.page,
@@ -76,8 +96,8 @@ pub async fn options(
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::GET).await?;
     require_permission(&auth, &["other-project:view", "receipt:edit"], rid.clone())?;
-    let project_id = require_project_id(
-        &state.store,
+    let project_id = resolve_scope_project_id(
+        &state,
         &auth,
         &headers,
         query.get("projectId").map(|s| s.as_str()),
@@ -87,7 +107,7 @@ pub async fn options(
     let list = state
         .store
         .other_project_options(
-            Some(&project_id),
+            project_id.as_deref(),
             query.get("keyword").map(|s| s.as_str()),
         )
         .await
@@ -104,8 +124,8 @@ pub async fn export(
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::GET).await?;
     require_permission(&auth, &["other-project:view"], rid.clone())?;
-    let project_id = require_project_id(
-        &state.store,
+    let project_id = resolve_scope_project_id(
+        &state,
         &auth,
         &headers,
         query.get("projectId").map(|s| s.as_str()),
@@ -114,7 +134,7 @@ pub async fn export(
     .await?;
     let bytes = state
         .store
-        .export_other_projects(Some(&project_id))
+        .export_other_projects(project_id.as_deref())
         .await
         .map_err(|e| map_domain_err(e, rid.clone()))?;
     Ok(raw_download_response(bytes, "other-projects.xlsx", XLSX_MIME))
@@ -171,8 +191,8 @@ pub async fn create(
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::POST).await?;
     require_permission(&auth, &["other-project:edit"], rid.clone())?;
-    let project_id = require_project_id(
-        &state.store,
+    let project_id = resolve_scope_project_id(
+        &state,
         &auth,
         &headers,
         query.get("projectId").map(|s| s.as_str()),
@@ -181,7 +201,7 @@ pub async fn create(
     .await?;
     let created = state
         .store
-        .create_other_project(&body, Some(&project_id))
+        .create_other_project(&body, project_id.as_deref())
         .await
         .map_err(|e| map_domain_err(e, rid.clone()))?;
     let v = serde_json::to_value(created).map_err(|e| ApiError::internal(e.to_string(), rid.clone()))?;
@@ -275,8 +295,8 @@ pub async fn import(
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::POST).await?;
     require_permission(&auth, &["other-project:edit"], rid.clone())?;
-    let project_id = require_project_id(
-        &state.store,
+    let project_id = resolve_scope_project_id(
+        &state,
         &auth,
         &headers,
         query.get("projectId").map(|s| s.as_str()),
@@ -291,7 +311,7 @@ pub async fn import(
     };
     let outcome = state
         .store
-        .import_other_projects(&bytes, &file_name, Some(&project_id), false)
+        .import_other_projects(&bytes, &file_name, project_id.as_deref(), false)
         .await
         .map_err(|e| map_domain_err(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(outcome, rid)))
@@ -306,8 +326,8 @@ pub async fn import_validate(
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::POST).await?;
     require_permission(&auth, &["other-project:edit"], rid.clone())?;
-    let project_id = require_project_id(
-        &state.store,
+    let project_id = resolve_scope_project_id(
+        &state,
         &auth,
         &headers,
         query.get("projectId").map(|s| s.as_str()),
@@ -322,7 +342,7 @@ pub async fn import_validate(
     };
     let outcome = state
         .store
-        .import_other_projects(&bytes, &file_name, Some(&project_id), true)
+        .import_other_projects(&bytes, &file_name, project_id.as_deref(), true)
         .await
         .map_err(|e| map_domain_err(e, rid.clone()))?;
     Ok(Json(ApiResponse::ok_with_request_id(outcome, rid)))

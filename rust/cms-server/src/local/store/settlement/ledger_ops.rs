@@ -106,10 +106,60 @@ impl LocalStore {
                 period_of.entry(k).or_insert(sid);
             }
         }
+        let now = now_ms();
+        // Unlink stale invoices whose period no longer matches their linked settlement
+        let linked_invs = sqlx::query(
+            "SELECT id, settlement_id, settle_period, invoice_date FROM invoices WHERE contract_id = ? AND settlement_id IS NOT NULL AND deleted = 0",
+        )
+        .bind(contract_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+        for inv in linked_invs {
+            let iid: String = inv.try_get("id").unwrap_or_default();
+            let cur_sid: String = inv.try_get("settlement_id").unwrap_or_default();
+            let sp: Option<String> = inv.try_get("settle_period").ok().flatten();
+            let idate: Option<String> = inv.try_get("invoice_date").ok().flatten();
+            let expected_sid = period_month_key(sp.as_deref())
+                .or_else(|| period_key_of(start_day, idate.as_deref()))
+                .and_then(|k| period_of.get(&k).cloned());
+            if expected_sid.as_deref() != Some(cur_sid.as_str()) {
+                sqlx::query("UPDATE invoices SET settlement_id = ?, version = version + 1, synced = 0, updated_at = ? WHERE id = ?")
+                    .bind(expected_sid)
+                    .bind(now)
+                    .bind(&iid)
+                    .execute(&self.pool)
+                    .await
+                    .map_err(db_err)?;
+            }
+        }
+        // Unlink stale receipt orders whose period no longer matches their linked settlement
+        let linked_ros = sqlx::query(
+            "SELECT id, settlement_id, order_date FROM receipt_orders WHERE material_contract_id = ? AND settlement_id IS NOT NULL AND deleted = 0",
+        )
+        .bind(contract_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+        for ro in linked_ros {
+            let rid: String = ro.try_get("id").unwrap_or_default();
+            let cur_sid: String = ro.try_get("settlement_id").unwrap_or_default();
+            let od: Option<String> = ro.try_get("order_date").ok().flatten();
+            let expected_sid = period_key_of(start_day, od.as_deref())
+                .and_then(|k| period_of.get(&k).cloned());
+            if expected_sid.as_deref() != Some(cur_sid.as_str()) {
+                sqlx::query("UPDATE receipt_orders SET settlement_id = ?, version = version + 1, synced = 0, updated_at = ? WHERE id = ?")
+                    .bind(expected_sid)
+                    .bind(now)
+                    .bind(&rid)
+                    .execute(&self.pool)
+                    .await
+                    .map_err(db_err)?;
+            }
+        }
         if period_of.is_empty() {
             return Ok(());
         }
-        let now = now_ms();
         // Link orphan invoices
         let invs = sqlx::query(
             "SELECT id, settle_period, invoice_date FROM invoices WHERE contract_id = ? AND settlement_id IS NULL AND deleted = 0 AND (status_code IS NULL OR status_code NOT IN ('CANCELLED', 'RED'))",

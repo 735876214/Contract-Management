@@ -331,7 +331,7 @@ pub async fn file_session(
     if let Some(t) = tok {
         res.headers_mut().insert(
             header::SET_COOKIE,
-            cookie_header(Some(&t), "/api/files", secure),
+            cookie_header(Some(&t), "/", secure),
         );
     }
     Ok(res)
@@ -383,6 +383,36 @@ pub async fn change_password(
     if body.new_password.len() < 8 || !has_letter || !has_digit {
         return Err(ApiError::bad_request(
             "新密码长度不能少于 8 位（且需同时包含字母和数字）",
+            rid,
+        ));
+    }
+    if body.new_password.len() > 128 {
+        return Err(ApiError::bad_request("新密码长度不能超过 128 位", rid));
+    }
+    const WEAK_PASSWORDS: &[&str] = &[
+        "admin123",
+        "admin1234",
+        "admin@123",
+        "administrator",
+        "password",
+        "password1",
+        "password123",
+        "passw0rd",
+        "qwerty123",
+        "qwertyuiop",
+        "abc12345",
+        "abcd1234",
+        "a1234567",
+        "12345678",
+        "123456789",
+        "cms12345",
+        "welcome1",
+        "letmein1",
+    ];
+    let lower_pwd = body.new_password.to_ascii_lowercase();
+    if WEAK_PASSWORDS.contains(&lower_pwd.as_str()) {
+        return Err(ApiError::bad_request(
+            "这是常见弱口令，请换一个（如「项目缩写 + 随机数字」）",
             rid,
         ));
     }

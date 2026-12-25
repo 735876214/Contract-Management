@@ -17,6 +17,22 @@ pub fn list_resources_value() -> Value {
     json!({ "resources": v["resources"] })
 }
 
+pub async fn list_resources_with_dicts(client: &CmsClient) -> Value {
+    let mut base = list_resources_value();
+    let codes = client.dict_types("resources/list").await;
+    if let Some(arr) = base.get_mut("resources").and_then(|r| r.as_array_mut()) {
+        for code in codes {
+            arr.push(json!({
+                "uri": format!("cms://dict/{}", code),
+                "name": format!("dict:{}", code),
+                "description": format!("数据字典 {} 选项", code),
+                "mimeType": "application/json",
+            }));
+        }
+    }
+    base
+}
+
 pub fn list_resource_templates_value() -> Value {
     let v: Value = serde_json::from_str(GOLDEN_JSON).expect("valid golden json");
     json!({ "resourceTemplates": v["resourceTemplates"] })

@@ -6,15 +6,17 @@ impl LocalStore {
         conn: &mut SqliteConnection,
         entity_type: &str,
         entity_id: &str,
+        project_id: &str,
     ) -> Option<(Value, i64, i64, bool)> {
         let tbl = norm_table(entity_type)?;
         let lower = entity_type.trim().to_ascii_lowercase();
         match lower.as_str() {
             "contract" | "contracts" => {
                 let row = sqlx::query(
-                    "SELECT id, project_id, COALESCE(code, contract_code) AS code, name, status, version, updated_at, (archived_at IS NOT NULL AND TRIM(CAST(archived_at AS TEXT)) <> '') AS is_archived FROM contracts WHERE id = ? AND deleted = 0",
+                    "SELECT id, project_id, COALESCE(code, contract_code) AS code, name, status, version, updated_at, (archived_at IS NOT NULL AND TRIM(CAST(archived_at AS TEXT)) <> '') AS is_archived FROM contracts WHERE id = ? AND project_id = ? AND deleted = 0",
                 )
                 .bind(entity_id)
+                .bind(project_id)
                 .fetch_optional(&mut *conn)
                 .await
                 .ok()
@@ -35,9 +37,10 @@ impl LocalStore {
             }
             "receiptorder" | "receipt_order" | "receipt_orders" => {
                 let row = sqlx::query(
-                    "SELECT id, project_id, material_contract_id, status, version, updated_at FROM receipt_orders WHERE id = ? AND deleted = 0",
+                    "SELECT id, project_id, material_contract_id, status, version, updated_at FROM receipt_orders WHERE id = ? AND project_id = ? AND deleted = 0",
                 )
                 .bind(entity_id)
+                .bind(project_id)
                 .fetch_optional(&mut *conn)
                 .await
                 .ok()
@@ -66,11 +69,12 @@ impl LocalStore {
             | "repaymentagreement" | "repayment_agreement" | "repayment_agreements"
             | "dailyreport" | "daily_report" | "daily_reports" => {
                 let sql = format!(
-                    "SELECT id, project_id, contract_id, version, updated_at FROM {} WHERE id = ? AND deleted = 0",
+                    "SELECT id, project_id, contract_id, version, updated_at FROM {} WHERE id = ? AND project_id = ? AND deleted = 0",
                     tbl
                 );
                 let row = sqlx::query(&sql)
                     .bind(entity_id)
+                    .bind(project_id)
                     .fetch_optional(&mut *conn)
                     .await
                     .ok()
@@ -92,13 +96,145 @@ impl LocalStore {
                     archived,
                 ))
             }
-            _ => {
+            "project" | "projects" => {
+                if entity_id != project_id {
+                    return None;
+                }
+                let row = sqlx::query(
+                    "SELECT id, version, updated_at FROM projects WHERE id = ? AND deleted = 0",
+                )
+                .bind(entity_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .ok()
+                .flatten()?;
+                let ver: i64 = row.try_get("version").unwrap_or(0);
+                let upd: i64 = row.try_get("updated_at").unwrap_or(0);
+                Some((
+                    json!({ "id": entity_id, "version": ver, "updatedAt": fmt_ms(upd) }),
+                    ver,
+                    upd,
+                    false,
+                ))
+            }
+            "supplier" | "suppliers" | "subcontractor" | "subcontractors"
+            | "otherproject" | "other_project" | "other_projects"
+            | "contracttemplate" | "contract_template" | "contract_templates" => {
+                let sql = format!(
+                    "SELECT id, version, updated_at FROM {} WHERE id = ? AND (project_id IS NULL OR project_id = ?) AND deleted = 0",
+                    tbl
+                );
+                let row = sqlx::query(&sql)
+                    .bind(entity_id)
+                    .bind(project_id)
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .ok()
+                    .flatten()?;
+                let ver: i64 = row.try_get("version").unwrap_or(0);
+                let upd: i64 = row.try_get("updated_at").unwrap_or(0);
+                Some((
+                    json!({ "id": entity_id, "version": ver, "updatedAt": fmt_ms(upd) }),
+                    ver,
+                    upd,
+                    false,
+                ))
+            }
+            "materialbase" | "material_base" | "material_bases"
+            | "procurementtemplate" | "procurement_template" | "procurement_templates" => {
                 let sql = format!(
                     "SELECT id, version, updated_at FROM {} WHERE id = ? AND deleted = 0",
                     tbl
                 );
                 let row = sqlx::query(&sql)
                     .bind(entity_id)
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .ok()
+                    .flatten()?;
+                let ver: i64 = row.try_get("version").unwrap_or(0);
+                let upd: i64 = row.try_get("updated_at").unwrap_or(0);
+                Some((
+                    json!({ "id": entity_id, "version": ver, "updatedAt": fmt_ms(upd) }),
+                    ver,
+                    upd,
+                    false,
+                ))
+            }
+            "procurementtemplateversion" | "procurement_template_version" | "procurement_template_versions" => {
+                let row = sqlx::query(
+                    "SELECT id, version, created_at FROM procurement_template_versions WHERE id = ?",
+                )
+                .bind(entity_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .ok()
+                .flatten()?;
+                let ver: i64 = row.try_get("version").unwrap_or(0);
+                let upd: i64 = row.try_get("created_at").unwrap_or(0);
+                Some((
+                    json!({ "id": entity_id, "version": ver, "updatedAt": fmt_ms(upd) }),
+                    ver,
+                    upd,
+                    false,
+                ))
+            }
+            "settlementitem" | "settlement_item" | "settlement_items" => {
+                let row = sqlx::query(
+                    "SELECT si.id, si.version, si.created_at, s.contract_id FROM settlement_items si JOIN settlements s ON s.id = si.settlement_id WHERE si.id = ? AND s.project_id = ? AND s.deleted = 0",
+                )
+                .bind(entity_id)
+                .bind(project_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .ok()
+                .flatten()?;
+                let ver: i64 = row.try_get("version").unwrap_or(0);
+                let upd: i64 = row.try_get("created_at").unwrap_or(0);
+                let cid: Option<String> = row.try_get("contract_id").ok().flatten();
+                let archived = Self::is_contract_archived_conn(conn, cid.as_deref()).await;
+                Some((
+                    json!({ "id": entity_id, "contractId": cid, "version": ver, "updatedAt": fmt_ms(upd) }),
+                    ver,
+                    upd,
+                    archived,
+                ))
+            }
+            "contractfulfillment" | "contract_fulfillment" | "contract_fulfillments"
+            | "contractmaterial" | "contract_material" | "contract_materials"
+            | "factoringcost" | "factoring_cost" | "factoring_costs"
+            | "overduepayable" | "overdue_payable" | "overdue_payables"
+            | "overduepayment" | "overdue_payment" | "overdue_payments" => {
+                let sql = format!(
+                    "SELECT t.id, t.contract_id, t.version, t.updated_at FROM {} t JOIN contracts c ON c.id = t.contract_id WHERE t.id = ? AND c.project_id = ? AND t.deleted = 0 AND c.deleted = 0",
+                    tbl
+                );
+                let row = sqlx::query(&sql)
+                    .bind(entity_id)
+                    .bind(project_id)
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .ok()
+                    .flatten()?;
+                let ver: i64 = row.try_get("version").unwrap_or(0);
+                let upd: i64 = row.try_get("updated_at").unwrap_or(0);
+                let cid: Option<String> = row.try_get("contract_id").ok().flatten();
+                let archived = Self::is_contract_archived_conn(conn, cid.as_deref()).await;
+                Some((
+                    json!({ "id": entity_id, "contractId": cid, "version": ver, "updatedAt": fmt_ms(upd) }),
+                    ver,
+                    upd,
+                    archived,
+                ))
+            }
+            _ => {
+                let sql = format!(
+                    "SELECT id, version, updated_at FROM {} WHERE id = ? AND project_id = ? AND deleted = 0",
+                    tbl
+                );
+                let row = sqlx::query(&sql)
+                    .bind(entity_id)
+                    .bind(project_id)
                     .fetch_optional(&mut *conn)
                     .await
                     .ok()
@@ -149,17 +285,68 @@ impl LocalStore {
         let now = now_ms();
 
         if op == "DELETE" {
-            let has_proj = tbl != "projects" && tbl != "suppliers";
-            let sql = if has_proj {
-                format!("UPDATE {} SET deleted = 1, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND project_id = ? AND deleted = 0", tbl)
-            } else {
-                format!("UPDATE {} SET deleted = 1, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND deleted = 0", tbl)
-            };
-            let mut q = sqlx::query(&sql).bind(now).bind(entity_id);
-            if has_proj {
-                q = q.bind(project_id);
+            if tbl == "settlement_items" {
+                let res = sqlx::query(
+                    "DELETE FROM settlement_items WHERE id = ? AND settlement_id IN (SELECT id FROM settlements WHERE project_id = ? AND deleted = 0)",
+                )
+                .bind(entity_id)
+                .bind(project_id)
+                .execute(&mut *conn)
+                .await
+                .map_err(db_err)?;
+                if res.rows_affected() == 0 {
+                    return Err(DomainError::NotFound("目标记录不存在".into()));
+                }
+                return Ok(0);
             }
-            let res = q.execute(&mut *conn).await.map_err(db_err)?;
+            if tbl == "procurement_template_versions" {
+                let res = sqlx::query("DELETE FROM procurement_template_versions WHERE id = ?")
+                    .bind(entity_id)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(db_err)?;
+                if res.rows_affected() == 0 {
+                    return Err(DomainError::NotFound("目标记录不存在".into()));
+                }
+                return Ok(0);
+            }
+            let by_contract = matches!(
+                tbl,
+                "contract_fulfillments"
+                    | "contract_materials"
+                    | "factoring_costs"
+                    | "overdue_payables"
+                    | "overdue_payments"
+            );
+            let no_proj = matches!(
+                tbl,
+                "projects"
+                    | "suppliers"
+                    | "material_bases"
+                    | "contract_templates"
+                    | "procurement_templates"
+                    | "subcontractors"
+                    | "other_projects"
+            );
+            let res = if by_contract {
+                let sql = format!(
+                    "UPDATE {} SET deleted = 1, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND contract_id IN (SELECT id FROM contracts WHERE project_id = ? AND deleted = 0) AND deleted = 0",
+                    tbl
+                );
+                sqlx::query(&sql).bind(now).bind(entity_id).bind(project_id).execute(&mut *conn).await.map_err(db_err)?
+            } else if !no_proj {
+                let sql = format!(
+                    "UPDATE {} SET deleted = 1, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND project_id = ? AND deleted = 0",
+                    tbl
+                );
+                sqlx::query(&sql).bind(now).bind(entity_id).bind(project_id).execute(&mut *conn).await.map_err(db_err)?
+            } else {
+                let sql = format!(
+                    "UPDATE {} SET deleted = 1, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND deleted = 0",
+                    tbl
+                );
+                sqlx::query(&sql).bind(now).bind(entity_id).execute(&mut *conn).await.map_err(db_err)?
+            };
             if res.rows_affected() == 0 {
                 return Err(DomainError::NotFound("目标记录不存在".into()));
             }
@@ -1257,10 +1444,19 @@ impl LocalStore {
                 }
                 _ => Err(DomainError::BadRequest(format!("不支持的操作: {}", op))),
             },
-            _ => Err(DomainError::BadRequest(format!(
-                "暂不支持的离线实体类型: {}",
-                entity_type
-            ))),
+            _ => {
+                self.apply_offline_ext_mutation_conn(
+                    conn,
+                    project_id,
+                    user_id,
+                    entity_type,
+                    entity_id,
+                    op,
+                    payload,
+                    now,
+                )
+                .await
+            }
         }
     }
 

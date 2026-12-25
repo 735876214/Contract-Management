@@ -553,6 +553,34 @@ impl LocalStore {
         if rows.is_empty() {
             return Err(DomainError::BadRequest("导入文件为空".into()));
         }
+        let header_map: std::collections::HashMap<String, usize> = rows[0]
+            .iter()
+            .enumerate()
+            .map(|(i, h)| (h.trim().trim_end_matches('*').trim().to_string(), i))
+            .collect();
+        let col_idx = |names: &[&str], fallback: usize| -> usize {
+            for n in names {
+                if let Some(&idx) = header_map.get(*n) {
+                    return idx;
+                }
+            }
+            fallback
+        };
+        let idx_name = col_idx(&["供应商名称", "名称", "name"], 0);
+        let idx_legal_person = col_idx(&["法人姓名", "legalPerson"], 1);
+        let idx_legal_phone = col_idx(&["法人电话", "legalPhone"], 2);
+        let idx_auth_person = col_idx(&["合同授权人姓名", "contractAuthPerson"], 3);
+        let idx_auth_phone = col_idx(&["合同授权人电话", "contractAuthPhone"], 4);
+        let idx_auth_id = col_idx(&["合同授权人身份证号", "contractAuthIdNo"], 5);
+        let idx_contact_name = col_idx(&["联系人姓名", "contactName"], 6);
+        let idx_contact_phone = col_idx(&["联系人电话", "contactPhone"], 7);
+        let idx_contact_email = col_idx(&["联系人邮箱", "contactEmail"], 8);
+        let idx_bank_name = col_idx(&["银行名称", "bankName"], 9);
+        let idx_bank_account = col_idx(&["银行账号", "bankAccount"], 10);
+        let idx_address = col_idx(&["公司地址", "address"], 11);
+        let idx_status = col_idx(&["状态", "status"], 12);
+        let idx_remark = col_idx(&["备注", "remark"], 13);
+
         let mut data_rows: Vec<(usize, &[String])> = rows
             .iter()
             .enumerate()
@@ -562,7 +590,7 @@ impl LocalStore {
         // 跳过填写模板第 2 行示例行
         if let Some((_, first)) = data_rows.first() {
             let is_sample = first.iter().any(|c| c.contains("示例行"))
-                || first.first().map(|s| s.trim()) == Some("某某钢铁贸易有限公司");
+                || first.get(idx_name).map(|s| s.trim()) == Some("某某钢铁贸易有限公司");
             if is_sample {
                 data_rows.remove(0);
             }
@@ -571,7 +599,7 @@ impl LocalStore {
         let mut valid_items = Vec::new();
         let mut seen_names = std::collections::HashSet::new();
         for (row_no, r) in &data_rows {
-            let name = r.first().map(|s| s.trim()).unwrap_or("");
+            let name = r.get(idx_name).map(|s| s.trim()).unwrap_or("");
             if name.is_empty() {
                 errors.push(json!({ "row": row_no, "message": "供应商名称不能为空" }));
                 continue;
@@ -599,7 +627,7 @@ impl LocalStore {
                 }
             }
             let opt = |i: usize| r.get(i).map(|s| s.trim()).filter(|s| !s.is_empty());
-            let status_raw = opt(12).unwrap_or("启用");
+            let status_raw = opt(idx_status).unwrap_or("启用");
             let status_val = if matches!(status_raw, "停用" | "0" | "禁用" | "否" | "disabled" | "DISABLED") {
                 0
             } else {
@@ -610,19 +638,19 @@ impl LocalStore {
                 exist.map(|(eid, _)| eid),
                 json!({
                     "name": name,
-                    "legalPerson": opt(1),
-                    "legalPhone": opt(2),
-                    "contractAuthPerson": opt(3),
-                    "contractAuthPhone": opt(4),
-                    "contractAuthIdNo": opt(5),
-                    "contactName": opt(6),
-                    "contactPhone": opt(7),
-                    "contactEmail": opt(8),
-                    "bankName": opt(9),
-                    "bankAccount": opt(10),
-                    "address": opt(11),
+                    "legalPerson": opt(idx_legal_person),
+                    "legalPhone": opt(idx_legal_phone),
+                    "contractAuthPerson": opt(idx_auth_person),
+                    "contractAuthPhone": opt(idx_auth_phone),
+                    "contractAuthIdNo": opt(idx_auth_id),
+                    "contactName": opt(idx_contact_name),
+                    "contactPhone": opt(idx_contact_phone),
+                    "contactEmail": opt(idx_contact_email),
+                    "bankName": opt(idx_bank_name),
+                    "bankAccount": opt(idx_bank_account),
+                    "address": opt(idx_address),
                     "status": status_val,
-                    "remark": opt(13),
+                    "remark": opt(idx_remark),
                 }),
             ));
         }

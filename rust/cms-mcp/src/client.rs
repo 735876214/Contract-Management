@@ -186,6 +186,12 @@ impl CmsClient {
             let text = res.text().await.map_err(|e| CmsApiError { code: 1500, message: e.to_string() })?;
             let env: Value = serde_json::from_str(&text).map_err(|_| CmsApiError { code: st as i32, message: format!("非 JSON 响应：{}", text.chars().take(200).collect::<String>()) })?;
             let code = env.get("code").and_then(|c| c.as_i64()).unwrap_or(0);
+            if code == 1401 && attempt == 1 {
+                let mut g = self.inner.token.lock().await;
+                *g = None;
+                drop(g);
+                continue;
+            }
             if code != 0 {
                 let msg = env.get("message").and_then(|m| m.as_str()).unwrap_or("请求失败").to_string();
                 return Err(CmsApiError { code: code as i32, message: msg });

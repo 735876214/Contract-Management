@@ -476,10 +476,10 @@ impl LocalStore {
             || off_clock_suspicious(client_at as f64, clock_offset_ms as f64, now as f64, 0.0);
 
         // 4. Judge state vs server
-        let snap = Self::fetch_offline_entity_snapshot_conn(conn, &entity_type, &entity_id).await;
+        let snap = Self::fetch_offline_entity_snapshot_conn(conn, &entity_type, &entity_id, project_id).await;
         let mut is_archived = snap.as_ref().map(|(_, _, _, arch)| *arch).unwrap_or(false);
-        if !is_archived && op == "CREATE" {
-            let linked_cid = opt_str(&payload, &["contractId", "materialContractId"]);
+        let linked_cid = opt_str(&payload, &["contractId", "materialContractId", "nextContractId"]);
+        if !is_archived && linked_cid.is_some() {
             if Self::is_contract_archived_conn(conn, linked_cid.as_deref()).await {
                 is_archived = true;
             }
@@ -613,7 +613,7 @@ impl LocalStore {
                FROM conflict_entries ce
                LEFT JOIN change_intents ci ON ci.id = ce.intent_id
                WHERE ce.chain_id = ?
-               ORDER BY ce.round DESC, ce.created_at DESC"#,
+               ORDER BY ce.round ASC, ce.created_at ASC"#,
         )
         .bind(chain_id)
         .fetch_all(&self.pool)
@@ -715,6 +715,7 @@ impl LocalStore {
                     &mut tx,
                     &chain.entity_type,
                     &chain.entity_id,
+                    project_id,
                 )
                 .await;
                 if let Some((_, cur_ver, _, is_arch)) = snap {

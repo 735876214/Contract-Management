@@ -436,12 +436,16 @@ impl LocalStore {
     }
 
     pub async fn sync_contract_status(&self, task_id: &str) -> DomainResult<Value> {
-        let _ = self
+        let task = self
             .get_procurement_task(task_id)
             .await?
             .ok_or_else(|| DomainError::NotFound("采购任务不存在".into()))?;
+        let chain = stage_chain(&task.task_type, task.pre_meeting_required)?;
+        if task.stage < chain.len() as i64 {
+            return self.get_procurement_task_detail(task_id).await;
+        }
         let contract_status: Option<String> = sqlx::query_scalar(
-            "SELECT status FROM contracts WHERE task_id = ? AND deleted = 0 ORDER BY created_at DESC LIMIT 1",
+            "SELECT status FROM contracts WHERE task_id = ? AND deleted = 0 ORDER BY created_at ASC LIMIT 1",
         )
         .bind(task_id)
         .fetch_optional(&self.pool)

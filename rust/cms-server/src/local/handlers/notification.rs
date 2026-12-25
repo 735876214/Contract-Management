@@ -23,16 +23,19 @@ pub async fn list_notifications(
         500,
     )
     .map_err(|m| ApiError::bad_request(m, rid.clone()))?;
-    let is_read = query.get("isRead").and_then(|s| match s.trim() {
-        "true" | "1" => Some(true),
-        "false" | "0" => Some(false),
-        _ => None,
-    });
+    let is_read = query
+        .get("isRead")
+        .and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "read" => Some(true),
+            "false" | "0" | "unread" => Some(false),
+            _ => None,
+        });
     let q = json!({
         "page": page.page,
         "pageSize": page.page_size,
         "isRead": is_read,
         "type": query.get("type"),
+        "projectId": query.get("projectId"),
     });
     let (list, total) = state
         .store
@@ -83,10 +86,10 @@ pub async fn read_all(
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::POST).await?;
-    let res = state
+    let _ = state
         .store
         .read_all_notifications(&auth.user_id)
         .await
         .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
-    Ok(Json(ApiResponse::ok_with_request_id(res, rid)))
+    Ok(Json(ApiResponse::ok_with_request_id(json!(true), rid)))
 }

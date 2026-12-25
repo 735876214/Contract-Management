@@ -94,9 +94,11 @@ impl LocalStore {
         let mut chain_amounts: HashMap<String, f64> = HashMap::new();
         for r in by_id.values() {
             let root = resolve_root_id(&r.id, &by_id).to_string();
-            let entry = chain_amounts.entry(root).or_insert(0.0);
-            if r.parent_contract_id.is_none() {
+            let entry = chain_amounts.entry(root.clone()).or_insert(0.0);
+            if r.id == root && r.parent_contract_id.is_none() {
                 *entry += r.amount.unwrap_or(0.0);
+            } else if r.id == root {
+                *entry += r.amount.or(r.change_amount).unwrap_or(0.0);
             } else {
                 *entry += r.change_amount.unwrap_or(0.0);
             }
@@ -178,6 +180,19 @@ impl LocalStore {
         }
         months.reverse();
 
+        let norm_mk = |raw: &str| -> Option<String> {
+            let s = raw.trim().replace('/', "-").replace('年', "-").replace('月', "");
+            let parts: Vec<&str> = s.split('-').filter(|p| !p.is_empty()).collect();
+            if parts.len() >= 2 {
+                if let (Ok(yr), Ok(mo)) = (parts[0].parse::<i32>(), parts[1].parse::<u32>()) {
+                    if (1..=12).contains(&mo) {
+                        return Some(format!("{:04}-{:02}", yr, mo));
+                    }
+                }
+            }
+            None
+        };
+
         let mut settle_map = HashMap::<String, f64>::new();
         if let Ok(rows) = sqlx::query(
             "SELECT settle_month, COALESCE(month_settle_amount, 0) AS amt FROM settlement_ledgers WHERE project_id = ? AND deleted = 0",
@@ -187,7 +202,12 @@ impl LocalStore {
         .await
         {
             for r in rows {
-                if let Some(mk) = r.try_get::<Option<String>, _>("settle_month").ok().flatten() {
+                if let Some(mk) = r
+                    .try_get::<Option<String>, _>("settle_month")
+                    .ok()
+                    .flatten()
+                    .and_then(|s| norm_mk(&s).or(Some(s)))
+                {
                     *settle_map.entry(mk).or_default() += r.try_get::<f64, _>("amt").unwrap_or(0.0);
                 }
             }
@@ -251,9 +271,11 @@ impl LocalStore {
         let mut chain_amounts: HashMap<String, f64> = HashMap::new();
         for r in by_id.values() {
             let root = resolve_root_id(&r.id, &by_id).to_string();
-            let entry = chain_amounts.entry(root).or_insert(0.0);
-            if r.parent_contract_id.is_none() {
+            let entry = chain_amounts.entry(root.clone()).or_insert(0.0);
+            if r.id == root && r.parent_contract_id.is_none() {
                 *entry += r.amount.unwrap_or(0.0);
+            } else if r.id == root {
+                *entry += r.amount.or(r.change_amount).unwrap_or(0.0);
             } else {
                 *entry += r.change_amount.unwrap_or(0.0);
             }
@@ -287,7 +309,13 @@ impl LocalStore {
         out.sort_by(|a, b| {
             let aa = a["amount"].as_f64().unwrap_or(0.0);
             let bb = b["amount"].as_f64().unwrap_or(0.0);
-            bb.partial_cmp(&aa).unwrap_or(std::cmp::Ordering::Equal)
+            bb.partial_cmp(&aa)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    let ta = a["typeCode"].as_str().unwrap_or("");
+                    let tb = b["typeCode"].as_str().unwrap_or("");
+                    ta.cmp(tb)
+                })
         });
         Ok(out)
     }
@@ -394,8 +422,9 @@ impl LocalStore {
         }
 
         let ext_rows = sqlx::query(
-            "SELECT contract_id, current_pay_ratio FROM contract_exts",
+            "SELECT ce.contract_id, ce.current_pay_ratio FROM contract_exts ce INNER JOIN contracts c ON c.id = ce.contract_id WHERE c.project_id = ? AND c.deleted = 0",
         )
+        .bind(project_id)
         .fetch_all(&self.pool)
         .await
         .unwrap_or_default();

@@ -812,6 +812,69 @@ impl LocalStore {
         Ok(())
     }
 
+    async fn assert_receipt_parties_in_project(
+        &self,
+        supply_type: &str,
+        supply_unit_id: Option<&str>,
+        receiving_unit_type: Option<&str>,
+        receiving_unit_id: Option<&str>,
+        project_id: &str,
+    ) -> DomainResult<()> {
+        let scope = self.supplier_share_scope().await;
+        for (party_type, party_id, label) in [
+            (Some(supply_type), supply_unit_id, "供应单位"),
+            (receiving_unit_type, receiving_unit_id, "领用单位"),
+        ] {
+            let Some(pid_val) = party_id.map(str::trim).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            match party_type {
+                Some("SUBCONTRACTOR") => {
+                    let row: Option<Option<String>> = sqlx::query_scalar(
+                        "SELECT project_id FROM subcontractors WHERE id = ? AND deleted = 0",
+                    )
+                    .bind(pid_val)
+                    .fetch_optional(&self.pool)
+                    .await
+                    .map_err(db_err)?;
+                    let Some(owner) = row else {
+                        return Err(DomainError::BadRequest(format!("{}不存在", label)));
+                    };
+                    let ok = if scope == "PROJECT" {
+                        owner.as_deref() == Some(project_id)
+                    } else {
+                        owner.is_none() || owner.as_deref() == Some(project_id)
+                    };
+                    if !ok {
+                        return Err(DomainError::Forbidden(format!("{}不属于当前项目", label)));
+                    }
+                }
+                Some("OTHER_PROJECT") => {
+                    let row: Option<Option<String>> = sqlx::query_scalar(
+                        "SELECT project_id FROM other_projects WHERE id = ? AND deleted = 0",
+                    )
+                    .bind(pid_val)
+                    .fetch_optional(&self.pool)
+                    .await
+                    .map_err(db_err)?;
+                    let Some(owner) = row else {
+                        return Err(DomainError::BadRequest(format!("{}不存在", label)));
+                    };
+                    let ok = if scope == "PROJECT" {
+                        owner.as_deref() == Some(project_id)
+                    } else {
+                        owner.is_none() || owner.as_deref() == Some(project_id)
+                    };
+                    if !ok {
+                        return Err(DomainError::Forbidden(format!("{}不属于当前项目", label)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     pub async fn create_receipt_order(
         &self,
         data: &Value,
@@ -843,6 +906,14 @@ impl LocalStore {
         self.assert_receipt_contract_in_project(material_contract_id.as_deref(), project_id, "物资合同").await?;
         self.assert_receipt_contract_in_project(subcontract_id.as_deref(), project_id, "分包合同").await?;
         self.assert_receipt_contract_in_project(supply_subcontract_id.as_deref(), project_id, "供应分包合同").await?;
+        self.assert_receipt_parties_in_project(
+            &supply_type,
+            supply_unit_id.as_deref(),
+            opt_str(data, "receivingUnitType").as_deref(),
+            receiving_unit_id.as_deref(),
+            project_id,
+        )
+        .await?;
         Self::validate_receipt_dynamic(data)?;
 
         let order_no = match opt_str(data, "orderNo").filter(|s| !s.is_empty()) {
@@ -1034,6 +1105,32 @@ impl LocalStore {
         } else {
             before.supply_subcontract_id.clone()
         };
+        let check_supply_type = opt_str(data, "supplierType")
+            .or_else(|| before.supplier_type.clone())
+            .unwrap_or_else(|| "SUPPLIER".into());
+        let check_supply_id = if data.get("supplyUnitId").is_some() || data.get("supplierId").is_some() {
+            opt_str(data, "supplyUnitId").or_else(|| opt_str(data, "supplierId")).filter(|s| !s.is_empty())
+        } else {
+            before.supply_unit_id.clone()
+        };
+        let check_recv_type = if data.get("receivingUnitType").is_some() {
+            opt_str(data, "receivingUnitType")
+        } else {
+            before.receiving_unit_type.clone()
+        };
+        let check_recv_id = if data.get("receivingUnitId").is_some() {
+            opt_str(data, "receivingUnitId").filter(|s| !s.is_empty())
+        } else {
+            before.receiving_unit_id.clone()
+        };
+        self.assert_receipt_parties_in_project(
+            &check_supply_type,
+            check_supply_id.as_deref(),
+            check_recv_type.as_deref(),
+            check_recv_id.as_deref(),
+            project_id,
+        )
+        .await?;
 
         let order_date = if data.get("orderDate").is_some() {
             normalize_date_str(data.get("orderDate"))

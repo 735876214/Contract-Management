@@ -129,8 +129,46 @@ pub async fn get_anomaly_payment(
     )
     .await?;
 
-    let def_m = 12;
-    let max_m = 24;
+    let def_m = state
+        .store
+        .get_ai_sys_param("ai.anomaly.windowDefaultMonths")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|s| s.parse::<i32>().ok())
+        .unwrap_or(12)
+        .clamp(1, 120);
+    let max_m = state
+        .store
+        .get_ai_sys_param("ai.anomaly.windowMaxMonths")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|s| s.parse::<i32>().ok())
+        .unwrap_or(24)
+        .clamp(def_m, 120);
+    let enabled = state
+        .store
+        .get_ai_sys_param("ai.anomaly.enabled")
+        .await
+        .ok()
+        .flatten()
+        .map(|s| !matches!(s.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"))
+        .unwrap_or(true);
+    if !enabled {
+        return Ok(Json(ApiResponse::ok_with_request_id(
+            json!({
+                "enabled": false,
+                "generatedAt": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                "summary": { "total": 0, "high": 0, "medium": 0, "byCode": {} },
+                "findings": [],
+                "notEvaluated": [],
+                "narrative": { "conclusion": "结算异常预警已在系统参数中关闭。", "actions": [], "source": "template", "unknownNumbers": [] },
+                "warnings": [],
+            }),
+            rid,
+        )));
+    }
     let (from_d, to_d, months, defaulted, over_limit, forced) =
         resolve_anomaly_window_params(&query, def_m, max_m)
             .map_err(|m| ApiError::bad_request(m, rid.clone()))?;
@@ -245,6 +283,101 @@ pub async fn get_anomaly_payment(
         }
     }
 
+    // R4: 票款不一致（累计有效发票 > 累计结算 + 1.0）
+    let mut invoiced_by_c: HashMap<&str, f64> = HashMap::new();
+    for inv in &invoices {
+        if matches!(inv.status_code.as_deref(), Some("CANCELLED") | Some("RED")) {
+            continue;
+        }
+        if let (Some(cid), Some(amt)) = (&inv.contract_id, inv.amount_with_tax) {
+            *invoiced_by_c.entry(cid.as_str()).or_insert(0.0) += amt;
+        }
+    }
+    for (cid, inv_amt) in &invoiced_by_c {
+        let settled_amt = settled_by_c.get(cid).copied().unwrap_or(0.0);
+        if *inv_amt > settled_amt + 1.0 {
+            medium += 1;
+            *by_code.entry("R4_INVOICE_MISMATCH".into()).or_insert(0) += 1;
+            findings.push(json!({
+                "code": "R4_INVOICE_MISMATCH",
+                "level": "MEDIUM",
+                "entity": "contract",
+                "entityId": cid,
+                "title": format!("合同 {} 累计开票金额超出累计结算金额", cid),
+                "facts": { "累计开票": format!("{:.2}", inv_amt), "累计结算": format!("{:.2}", settled_amt) },
+                "amountDiff": format!("{:.2}", inv_amt - settled_amt),
+            }));
+        }
+    }
+
+    // R3: 无有效合同付款（contract_id 为空或不在本项目有效非草稿合同中）
+    for p in &payments {
+        if matches!(p.status_code.as_deref(), Some("FAILED") | Some("REFUNDED")) {
+            continue;
+        }
+        let missing_or_invalid = match p.contract_id.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            None => true,
+            Some(cid) => !con_map.contains_key(cid),
+        };
+        if missing_or_invalid {
+            high += 1;
+            *by_code.entry("R3_PAY_WITHOUT_CONTRACT".into()).or_insert(0) += 1;
+            findings.push(json!({
+                "code": "R3_PAY_WITHOUT_CONTRACT",
+                "level": "HIGH",
+                "entity": "payment",
+                "entityId": p.id,
+                "contractId": p.contract_id,
+                "title": "付款记录缺少有效合同关联",
+                "facts": { "付款金额": format!("{:.2}", p.amount.unwrap_or(0.0)) },
+                "amountDiff": format!("{:.2}", p.amount.unwrap_or(0.0)),
+            }));
+        }
+    }
+
+    // R6: 付款审批手续开累快照与实时台账偏离
+    if state.store.table_exists("payment_procedures").await {
+        if let Ok(procs) = sqlx::query(
+            "SELECT id, code, contract_id, settle_cum_amount, paid_cum_amount FROM payment_procedures WHERE project_id = ? AND deleted = 0",
+        )
+        .bind(&project_id)
+        .fetch_all(&state.store.pool)
+        .await
+        {
+            for pr in procs {
+                let pid: String = sqlx::Row::try_get(&pr, "id").unwrap_or_default();
+                let pcode: String = sqlx::Row::try_get::<Option<String>, _>(&pr, "code")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| pid.clone());
+                let cid_opt: Option<String> = sqlx::Row::try_get(&pr, "contract_id").ok().flatten();
+                let Some(cid) = cid_opt.as_deref().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let snap_s: Option<f64> = sqlx::Row::try_get(&pr, "settle_cum_amount").ok().flatten();
+                let snap_p: Option<f64> = sqlx::Row::try_get(&pr, "paid_cum_amount").ok().flatten();
+                let real_s = settled_by_c.get(cid).copied().unwrap_or(0.0);
+                let real_p = paid_by_c.get(cid).copied().unwrap_or(0.0);
+                let diff_s = snap_s.map(|v| (v - real_s).abs()).unwrap_or(0.0);
+                let diff_p = snap_p.map(|v| (v - real_p).abs()).unwrap_or(0.0);
+                if diff_s > 1.0 || diff_p > 1.0 {
+                    medium += 1;
+                    *by_code.entry("R6_PROCEDURE_SNAPSHOT_DRIFT".into()).or_insert(0) += 1;
+                    findings.push(json!({
+                        "code": "R6_PROCEDURE_SNAPSHOT_DRIFT",
+                        "level": "MEDIUM",
+                        "entity": "payment_procedure",
+                        "entityId": pid,
+                        "contractId": cid,
+                        "title": format!("付款手续 {} 开累金额快照与实时台账不一致", pcode),
+                        "facts": { "快照结算": format!("{:.2}", snap_s.unwrap_or(0.0)), "实时结算": format!("{:.2}", real_s), "快照已付": format!("{:.2}", snap_p.unwrap_or(0.0)), "实时已付": format!("{:.2}", real_p) },
+                        "amountDiff": format!("{:.2}", diff_s.max(diff_p)),
+                    }));
+                }
+            }
+        }
+    }
+
     let sample = json!({
         "合同": contracts.len(),
         "结算单": settlements.len(),
@@ -348,11 +481,11 @@ pub async fn get_anomaly_quote(
                     "facts": [format!("响应单位 {} 家", b_len)],
                 }));
             }
-            for b in bidders {
-                let bid: String = sqlx::Row::try_get(&b, "id").unwrap_or_default();
-                let bname: String = sqlx::Row::try_get(&b, "bidder_name").unwrap_or_default();
-                let f1: Option<f64> = sqlx::Row::try_get(&b, "first_pre_tax_total").ok().flatten();
-                let f2: Option<f64> = sqlx::Row::try_get(&b, "second_pre_tax_total").ok().flatten();
+            for b in &bidders {
+                let bid: String = sqlx::Row::try_get(b, "id").unwrap_or_default();
+                let bname: String = sqlx::Row::try_get(b, "bidder_name").unwrap_or_default();
+                let f1: Option<f64> = sqlx::Row::try_get(b, "first_pre_tax_total").ok().flatten();
+                let f2: Option<f64> = sqlx::Row::try_get(b, "second_pre_tax_total").ok().flatten();
                 if let (Some(v1), Some(v2)) = (f1, f2) {
                     if v2 > v1 && v1 > 0.0 {
                         medium += 1;
@@ -382,6 +515,39 @@ pub async fn get_anomaly_quote(
                             "facts": [format!("第一轮 {:.2} -> 第二轮 {:.2}", v1, v2)],
                             "amountDiff": format!("{:.2}", v1 - v2),
                         }));
+                    }
+                }
+            }
+            // B6: 中标单位非最低有效报价
+            let min_final = bidders
+                .iter()
+                .filter_map(|b| sqlx::Row::try_get::<Option<f64>, _>(b, "final_pre_tax_total").ok().flatten())
+                .filter(|v| *v > 0.0)
+                .reduce(f64::min);
+            if let Some(min_val) = min_final {
+                for b in &bidders {
+                    let st_b: Option<String> = sqlx::Row::try_get(b, "status").ok().flatten();
+                    let ff: Option<f64> = sqlx::Row::try_get(b, "final_pre_tax_total").ok().flatten();
+                    if st_b.as_deref() == Some("WON") {
+                        if let Some(fv) = ff {
+                            if fv > min_val + 1.0 {
+                                medium += 1;
+                                *by_code.entry("B6_WINNER_NOT_LOWEST".into()).or_insert(0) += 1;
+                                let bid: String = sqlx::Row::try_get(b, "id").unwrap_or_default();
+                                let bname: String = sqlx::Row::try_get(b, "bidder_name").unwrap_or_default();
+                                findings.push(json!({
+                                    "code": "B6_WINNER_NOT_LOWEST",
+                                    "level": "MEDIUM",
+                                    "entity": "bidder",
+                                    "entityId": bid,
+                                    "taskId": tid,
+                                    "taskNo": tno,
+                                    "title": format!("{} 中标报价高于最低有效报价", bname),
+                                    "facts": [format!("中标价 {:.2}，最低价 {:.2}", fv, min_val)],
+                                    "amountDiff": format!("{:.2}", fv - min_val),
+                                }));
+                            }
+                        }
                     }
                 }
             }
@@ -519,6 +685,79 @@ pub async fn get_anomaly_fulfillment(
                 "title": "已签章合同没有任何履约节点",
                 "facts": ["履约节点：0 个"],
                 "amountDiff": Value::Null,
+            }));
+        }
+    }
+
+    // C2: 累计结算金额超出合同金额; C3: 累计付款超出累计结算
+    let (settlements, _) = state
+        .store
+        .list_settlements(&project_id, &HashMap::new(), 1, 5000)
+        .await
+        .unwrap_or_default();
+    let payment_rows = sqlx::query(
+        "SELECT contract_id, amount, status_code FROM payment_records WHERE project_id = ? AND deleted = 0",
+    )
+    .bind(&project_id)
+    .fetch_all(&state.store.pool)
+    .await
+    .unwrap_or_default();
+    let mut c_settled: HashMap<String, f64> = HashMap::new();
+    for s in settlements {
+        if s.status_code.as_deref() == Some("DRAFT") {
+            continue;
+        }
+        if let (Some(cid), Some(amt)) = (s.contract_id, s.actual_amount.or(s.amount)) {
+            *c_settled.entry(cid).or_default() += amt;
+        }
+    }
+    let mut c_paid: HashMap<String, f64> = HashMap::new();
+    for pr in payment_rows {
+        let st_p: Option<String> = sqlx::Row::try_get(&pr, "status_code").ok().flatten();
+        if matches!(st_p.as_deref(), Some("FAILED") | Some("REFUNDED")) {
+            continue;
+        }
+        let cid_opt: Option<String> = sqlx::Row::try_get(&pr, "contract_id").ok().flatten();
+        let amt_opt: Option<f64> = sqlx::Row::try_get(&pr, "amount").ok().flatten();
+        if let (Some(cid), Some(amt)) = (cid_opt, amt_opt) {
+            *c_paid.entry(cid).or_default() += amt;
+        }
+    }
+    for c in &active_contracts {
+        let s_amt = c_settled.get(&c.id).copied().unwrap_or(0.0);
+        let p_amt = c_paid.get(&c.id).copied().unwrap_or(0.0);
+        if let Some(ca) = c.amount.filter(|v| *v > 0.0) {
+            if s_amt > ca + 1.0 {
+                high += 1;
+                *by_code.entry("C2_SETTLE_EXCEEDS_CONTRACT".into()).or_insert(0) += 1;
+                findings.push(json!({
+                    "code": "C2_SETTLE_EXCEEDS_CONTRACT",
+                    "level": "HIGH",
+                    "entity": "contract",
+                    "entityId": c.id,
+                    "contractId": c.id,
+                    "contractCode": c.code.clone().unwrap_or_default(),
+                    "contractName": c.name,
+                    "title": format!("合同 {} 累计结算金额超出合同金额", c.name),
+                    "facts": [format!("合同金额 {:.2}，累计结算 {:.2}", ca, s_amt)],
+                    "amountDiff": format!("{:.2}", s_amt - ca),
+                }));
+            }
+        }
+        if s_amt > 0.0 && p_amt > s_amt + 1.0 {
+            high += 1;
+            *by_code.entry("C3_PAYMENT_EXCEEDS_SETTLE".into()).or_insert(0) += 1;
+            findings.push(json!({
+                "code": "C3_PAYMENT_EXCEEDS_SETTLE",
+                "level": "HIGH",
+                "entity": "contract",
+                "entityId": c.id,
+                "contractId": c.id,
+                "contractCode": c.code.clone().unwrap_or_default(),
+                "contractName": c.name,
+                "title": format!("合同 {} 累计付款超出累计结算", c.name),
+                "facts": [format!("累计结算 {:.2}，累计付款 {:.2}", s_amt, p_amt)],
+                "amountDiff": format!("{:.2}", p_amt - s_amt),
             }));
         }
     }
