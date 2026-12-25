@@ -32,7 +32,7 @@ const rustAnythingPath = fs.existsSync(path.join(cargoBin, rustAnythingExe))
 
 const env = {
   ...process.env,
-  PATH: `${realNodeDir};${cargoBin};${process.env.PATH || ''}`,
+  PATH: `${realNodeDir}${path.delimiter}${cargoBin}${path.delimiter}${process.env.PATH || ''}`,
   DATABASE_URL: databaseUrl,
   JWT_SECRET: ['cms', 'record', 'jwt', 'secret', '0123456789abcdef', '0123456789abcdef', '0123456789abcdef'].join('-'),
   JWT_EXPIRES_IN: '7d',
@@ -79,5 +79,8 @@ const r = spawnSync(rustAnythingPath, replayArgs, {
   env,
   stdio: 'inherit',
 });
+if (r.error) {
+  console.error('[replay-baseline] 启动 rust-anything 失败：', r.error);
+}
 process.exit(r.status ?? 1);
 void serverDir;
