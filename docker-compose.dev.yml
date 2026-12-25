@@ -145,8 +145,8 @@ services:
     image: node:24              # 完整版（含 openssl）：prisma generate 需要；与 CI 的 node 24 对齐（.mts 测试必需）
     container_name: cms-server-dev
     init: true                  # tini 作 PID1：回收热重启/调试产生的孤儿进程，并把信号转发给 watcher
-    # 工作目录 = 仓库里的 server/：容器内保持**仓库相对布局**（见下面 volumes 的整仓挂载）
-    working_dir: /repo/server
+    # 原 NestJS 已归档至 reference/server（仅用于本地参照调试；生产已切纯 Rust cms-server）
+    working_dir: /repo/reference/server
     depends_on:
       postgres:
         condition: service_healthy
@@ -197,7 +197,7 @@ services:
       #   "watchOptions": { "watchFile": "priorityPollingInterval" } 即可退化为轮询）
       - .:/repo
       # 依赖目录用命名卷隔离：宿主机（macOS/Windows）的 node_modules 无法在 Linux 容器内使用
-      - server-node-modules:/repo/server/node_modules
+      - server-node-modules:/repo/reference/server/node_modules
       # 上传文件落到宿主机，便于直接查看导出物
       - ./data-dev:/data
     command:
@@ -215,7 +215,8 @@ services:
         # 共享计算引擎的编译产物（packages/calc/*.js）：产物比源码旧就重编，新则秒过。
         # 容器内布局与仓库一致：working_dir=/repo/server，整仓挂在 /repo，
         # 所以相对路径 ../packages/calc = /repo/packages/calc（与宿主机写法相同）。
-        node ../packages/calc/build.mjs
+        # 归档后相对路径：reference/server → ../../packages/calc
+        node ../../packages/calc/build.mjs
         # 改了 prisma/schema.prisma 后，用 `npx prisma migrate dev --name xxx` 生成迁移文件。
         # 不要用 db push：那会让本机库脱离迁移历史，缺失的迁移只会在别人/生产上暴露。
         # 直接跑 nest CLI（不经 npm run / npx）：npm 夹在中间只是一层多余父子进程，
@@ -253,7 +254,8 @@ services:
         set -e
         [ -x node_modules/.bin/vite ] || npm ci --legacy-peer-deps --no-audit --no-fund
         # 同 server：容器内布局与仓库一致，../packages/calc = /repo/packages/calc
-        node ../packages/calc/build.mjs
+        # 归档后相对路径：reference/server → ../../packages/calc
+        node ../../packages/calc/build.mjs
         exec ./node_modules/.bin/vite --host 0.0.0.0 --port 5173
 
 volumes:

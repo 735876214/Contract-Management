@@ -93,7 +93,7 @@ jobs:
         with:
           node-version: '24'
       - name: Install rust-anything CLI
-        run: npm install -g rust-anything
+        run: npm install -g rust-anything@6.3.0
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -110,10 +110,9 @@ jobs:
         run: |
           npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
           npx prisma generate
-      - name: cms-admin 代码质量门禁
-        working-directory: rust
+      - name: cms-admin 代码质量门禁（import 自洽，严格阻断）
         run: |
-          cargo run -p cms-admin -- check import-integrity || echo "[warn] check import-integrity reported non-fatal items"
+          cargo run --manifest-path rust/Cargo.toml -p cms-admin -- check import-integrity
       - name: cms-admin migrate + seed + init-storage + 附件一致性验证（干净库）
         working-directory: rust
         env:
@@ -138,6 +137,12 @@ jobs:
           RECORD_PG_DB: cms_int
         run: |
           node scripts/rust-record/replay-baseline.mjs "$(pwd)/rust/target/debug/cms-server"
+      - name: 审计安全回归测试（跨项目越权/乐观锁/RBAC 边界，独立串行步骤）
+        working-directory: rust
+        env:
+          AUDIT_TEST_DATABASE_URL: postgresql://cms:cms123456@localhost:5432/cms_int?schema=public
+        run: |
+          cargo test -p cms-server --test audit_hardening_tests -- --nocapture
   web:
     runs-on: ubuntu-24.04
     steps:

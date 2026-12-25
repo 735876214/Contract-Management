@@ -1,6 +1,4 @@
 # 构建上下文为仓库根目录（docker build -f deploy/single/Dockerfile.single .）
-# 不排除这些内容会导致：上下文体积巨大（构建慢），且本地 node_modules（可能是
-# Windows/macOS 平台二进制）被 COPY 进镜像覆盖 Linux 依赖，运行直接崩溃。
 
 # 依赖与构建产物
 **/node_modules
@@ -10,6 +8,10 @@
 **/.turbo
 **/.vite
 **/*.tsbuildinfo
+**/target
+
+# 归档的原 TS 参照目录（运行镜像不需要 reference/，也不需将其传输进上下文）
+reference
 
 # 版本控制 / CI / 编辑器 / 本机 AI 工具目录
 .git
@@ -19,6 +21,9 @@
 .DS_Store
 .codebuddy
 .workbuddy
+.agents
+.cms-install
+.rust-anything
 
 # 环境变量、本地数据与日志
 .env
@@ -29,14 +34,13 @@
 **/tmp
 **/*.log
 
-# 本地调试数据目录（docker-compose.dev.yml）
+# 本地调试数据目录
 data
 data-dev
-# 本地备份 / 导出产物（不属于源码）
 backups
 *.bak
 
-# 独立 MCP 包：单容器镜像只用 server/ + web/ + packages/calc，mcp/ 是独立进程无需进镜像
+# 独立 MCP 包（纯 Rust cms-mcp 位于 rust/cms-mcp，运行镜像不内嵌 MCP 进程）
 mcp
 
 # 与运行镜像无关的仓库内容
@@ -44,3 +48,5 @@ docs
 scripts
 hooks
 *.png
+.tmp-build
+.tmpbuild

@@ -497,6 +497,7 @@ impl LocalStore {
                 .filename(db_path)
                 .create_if_missing(true)
                 .foreign_keys(true)
+                .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
                 .busy_timeout(std::time::Duration::from_secs(10));
             SqlitePoolOptions::new()
                 .max_connections(5)

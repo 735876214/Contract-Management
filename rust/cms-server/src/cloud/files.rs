@@ -237,8 +237,19 @@ pub async fn upload_files(
     let mut pending: Vec<PendingItem> = Vec::new();
     let mut total_bytes = 0u64;
 
-    // 用并发上传信号量控制同时在途的 multipart 流数量
-    let _sem = &state.upload_semaphore;
+    // 用并发上传信号量控制同时在途的上传请求数量（必须 acquire 持有 permit 才真正限流）
+    let _permit_guard = match &state.upload_semaphore {
+        Some(sem) => {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(60),
+                sem.clone().acquire_owned(),
+            ).await {
+                Ok(Ok(p)) => Some(p),
+                _ => return Err(bad_req(1001, "当前上传并发已满，请稍后重试", rid)),
+            }
+        }
+        None => None,
+    };
 
     loop {
         let field_res = tokio::time::timeout(std::time::Duration::from_secs(300), multipart.next_field()).await;
@@ -319,6 +330,7 @@ pub async fn upload_files(
 
     let month = chrono::Utc::now().format("%Y-%m").to_string();
     let mut out = Vec::new();
+    let mut committed_keys: Vec<String> = Vec::new();
     for item in &pending {
         let sub = if project_id.is_empty() {
             month.clone()
@@ -330,7 +342,7 @@ pub async fn upload_files(
         let local_staged_path = root.join(&item.staging_key);
         let storage_stage_key = format!(".staging/blob-{}", uuid::Uuid::new_v4().simple());
         if let Err(e) = storage.stage_from_file(&storage_stage_key, &local_staged_path).await {
-            cleanup_pending(&*storage, &pending).await;
+            cleanup_committed_and_pending(&*storage, state.pool.as_ref(), &pending, &committed_keys).await;
             return Err(ApiError::internal(format!("写入对象存储暂存失败: {}", e), rid));
         }
         let _ = tokio::fs::remove_file(&local_staged_path).await;
@@ -352,6 +364,7 @@ pub async fn upload_files(
             .await;
         match committed {
             Ok(c) => {
+                committed_keys.push(c.key.clone());
                 out.push(serde_json::json!({
                     "fileName": item.original_name,
                     "url": format!("/api/files/{}", c.key),
@@ -360,7 +373,8 @@ pub async fn upload_files(
                 }));
             }
             Err(e) => {
-                cleanup_pending(&*storage, &pending).await;
+                let _ = storage.delete(&storage_stage_key).await;
+                cleanup_committed_and_pending(&*storage, state.pool.as_ref(), &pending, &committed_keys).await;
                 return Err(ApiError::internal(format!("保存附件失败: {}", e), rid));
             }
         }
@@ -380,6 +394,22 @@ async fn cleanup_pending(storage: &dyn AttachmentStorage, items: &[PendingItem])
             let _ = storage.delete(ik).await;
         }
     }
+}
+
+/// 多文件上传中途失败时，清理已写入对象存储与元数据表的已提交附件，避免产生无业务引用的孤儿数据。
+async fn cleanup_committed_and_pending(
+    storage: &dyn AttachmentStorage,
+    pool: Option<&sqlx::postgres::PgPool>,
+    pending: &[PendingItem],
+    committed_keys: &[String],
+) {
+    for k in committed_keys {
+        let _ = storage.delete(k).await;
+        if let Some(p) = pool {
+            let _ = sqlx::query("DELETE FROM cms_attachment_blobs WHERE storage_key=$1").bind(k).execute(p).await;
+        }
+    }
+    cleanup_pending(storage, pending).await;
 }
 
 fn sanitize_display_name(name: &str) -> String {

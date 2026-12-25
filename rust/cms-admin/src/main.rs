@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use cms_s3::S3Config;
 use cms_storage::attachment::{AttachmentStorage, LocalFsStorage, MetaDb, S3Storage};
-use cms_storage::backup::{backup_all, restore_attachments};
+use cms_storage::backup::{backup_all, restore_attachments, restore_db_from_snapshot};
 use cms_storage::{migrate_postgres, seed_postgres};
 use sqlx::postgres::PgPool;
 use std::path::PathBuf;
@@ -213,26 +213,23 @@ async fn run() -> Result<bool, String> {
                     let storage = build_storage_from_env().await?;
                     storage.ensure_ready().await?;
                     if restore_db {
-                        if let Some(pg_restore) = find_tool_in_path("pg_restore") {
-                            let custom_file = from.join("db.pgdump");
-                            if custom_file.exists() {
-                                let out = tokio::process::Command::new(pg_restore)
-                                    .arg("--clean")
-                                    .arg("--if-exists")
-                                    .arg("--no-owner")
-                                    .arg("--no-privileges")
-                                    .arg("-d")
-                                    .arg(&url)
-                                    .arg(&custom_file)
-                                    .output()
-                                    .await
-                                    .map_err(|e| format!("调用 pg_restore 失败: {}", e))?;
-                                if !out.status.success() {
-                                    eprintln!("[restore] pg_restore stderr: {}", String::from_utf8_lossy(&out.stderr));
-                                }
+                        let custom_file = from.join("db.pgdump");
+                        let pg_restore_bin = find_tool_in_path("pg_restore");
+                        if custom_file.exists() && pg_restore_bin.is_some() {
+                            // 使用 --single-transaction 保证原子恢复；任何非零退出码立即中止整个恢复并返回失败。
+                            let mut cmd = tokio::process::Command::new(pg_restore_bin.unwrap());
+                            cmd.arg("--clean").arg("--if-exists").arg("--single-transaction")
+                                .arg("--no-owner").arg("--no-privileges")
+                                .arg("-d").arg(&url).arg(&custom_file);
+                            let out = cmd.output().await.map_err(|e| format!("调用 pg_restore 失败: {}", e))?;
+                            if !out.status.success() {
+                                eprintln!("[restore] pg_restore stderr: {}", String::from_utf8_lossy(&out.stderr));
+                                return Err(format!("pg_restore 失败（退出码 {:?}），已回滚，中止恢复", out.status.code()));
                             }
                         } else {
-                            return Err("未在 PATH 中找到 pg_restore，无法执行 --restore-db".into());
+                            // 无 pg_restore（极简运行时）或 custom dump 时：优先使用经哈希校验的 db-snapshot.json 纯 Rust 事务恢复
+                            let n = restore_db_from_snapshot(&pool, &from).await?;
+                            println!("[restore] 已通过 db-snapshot.json 事务恢复 {} 行数据", n);
                         }
                     }
                     let meta = MetaDb::Postgres(pool.clone());

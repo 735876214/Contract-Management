@@ -74,23 +74,29 @@ pub async fn backup_all(
     }
     tx.commit().await.map_err(|e| format!("提交只读快照失败: {}", e))?;
 
-    // 若本机存在 pg_dump，额外保留一份 custom 格式备份（便于 DBA 标准工具恢复）
-    let mut extra_note = String::from("-- logical JSON snapshot: db-snapshot.json\n");
-    if let (Some(pg_dump), Ok(db_url)) = (which_pg_dump(), std::env::var("DATABASE_URL")) {
-        let out = tokio::process::Command::new(pg_dump)
-            .arg("--format=custom")
-            .arg("--no-owner")
-            .arg("--no-privileges")
-            .arg("-f")
-            .arg(out_dir.join("db.pgdump"))
-            .arg(db_url)
-            .output()
-            .await;
-        if let Ok(o) = out {
-            if o.status.success() {
-                extra_note.push_str("-- pg_dump custom format: db.pgdump\n");
+    // 若本机存在 pg_dump，额外保留一份 custom 格式物理备份；找不到 pg_dump 时返回明确告警（JSON 快照依然可完整恢复）。
+    let mut extra_note = String::from("-- PostgreSQL logical snapshot: db-snapshot.json (由 cms-admin restore --restore-db 单事务恢复)\n");
+    match (which_pg_dump(), std::env::var("DATABASE_URL")) {
+        (Some(pg_dump), Ok(db_url)) => {
+            let out = tokio::process::Command::new(&pg_dump)
+                .arg("--format=custom")
+                .arg("--no-owner")
+                .arg("--no-privileges")
+                .arg("-f")
+                .arg(out_dir.join("db.pgdump"))
+                .arg(&db_url)
+                .output()
+                .await
+                .map_err(|e| format!("调用 pg_dump 失败: {}", e))?;
+            if !out.status.success() {
+                return Err(format!("pg_dump 执行失败: {}", String::from_utf8_lossy(&out.stderr)));
             }
+            extra_note.push_str("-- 同时已生成物理备份 db.pgdump\n");
         }
+        (None, _) => {
+            extra_note.push_str("-- WARN: 当前环境未安装 pg_dump，仅生成 db-snapshot.json 逻辑快照（可通过纯 Rust 事务恢复）\n");
+        }
+        _ => {}
     }
     tokio::fs::write(out_dir.join(db_file_name), extra_note.as_bytes())
         .await
@@ -166,6 +172,14 @@ pub async fn restore_attachments(
     let manifest: BackupManifest = serde_json::from_slice(&manifest_bytes)
         .map_err(|e| format!("解析备份清单失败: {}", e))?;
 
+    // 校验备份附件清单整体 SHA-256（防清单被篡改或混用不同备份目录）
+    let list_bytes = serde_json::to_vec(&manifest.attachments)
+        .map_err(|e| format!("序列化附件清单失败: {}", e))?;
+    let actual_list_sha = hex::encode(Sha256::digest(&list_bytes));
+    if actual_list_sha != manifest.attachments_manifest_sha256 {
+        return Err("备份附件清单 SHA-256 与 backup-manifest.json 记录不符，备份包可能已被篡改，拒绝恢复".into());
+    }
+
     for entry in &manifest.attachments {
         let src = backup_dir.join("attachments").join(&entry.storage_key);
         if !tokio::fs::try_exists(&src).await.unwrap_or(false) {
@@ -175,7 +189,6 @@ pub async fn restore_attachments(
         if size != entry.size_bytes || (!entry.sha256.is_empty() && sha != entry.sha256) {
             return Err(format!("备份包内附件 checksum 不匹配: {}", entry.storage_key));
         }
-        // 通过存储适配器 promote 恢复（暂存到 .staging/restore-<uuid> 后原子落键）
         let staging = format!(".staging/restore-{}", uuid::Uuid::new_v4().simple());
         storage.stage_from_file(&staging, &src).await?;
         storage.promote(&staging, &entry.storage_key).await?;
@@ -197,6 +210,124 @@ pub async fn restore_attachments(
     }
 
     meta.verify(storage, true).await
+}
+
+/// 使用备份包内的 `db-snapshot.json`（经 `db_sha256` 强校验）在单事务内原子恢复业务数据库。
+/// 通过 `SET LOCAL session_replication_role = replica` 临时挂起外键触发器，先 TRUNCATE 再逐表批量 INSERT，
+/// 若任意行类型不匹配或约束冲突，整个事务回滚，绝不留下半恢复状态。
+pub async fn restore_db_from_snapshot(pool: &PgPool, backup_dir: &Path) -> Result<usize, String> {
+    let manifest_bytes = tokio::fs::read(backup_dir.join("backup-manifest.json"))
+        .await
+        .map_err(|e| format!("读取备份清单失败: {}", e))?;
+    let manifest: BackupManifest = serde_json::from_slice(&manifest_bytes)
+        .map_err(|e| format!("解析备份清单失败: {}", e))?;
+    let snap_bytes = tokio::fs::read(backup_dir.join(&manifest.db_file))
+        .await
+        .map_err(|e| format!("读取 DB 快照 {} 失败: {}", manifest.db_file, e))?;
+    let actual_sha = hex::encode(Sha256::digest(&snap_bytes));
+    if actual_sha != manifest.db_sha256 {
+        return Err(format!("DB 快照 SHA-256 不匹配（期望 {}，实际 {}），拒绝恢复", manifest.db_sha256, actual_sha));
+    }
+    let rows: Vec<(String, Vec<serde_json::Value>)> = serde_json::from_slice(&snap_bytes)
+        .map_err(|e| format!("解析 db-snapshot.json 失败: {}", e))?;
+
+    // 过滤出当前库真实存在的表
+    let valid_tables: Vec<String> = sqlx::query_scalar(
+        r#"SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> '_prisma_migrations'"#,
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|e| format!("枚举当前库表失败: {}", e))?;
+    let target_tables: Vec<String> = rows.iter()
+        .map(|(t, _)| t.clone())
+        .filter(|t| valid_tables.contains(t))
+        .collect();
+    if target_tables.is_empty() {
+        return Err("备份快照中没有可恢复的目标业务表".into());
+    }
+
+    let mut conn = pool.acquire().await.map_err(|e| format!("获取恢复连接失败: {}", e))?;
+    sqlx::query("BEGIN").execute(&mut *conn).await.map_err(|e| format!("开启恢复事务失败: {}", e))?;
+    let restore_res: Result<usize, String> = async {
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *conn).await.map_err(|e| format!("设置会话触发器模式失败（需超级用户）: {}", e))?;
+
+        // 单条 TRUNCATE 原子清空所有目标表（CASCADE 处理 FK 引用）
+        let list_sql = target_tables.iter()
+            .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
+            .collect::<Vec<_>>()
+            .join(", ");
+        sqlx::query(&format!("TRUNCATE TABLE {} RESTART IDENTITY CASCADE", list_sql))
+            .execute(&mut *conn).await.map_err(|e| format!("TRUNCATE 目标表失败: {}", e))?;
+
+        let mut total_inserted = 0usize;
+        for (tname, table_rows) in &rows {
+            if !target_tables.contains(tname) || table_rows.is_empty() {
+                continue;
+            }
+            // 获取表列顺序，逐行按列参数化写入（按 JSON 类型与列类型匹配绑定）
+            let cols: Vec<(String, String)> = sqlx::query_as(
+                r#"SELECT column_name, data_type FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position"#,
+            )
+            .bind(tname)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(|e| format!("读取表 {} 列定义失败: {}", tname, e))?;
+
+            for row_val in table_rows {
+                let Some(obj) = row_val.as_object() else { continue };
+                let col_sql: Vec<String> = cols.iter().map(|(c, _)| format!("\"{}\"", c.replace('"', "\"\""))).collect();
+                let placeholders: Vec<String> = (1..=cols.len()).map(|i| format!("${}", i)).collect();
+                let mut qb: sqlx::QueryBuilder<sqlx::Postgres> = sqlx::QueryBuilder::new(format!(
+                    "INSERT INTO \"{}\" ({}) VALUES (",
+                    tname.replace('"', "\"\""),
+                    col_sql.join(", ")
+                ));
+                for (idx, (cname, dtype)) in cols.iter().enumerate() {
+                    if idx > 0 { qb.push(", "); }
+                    let v = obj.get(cname).unwrap_or(&serde_json::Value::Null);
+                    push_pg_json_value(&mut qb, v, dtype);
+                }
+                qb.push(")");
+                qb.build().execute(&mut *conn).await
+                    .map_err(|e| format!("恢复表 {} 数据行失败: {}", tname, e))?;
+                let _ = placeholders;
+            }
+            total_inserted += table_rows.len();
+        }
+        Ok(total_inserted)
+    }
+    .await;
+
+    match restore_res {
+        Ok(n) => {
+            sqlx::query("COMMIT").execute(&mut *conn).await.map_err(|e| format!("提交恢复事务失败: {}", e))?;
+            Ok(n)
+        }
+        Err(e) => {
+            let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+            Err(e)
+        }
+    }
+}
+
+fn push_pg_json_value<'a>(
+    qb: &mut sqlx::QueryBuilder<'a, sqlx::Postgres>,
+    v: &'a serde_json::Value,
+    dtype: &str,
+) {
+    if v.is_null() {
+        qb.push("NULL");
+        return;
+    }
+    // 通过参数绑定文本后显式转换类型（安全且兼容 JSON 数字/字符串混合表达）
+    let text = match v {
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    qb.push("CAST(");
+    qb.push_bind(text);
+    qb.push(format!(" AS {})", dtype));
 }
 
 fn which_pg_dump() -> Option<PathBuf> {

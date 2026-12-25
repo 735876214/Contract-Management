@@ -185,6 +185,36 @@ async fn mcp_http_handler(
     req: Request,
 ) -> Response {
     let headers: HeaderMap = req.headers().clone();
+
+    // 防浏览器 CSRF / DNS Rebinding：若请求携带 Origin（浏览器跨站简单请求），必须是本机回环来源；
+    // 非浏览器 MCP 客户端（curl / Claude Desktop / stdio bridge）默认不带 Origin，不受影响。
+    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        let o = origin.trim().to_lowercase();
+        let is_loopback_origin = o.starts_with("http://127.0.0.1")
+            || o.starts_with("https://127.0.0.1")
+            || o.starts_with("http://localhost")
+            || o.starts_with("https://localhost")
+            || o.starts_with("app://");
+        if !is_loopback_origin {
+            return (
+                StatusCode::FORBIDDEN,
+                axum::Json(json!({ "error": "forbidden: 拒绝非本机来源 Origin 的跨站 MCP 请求" })),
+            )
+                .into_response();
+        }
+    }
+    // POST 请求若带 body 必须是 application/json（或缺省）；拒绝 text/plain 简单跨站请求走私
+    if req.method() == axum::http::Method::POST {
+        if let Some(ct) = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()) {
+            if !ct.to_lowercase().contains("application/json") {
+                return (
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    axum::Json(json!({ "error": "content-type must be application/json" })),
+                )
+                    .into_response();
+            }
+        }
+    }
     if !st.expected_token.is_empty() {
         let ok = headers
             .get(header::AUTHORIZATION)
@@ -229,8 +259,14 @@ async fn mcp_http_handler(
         }
     };
 
-    // 处理批量 JSON-RPC 数组
+    // 处理批量 JSON-RPC 数组：必须先有合法会话（防无会话绕过）
     if let Some(arr) = body.as_array() {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let has_valid_session = sid.as_ref().map(|id| st.server.sessions.lock().map(|m| m.contains_key(id)).unwrap_or(false)).unwrap_or(false);
+        if !has_valid_session {
+            return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "batch 请求需要有效的 Mcp-Session-Id（请先 initialize）" }))).into_response();
+        }
+        let _ = now_ms;
         let mut out = Vec::new();
         for item in arr {
             if let Some(r) = st.server.handle_rpc(item).await {

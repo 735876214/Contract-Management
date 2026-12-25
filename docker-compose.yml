@@ -142,17 +142,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_started   # 只等服务启动：Redis 不可用时后端要能降级起来，不能被它拖住
-      # 不把 minio 写进 depends_on：minio 服务带 profile（只有 --profile minio 才存在），
-      # depends_on 引用一个「被 profile 过滤掉」的服务会让默认 `docker compose up` 直接报错。
-      # 因此 `--profile minio up` 时 minio-init 会先建桶；cms 启动时 ensureRoot() 会 HeadBucket 探活，
-      # 桶还没就绪只在日志里告警、不阻断启动。
+      # 纯 Rust cms-server 不依赖 Redis；不再强绑定 redis 启动，避免 Redis 异常拖垮后端启动。
     ports:
-      - "${CMS_PORT:-9080}:8080"   # 对外端口：宿主机 → 容器 8080；改 .env 的 CMS_PORT
-      # 可选 HTTPS（离线同步 P6）：只有 .env 给了 CMS_TLS_CERT/CMS_TLS_KEY 时容器才在 8443 上 TLS；
-      # 没给时该端口没人监听（连上会被拒），不影响默认的 9080 明文用法。
-      - "${CMS_HTTPS_PORT:-9443}:8443"
+      - "${CMS_PORT:-9080}:8080"   # 对外端口：宿主机 → 容器 8080；HTTPS/TLS 请由云 LB 或 docker-compose.proxy.yml 的 Caddy 终止
     environment:
       NODE_ENV: production
       PORT: "8080"               # 纯 Rust 后端直接对外监听容器 8080（不再有内部 nginx）
@@ -164,34 +156,24 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET 未设置：用 openssl rand -base64 48 生成后写进 .env}
       JWT_EXPIRES_IN: "7d"
       UPLOAD_DIR: "/data/uploads"
-      # 存储驱动：local（默认，本地磁盘，与切换前一致）| minio（对象存储，见下）
+      # 存储驱动：local（默认，本地磁盘）| minio（对象存储，见下）
       STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
       # MinIO 对象存储（仅 STORAGE_DRIVER=minio 时生效；变量在 .env 的「对象存储 MinIO」段）
       MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
       MINIO_BUCKET: ${MINIO_BUCKET:-cms-files}
-      # Redis（可选）：连不上会自动降级进程内实现，登录/问数照常可用（只是没有跨实例语义）。
-      # 不想用 Redis 就把这行注释掉 / 删掉 redis 服务。
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       # 跨源访问（可选）：一个来源都不列 = 同源部署，不回 CORS 头（默认就是最安全的）。
-      # 前端放到别的源时在 .env 里写 CORS_ORIGINS=https://cms.example.com（逗号分隔）。
       CORS_ORIGINS: ${CORS_ORIGINS:-}
-      # ── HTTPS / Cookie Secure（离线同步 P6）─────────────────────────────────
-      # 文件 Cookie 的 Secure 默认 auto = 按请求协议（HTTPS 才带 Secure；明文 HTTP 不带，浏览器才会收）。
-      #   · 用本容器内建 HTTPS：在 .env 设 CMS_TLS_CERT / CMS_TLS_KEY（容器内路径，见下面证书卷），
-      #     然后 https://<host>:${CMS_HTTPS_PORT:-9443} 访问；
-      #   · 用 NAS 反向代理终止 TLS：务必让它传 X-Forwarded-Proto: https（nginx: proxy_set_header
-      #     X-Forwarded-Proto $scheme;）→ auto 就能判对；
-      #   · 反代终止 TLS 但不传该头时：设 CMS_COOKIE_SECURE=true 强制 Secure。
+      # HTTPS / Cookie Secure：TLS 由外部负载均衡或薄反代（Caddy）终止并传递 X-Forwarded-Proto: https。
+      #   · 反代传了 X-Forwarded-Proto 时 CMS_COOKIE_SECURE=auto 即可正确加 Secure；
+      #   · 反代未传该头时：设 CMS_COOKIE_SECURE=true 强制 Secure。
       CMS_COOKIE_SECURE: ${CMS_COOKIE_SECURE:-auto}
-      CMS_TLS_CERT: ${CMS_TLS_CERT:-}
-      CMS_TLS_KEY: ${CMS_TLS_KEY:-}
       # 系统参数里密钥类值的加密密钥（可选）：不填则明文落库；生成 openssl rand -base64 32
       PARAM_SECRET_KEY: ${PARAM_SECRET_KEY:-}
-      # 首次部署空库时自动创建的管理员凭据，装好后请立即改密码
+      # 首次部署空库时由 entrypoint 中的 `cms-admin seed` 自动创建的管理员凭据，装好后请立即改密码
       # ⚠️ 生产环境（NODE_ENV=production）留空会拒绝播种建号，必须在 .env 填强口令；
-      # 非生产留空则 seed 随机生成强口令并在启动日志打印一次（见 server/src/seed.ts）
+      # 非生产留空则 seed 随机生成强口令并在启动日志打印一次（见 rust/cms-storage/src/seed.rs）
       DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME:-admin}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
       # AI 助手（可选）：「模板智能填报」用；三项齐全才启用，缺任一项功能自动降级为「手工映射」。
@@ -211,16 +193,13 @@ services:
     # 上传文件目录：改成你的 NAS 实际目录（与 postgres 的数据路径放同一父目录便于备份）
     volumes:
       - ${DATA_DIR:-/volume1/docker/cms/data}:/data   # ← NAS 绝对路径（建议写进 .env 的 DATA_DIR）
-      # 可选 HTTPS 证书目录（离线同步 P6）：放 fullchain.pem / privkey.pem，
-      #   在 .env 里 CMS_TLS_CERT=/certs/fullchain.pem、CMS_TLS_KEY=/certs/privkey.pem（容器内路径）。
-      - ${CMS_TLS_DIR:-/volume1/docker/cms/certs}:/certs:ro
     # 限制日志体积，防止 NAS 磁盘被 Docker 日志写满
     logging:
       options:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: ["CMD", "cms-admin", "healthcheck", "--url", "http://127.0.0.1:8080/api/health"]
+      test: ["CMD-SHELL", "cms-admin healthcheck --url http://127.0.0.1:$${PORT:-8080}/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 120s

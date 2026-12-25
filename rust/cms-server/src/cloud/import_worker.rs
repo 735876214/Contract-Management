@@ -236,13 +236,24 @@ impl ImportQueue {
 
         let exec = self.executors.get(module).cloned();
         let total = rows.len() as i32;
+        // 从 ImportTask 行恢复原任务的项目与用户归属上下文，防止执行器拿到 None 后跨项目写入
+        let meta_row = sqlx::query(r#"SELECT "projectId", "userId", "username" FROM "ImportTask" WHERE id=$1"#)
+            .bind(task_id)
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten();
+        let ctx_pid: Option<String> = meta_row.as_ref().and_then(|r| r.try_get("projectId").ok().flatten());
+        let ctx_uid: Option<String> = meta_row.as_ref().and_then(|r| r.try_get("userId").ok().flatten());
+        let ctx_uname: Option<String> = meta_row.as_ref().and_then(|r| r.try_get("username").ok().flatten());
+
         let result = if let Some(exec) = exec {
             let job = ImportJobInput {
                 task_id: task_id.into(),
                 rows,
-                project_id: None,
-                user_id: None,
-                username: None,
+                project_id: ctx_pid,
+                user_id: ctx_uid,
+                username: ctx_uname,
             };
             exec(job).await
         } else {
@@ -274,6 +285,25 @@ impl ImportQueue {
             loop {
                 interval.tick().await;
                 let _ = self.reap_stale_tasks().await;
+                // 领取并派发已注册执行器模块的 PENDING 任务（每次最多并发处理少量任务，防洪峰）
+                let modules: Vec<String> = self.executors.keys().cloned().collect();
+                if modules.is_empty() {
+                    continue;
+                }
+                if let Ok(rows) = sqlx::query(r#"SELECT id, module FROM "ImportTask" WHERE status='PENDING' AND module = ANY($1) ORDER BY "createdAt" ASC LIMIT 4"#)
+                    .bind(&modules)
+                    .fetch_all(&self.pool)
+                    .await
+                {
+                    for r in rows {
+                        let id: String = r.get("id");
+                        let module: String = r.get("module");
+                        let me = Arc::clone(&self);
+                        tokio::spawn(async move {
+                            let _ = me.run_one(&id, &module).await;
+                        });
+                    }
+                }
             }
         });
     }

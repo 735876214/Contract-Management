@@ -102,9 +102,8 @@ async fn main() {
         .await
         .unwrap_or_else(|e| panic!("绑定 {} 失败: {}", addr, e));
     tracing::info!(
-        "CMS Rust 前门启动: http://0.0.0.0:{}/api (upstream={})",
-        cfg.port,
-        cfg.upstream_url.as_deref().unwrap_or("disabled")
+        "CMS Rust 服务启动: http://0.0.0.0:{}/api（纯 Rust 原生处理，无上游代理回退）",
+        cfg.port
     );
     axum::serve(listener, app).await.expect("Axum serve failed");
 }
