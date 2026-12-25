@@ -17,7 +17,7 @@
 
 ## 1. 每任务一棵 worktree
 
-```powershell
+```bash
 # 在主仓根目录（或在任意 worktree 里）执行
 node scripts/new-task-worktree.mjs settlement-audit --port 3111
 ```
@@ -44,10 +44,10 @@ node scripts/new-task-worktree.mjs settlement-audit --port 3111
 
 ## 3. 运行方式（宿主机，不走容器）
 
-```powershell
+```bash
 docker compose -f docker-compose.dev.yml up -d postgres        # 只起共享数据库
-cd .worktrees/<slug>/server; $env:PORT=3111; npm run start:dev
-cd .worktrees/<slug>/web;    $env:VITE_PROXY_TARGET="http://localhost:3111"; npm run dev -- --port 5111
+cd .worktrees/<slug>/server && PORT=3111 npm run start:dev
+cd .worktrees/<slug>/web && VITE_PROXY_TARGET="http://localhost:3111" npm run dev -- --port 5111
 ```
 
 dev 容器挂的是主树的 `./server` / `./web`，**服务不了 worktree**，所以 worktree 一律宿主机跑。
@@ -94,7 +94,7 @@ dev 容器挂的是主树的 `./server` / `./web`，**服务不了 worktree**，
 
 ## 5. 提交自洽（**提交前必跑**）
 
-```powershell
+```bash
 node scripts/check-import-integrity.mjs
 ```
 
@@ -142,7 +142,7 @@ node scripts/check-import-integrity.mjs
 
 ## 9. 清理与禁用项
 
-```powershell
+```bash
 node scripts/remove-task-worktree.mjs <slug>          # 删树，保留库
 node scripts/remove-task-worktree.mjs <slug> --yes    # 连库一起删（不可恢复）
 ```

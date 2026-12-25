@@ -642,10 +642,10 @@ bash scripts/nas-deploy.sh
 
 ### 10.1 每任务一棵 worktree
 
-```powershell
+```bash
 docker compose -f docker-compose.dev.yml up -d postgres   # 只起共享数据库
 node scripts/new-task-worktree.mjs <slug> --port 3111      # 建树/建库/写 env/装依赖
-cd .worktrees/<slug>; node scripts/verify-module.mjs       # 模块级验收
+(cd .worktrees/<slug> && node scripts/verify-module.mjs)    # 模块级验收
 node scripts/remove-task-worktree.mjs <slug> [--yes]       # 清理（先解 junction）
 ```
 
@@ -658,9 +658,9 @@ node scripts/remove-task-worktree.mjs <slug> [--yes]       # 清理（先解 jun
 
 dev 容器挂的是**主树**的 `./server` / `./web`，服务不了 worktree：
 
-```powershell
-cd .worktrees/<slug>/server; $env:PORT=3111; npm run start:dev
-cd .worktrees/<slug>/web;    $env:VITE_PROXY_TARGET="http://localhost:3111"; npm run dev -- --port 5111
+```bash
+cd .worktrees/<slug>/server && PORT=3111 npm run start:dev
+cd .worktrees/<slug>/web && VITE_PROXY_TARGET="http://localhost:3111" npm run dev -- --port 5111
 ```
 
 宿主机 watch 能感知文件变更，**不需要** §9 的 `restart server`（旧 dist 坑只属于容器命名卷）。
@@ -680,7 +680,7 @@ cd .worktrees/<slug>/web;    $env:VITE_PROXY_TARGET="http://localhost:3111"; npm
 
 ### 10.4 提交自洽（提交前必跑）
 
-```powershell
+```bash
 node scripts/check-import-integrity.mjs
 ```
 

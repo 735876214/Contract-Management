@@ -2,7 +2,7 @@
 /**
  * Wave 0 黑盒录制基线脚本（对 NestJS 原应用录制，并对指定构建重放）。
  *
- * 用法（PowerShell / Node 均可）：
+ * 用法（Bash / Node 均可）：
  *   node scripts/rust-record/record-baseline.mjs                 # 录制原 NestJS 并自回放
  *   node scripts/rust-record/record-baseline.mjs --replay-build "path/to/cms-server.exe"
  *
