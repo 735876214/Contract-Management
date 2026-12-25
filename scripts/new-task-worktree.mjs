@@ -173,8 +173,8 @@ console.log(`
 [new-worktree] 完成：${relWt}
   分支       ${branch}
   数据库     ${dbs.dev} / ${dbs.int} / ${dbs.shadow}
-  后端       cd ${relWt}/server; $env:PORT=${port}; npm run start:dev
-  前端       cd ${relWt}/web; $env:VITE_PROXY_TARGET="http://localhost:${port}"; npm run dev -- --port ${port + 2000}
-  验收       cd ${relWt}; node scripts/verify-module.mjs
+  后端       cd ${relWt}/server && PORT=${port} npm run start:dev
+  前端       cd ${relWt}/web && VITE_PROXY_TARGET="http://localhost:${port}" npm run dev -- --port ${port + 2000}
+  验收       (cd ${relWt} && node scripts/verify-module.mjs)
   清理       node scripts/remove-task-worktree.mjs ${slug}
 `);

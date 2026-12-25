@@ -206,7 +206,7 @@
 - **HTTPS**（`NODE_ENV=production` 的 Secure cookie 坑）未处理 → P6
 - 桌面端 UI 尚未接 outbox 命令（本轮只交 Rust 列队与前端桥纯函数/syncOutbox；UI 接入后续）
 - 桌面安装包签名（codesign）未做
-- 本机 gcc 编 sqlite3 时 `%TEMP%` 权限被沙箱拦（`Cannot create temporary file`）→ 需把 TMP/TEMP 指到仓库内可写目录再 `cargo test`（`$env:TMP=.<dir>`）
+- 本机 gcc 编 sqlite3 时 `$TEMP` 目录权限被沙箱拦（`Cannot create temporary file`）→ 在 Bash 中把 TMP/TEMP 指到仓库内可写目录再跑 `TMP="$PWD/.tmp-build" TEMP="$PWD/.tmp-build" cargo test`
 
 ### P6 已完成（2026-12-20）
 

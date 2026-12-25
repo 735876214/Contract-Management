@@ -22,7 +22,7 @@
 3. **rustup 大文件下载易中断**（本机 rustup 自带下载器下 >20MB 组件会 0 字节卡住）：
    - 处理：用 `curl.exe -L -C -`（支持断点续传）把组件下好，按 **sha256 命名**放进 `~/.rustup/downloads/`，
      再 `rustup toolchain install` 会直接复用缓存、跳过下载。
-   - `Invoke-WebRequest`（PowerShell）下大文件也会 EOF，用 `curl.exe` 更稳。
+   - 下载大文件请统一用 `curl.exe -L -C -`（断点续传）或 Bash `curl -L -C -`，避免其他下载器 EOF。
 4. **wasm-pack 的 `wasm-opt`（binaryen）**：默认会去 GitHub 下 binaryen，本机下载失败。
    在 `Cargo.toml` 里关闭：
    ```toml
