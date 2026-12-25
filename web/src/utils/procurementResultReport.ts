@@ -29,8 +29,7 @@
  * {{成交报告-响应单位情况汇总表}} {{成交报告-开启报价情况表}}
  * {{成交报告-第二轮报价情况表}} {{成交报告-拟推荐成交候选人表}}（表格变量）
  */
-import { isYesFlag } from './calcWasm.ts';
-import { defaultFinalPrice as defaultFinalPriceShared, formatDay } from '@cms/calc';
+import { isYesFlag, defaultFinalPrice as defaultFinalPriceShared, formatDay } from './calcWasm.ts';
 import { projectVars } from './projectVars.ts';
 
 /** 响应单位明细行（导入「响应单位情况汇总表」，10 列） */

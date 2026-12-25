@@ -24,6 +24,11 @@ export function off_claim_renew_expires_at(now_ms: number, ttl_ms: number): numb
 export function off_claim_state(holder_user_id: string, expires_at_ms: number, now_ms: number, user_id: string): number;
 
 /**
+ * 客户端校准后的「服务器时间」≈ 本地时刻 + offset。
+ */
+export function off_clock_adjusted_now(local_now_ms: number, offset_ms: number): number;
+
+/**
  * 同设备 `clientAt` 单调性：新提交不得早于该设备已见的最大 `clientAt`。
  * 回退 → false（可疑，记 flag）。
  */
@@ -74,9 +79,34 @@ export function off_judge_create(exists: boolean): number;
 export function off_last_round_index(rounds: Int32Array | number[]): number;
 
 /**
+ * 服务端回执状态 → 本地 outbox 状态：`APPLIED` / `CONFLICT` → `SENT`，其余 → `FAILED`。
+ */
+export function off_local_status_for(server_status: string): string;
+
+/**
+ * 幂等键：`deviceId:entityType:entityId:nonce`。
+ */
+export function off_make_idempotency_key(device_id: string, entity_type: string, entity_id: string, nonce: string): string;
+
+/**
  * 冲突链下一轮 = 当前最大 round + 1（起初无冲突时 round=1）。
  */
 export function off_next_round(current_max_round: number): number;
+
+/**
+ * 规范化 op：只认 UPDATE / CREATE / DELETE → 大写，否则 `None`。
+ */
+export function off_normalize_op(op: string): string | undefined;
+
+/**
+ * 采样偏差是否超过容忍值（tolerance_ms <= 0 时使用 CLOCK_TOLERANCE_MS）。
+ */
+export function off_offset_looks_suspicious(offset_ms: number, tolerance_ms: number): boolean;
+
+/**
+ * 过滤 `PENDING` 并按 `clientAt` 升序、同刻 `id` 升序排列。
+ */
+export function off_order_pending_json(list_json: string): string;
 
 /**
  * 按**客户端时钟** `clientAt` 判默认选边：更晚的一方胜。
@@ -85,3 +115,13 @@ export function off_next_round(current_max_round: number): number;
  * 注：调用方应先过 `off_clock_suspicious`，可疑时不调用本函数（直接人工）。
  */
 export function off_pick_default(mine_client_at_ms: number, theirs_client_at_ms: number): number;
+
+/**
+ * 草稿 JSON → `LocalOutboxIntent` JSON；非法 `op` 返回 `None`。
+ */
+export function off_to_enqueue_intent_json(draft_json: string, generated_id?: string | null): string | undefined;
+
+/**
+ * `LocalOutboxIntent` JSON → `WireIntent` JSON（解析 `payload` 字符串为对象）。
+ */
+export function off_to_wire_intent_json(local_json: string): string | undefined;

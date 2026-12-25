@@ -10,6 +10,7 @@
  */
 import { offlineApi } from '@/api/modules';
 import type { ServerTimeInfo } from '@/api/types/offline';
+import { getWasmOffline } from './offlineWasm';
 
 /** 与后端 CLOCK_TOLERANCE_MS 同值：5 分钟 */
 export const CLOCK_TOLERANCE_MS = 300_000;
@@ -30,17 +31,20 @@ export interface ClockSample {
 
 /** 纯函数：clockOffset = serverNow − localNow（与 Rust off_clock_offset 同义） */
 export function computeClockOffset(serverNowMs: number, localNowMs: number): number {
-  return serverNowMs - localNowMs;
+  const w = getWasmOffline();
+  return w ? w.off_clock_offset(serverNowMs, localNowMs) : serverNowMs - localNowMs;
 }
 
 /** 客户端校准后的「服务器时间」≈ 本地时刻 + offset */
 export function adjustedNow(localNowMs: number, offsetMs: number): number {
-  return localNowMs + offsetMs;
+  const w = getWasmOffline();
+  return w ? w.off_clock_adjusted_now(localNowMs, offsetMs) : localNowMs + offsetMs;
 }
 
 /** 采样偏差是否超过容忍值（本地未校准的粗判；服务端才是权威） */
 export function offsetLooksSuspicious(offsetMs: number, toleranceMs = CLOCK_TOLERANCE_MS): boolean {
-  return Math.abs(offsetMs) > toleranceMs;
+  const w = getWasmOffline();
+  return w ? w.off_offset_looks_suspicious(offsetMs, toleranceMs) : Math.abs(offsetMs) > toleranceMs;
 }
 
 /** 用 /time 返回值 + 本地时刻组装一份采样 */

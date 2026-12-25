@@ -1,4 +1,4 @@
-import { formatDay } from '@cms/calc';
+import { formatDay } from './calcWasm.ts';
 import { projectVars } from './projectVars.ts';
 /**
  * 采购公告 · 文档构建与变量取值（批次二 · 任务 3.3）

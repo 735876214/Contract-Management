@@ -13,6 +13,7 @@
  * 口径：docs/offline-sync-rust-plan.md §3 / §6「P5」。
  */
 import type { ServerTimeInfo } from '@/api/types/offline';
+import { getWasmOffline } from './offlineWasm';
 
 /** 本地离线队列条目（与 Rust desktop/src-tauri/src/offline_queue.rs 的 LocalIntent 同形，camelCase） */
 export interface LocalOutboxIntent {
@@ -61,17 +62,31 @@ export interface OutboxDraft {
 
 /** 规范化 op（与 Rust normalize_op 同语义）：只认 UPDATE/CREATE/DELETE → 大写，否则 null */
 export function normalizeOp(op: string): string | null {
+  const w = getWasmOffline();
+  if (w) {
+    const r = w.off_normalize_op(String(op ?? ''));
+    return r === undefined ? null : r;
+  }
   const up = String(op ?? '').trim().toUpperCase();
   return up === 'UPDATE' || up === 'CREATE' || up === 'DELETE' ? up : null;
 }
 
 /** 幂等键：deviceId:entityType:entityId:nonce（与 Rust make_idempotency_key 同拼法） */
 export function makeIdempotencyKey(deviceId: string, entityType: string, entityId: string, nonce: string): string {
-  return [deviceId, entityType, entityId, nonce].join(':');
+  const w = getWasmOffline();
+  return w
+    ? w.off_make_idempotency_key(deviceId, entityType, entityId, nonce)
+    : [deviceId, entityType, entityId, nonce].join(':');
 }
 
 /** 草稿 → LocalIntent（纯函数；id 默认「deviceId-entityType-entityId-nonce」；非法 op 抛错） */
 export function toEnqueueIntent(draft: OutboxDraft, generatedId?: string): LocalOutboxIntent {
+  const w = getWasmOffline();
+  if (w) {
+    const r = w.off_to_enqueue_intent_json(JSON.stringify(draft), generatedId);
+    if (r === undefined) throw new Error('非法 op：' + draft.op);
+    return JSON.parse(r);
+  }
   const op = normalizeOp(draft.op);
   if (!op) throw new Error('非法 op：' + draft.op);
   const nonce = draft.nonce ?? String(draft.clientAt);
@@ -117,11 +132,15 @@ export function clockFields(sample: { offsetMs: number } | null | undefined): { 
 
 /** 服务端回执的 status → 本地状态（与 Rust local_status_for 同语义） */
 export function localStatusFor(serverStatus: string | null | undefined): 'SENT' | 'FAILED' {
+  const w = getWasmOffline();
+  if (w) return w.off_local_status_for(String(serverStatus ?? '')) as 'SENT' | 'FAILED';
   return serverStatus === 'APPLIED' || serverStatus === 'CONFLICT' ? 'SENT' : 'FAILED';
 }
 
 /** 待发排序（与 Rust order_pending 同语义）：clientAt 升序，同刻 id 升序 */
 export function orderPending<T extends { clientAt: number; id: string; status: string }>(list: T[]): T[] {
+  const w = getWasmOffline();
+  if (w) return JSON.parse(w.off_order_pending_json(JSON.stringify(list)));
   return list
     .filter((i) => i.status === 'PENDING')
     .sort((a, b) => a.clientAt - b.clientAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -155,6 +174,11 @@ export interface WireIntent {
 }
 
 export function toWireIntent(local: LocalOutboxIntent): WireIntent {
+  const w = getWasmOffline();
+  if (w) {
+    const r = w.off_to_wire_intent_json(JSON.stringify(local));
+    if (r !== undefined) return JSON.parse(r);
+  }
   let payload: Record<string, unknown> = {};
   try {
     payload = JSON.parse(local.payload || '{}');

@@ -12,8 +12,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 
-const WASM_DIR = path.resolve(__dirname, '..', '..', 'packages', 'calc', 'wasm', 'calc');
-const PREFIX = '/calc-wasm/calc/';
+const CALC_WASM_DIR = path.resolve(__dirname, '..', '..', 'packages', 'calc', 'wasm', 'calc');
+const OFFLINE_WASM_DIR = path.resolve(__dirname, '..', '..', 'packages', 'calc', 'wasm', 'offline');
+const CALC_PREFIX = '/calc-wasm/calc/';
+const OFFLINE_PREFIX = '/calc-wasm/offline/';
 
 export function calcWasmAssets(): Plugin {
   return {
@@ -21,9 +23,12 @@ export function calcWasmAssets(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = (req.url || '').split('?')[0];
-        if (!url.startsWith(PREFIX)) return next();
+        let dir = '';
+        if (url.startsWith(CALC_PREFIX)) dir = CALC_WASM_DIR;
+        else if (url.startsWith(OFFLINE_PREFIX)) dir = OFFLINE_WASM_DIR;
+        else return next();
         const name = path.basename(url);
-        const file = path.join(WASM_DIR, name);
+        const file = path.join(dir, name);
         if (!name || !fs.existsSync(file)) return next();
         const type =
           name.endsWith('.wasm')
@@ -36,13 +41,19 @@ export function calcWasmAssets(): Plugin {
       });
     },
     generateBundle() {
-      // 只有 `VITE_CALC_ENGINE=wasm` 的构建才把 wasm 产物放进 dist（ts 默认构建零额外体积）。
-      if (process.env.VITE_CALC_ENGINE !== 'wasm') return;
-      if (!fs.existsSync(WASM_DIR)) return;
-      for (const name of ['cms_calc.js', 'cms_calc_bg.wasm']) {
-        const file = path.join(WASM_DIR, name);
-        if (!fs.existsSync(file)) continue;
-        this.emitFile({ type: 'asset', fileName: `calc-wasm/calc/${name}`, source: fs.readFileSync(file) });
+      if (process.env.VITE_CALC_ENGINE === 'wasm' && fs.existsSync(CALC_WASM_DIR)) {
+        for (const name of ['cms_calc.js', 'cms_calc_bg.wasm']) {
+          const file = path.join(CALC_WASM_DIR, name);
+          if (!fs.existsSync(file)) continue;
+          this.emitFile({ type: 'asset', fileName: `calc-wasm/calc/${name}`, source: fs.readFileSync(file) });
+        }
+      }
+      if (process.env.VITE_OFFLINE_ENGINE === 'wasm' && fs.existsSync(OFFLINE_WASM_DIR)) {
+        for (const name of ['cms_offline.js', 'cms_offline_bg.wasm']) {
+          const file = path.join(OFFLINE_WASM_DIR, name);
+          if (!fs.existsSync(file)) continue;
+          this.emitFile({ type: 'asset', fileName: `calc-wasm/offline/${name}`, source: fs.readFileSync(file) });
+        }
       }
     },
   };

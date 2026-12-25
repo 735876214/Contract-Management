@@ -14,6 +14,8 @@
 //!
 //! 调用方：server 侧 `server/src/common/offline/offline-engine.ts`（开关 `CMS_OFFLINE_ENGINE=ts|wasm`）。
 
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
 // ---------- judge：版本判定 ----------
@@ -188,4 +190,238 @@ pub fn off_claim_alive(expires_at_ms: f64, now_ms: f64) -> bool {
 pub fn off_claim_renew_expires_at(now_ms: f64, ttl_ms: f64) -> f64 {
     let ttl = if ttl_ms > 60_000.0 { ttl_ms } else { 60_000.0 };
     now_ms + ttl
+}
+
+// ---------- client clock & outbox helpers（对齐 web/src/utils/offlineClock.ts & offlineOutbox.ts） ----------
+
+/// 客户端校准后的「服务器时间」≈ 本地时刻 + offset。
+#[wasm_bindgen]
+pub fn off_clock_adjusted_now(local_now_ms: f64, offset_ms: f64) -> f64 {
+    local_now_ms + offset_ms
+}
+
+/// 采样偏差是否超过容忍值（tolerance_ms <= 0 时使用 CLOCK_TOLERANCE_MS）。
+#[wasm_bindgen]
+pub fn off_offset_looks_suspicious(offset_ms: f64, tolerance_ms: f64) -> bool {
+    let tol = if tolerance_ms > 0.0 {
+        tolerance_ms
+    } else {
+        CLOCK_TOLERANCE_MS
+    };
+    offset_ms.abs() > tol
+}
+
+/// 规范化 op：只认 UPDATE / CREATE / DELETE → 大写，否则 `None`。
+#[wasm_bindgen]
+pub fn off_normalize_op(op: &str) -> Option<String> {
+    let up = op.trim().to_ascii_uppercase();
+    match up.as_str() {
+        "UPDATE" | "CREATE" | "DELETE" => Some(up),
+        _ => None,
+    }
+}
+
+/// 幂等键：`deviceId:entityType:entityId:nonce`。
+#[wasm_bindgen]
+pub fn off_make_idempotency_key(
+    device_id: &str,
+    entity_type: &str,
+    entity_id: &str,
+    nonce: &str,
+) -> String {
+    format!("{device_id}:{entity_type}:{entity_id}:{nonce}")
+}
+
+/// 服务端回执状态 → 本地 outbox 状态：`APPLIED` / `CONFLICT` → `SENT`，其余 → `FAILED`。
+#[wasm_bindgen]
+pub fn off_local_status_for(server_status: &str) -> String {
+    if server_status == "APPLIED" || server_status == "CONFLICT" {
+        "SENT".to_string()
+    } else {
+        "FAILED".to_string()
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OutboxDraftInput {
+    device_id: String,
+    entity_type: String,
+    entity_id: String,
+    op: String,
+    #[serde(default)]
+    base_version: Option<f64>,
+    #[serde(default)]
+    payload: Option<Value>,
+    client_at: f64,
+    #[serde(default)]
+    clock_offset_ms: Option<f64>,
+    #[serde(default)]
+    clock_skew_known: Option<bool>,
+    #[serde(default)]
+    nonce: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalOutboxIntentDto {
+    pub id: String,
+    pub device_id: String,
+    pub entity_type: String,
+    pub entity_id: String,
+    pub op: String,
+    pub base_version: Option<f64>,
+    pub payload: String,
+    pub client_at: f64,
+    pub clock_offset_ms: f64,
+    pub clock_skew_known: bool,
+    pub idempotency_key: String,
+    pub status: String,
+    pub server_status: Option<String>,
+    pub error_code: Option<String>,
+    pub attempts: i32,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct WireIntentDto {
+    id: String,
+    device_id: String,
+    entity_type: String,
+    entity_id: String,
+    op: String,
+    base_version: Option<f64>,
+    payload: Value,
+    client_at: f64,
+    clock_offset_ms: f64,
+    clock_skew_known: bool,
+    idempotency_key: String,
+}
+
+/// 草稿 JSON → `LocalOutboxIntent` JSON；非法 `op` 返回 `None`。
+#[wasm_bindgen]
+pub fn off_to_enqueue_intent_json(
+    draft_json: &str,
+    generated_id: Option<String>,
+) -> Option<String> {
+    let draft: OutboxDraftInput = serde_json::from_str(draft_json).ok()?;
+    let op = off_normalize_op(&draft.op)?;
+    let nonce = draft
+        .nonce
+        .unwrap_or_else(|| draft.client_at.to_string());
+    let idempotency_key = off_make_idempotency_key(
+        &draft.device_id,
+        &draft.entity_type,
+        &draft.entity_id,
+        &nonce,
+    );
+    let id = generated_id.unwrap_or_else(|| {
+        format!("it-{}-{}-{nonce}", draft.entity_type, draft.entity_id)
+    });
+    let payload_val = draft.payload.unwrap_or_else(|| serde_json::json!({}));
+    let payload = serde_json::to_string(&payload_val).unwrap_or_else(|_| "{}".to_string());
+    let intent = LocalOutboxIntentDto {
+        id,
+        device_id: draft.device_id,
+        entity_type: draft.entity_type,
+        entity_id: draft.entity_id,
+        op,
+        base_version: draft.base_version,
+        payload,
+        client_at: draft.client_at,
+        clock_offset_ms: draft.clock_offset_ms.unwrap_or(0.0),
+        clock_skew_known: draft.clock_skew_known.unwrap_or(false),
+        idempotency_key,
+        status: "PENDING".to_string(),
+        server_status: None,
+        error_code: None,
+        attempts: 0,
+    };
+    serde_json::to_string(&intent).ok()
+}
+
+/// 过滤 `PENDING` 并按 `clientAt` 升序、同刻 `id` 升序排列。
+#[wasm_bindgen]
+pub fn off_order_pending_json(list_json: &str) -> String {
+    let items: Vec<LocalOutboxIntentDto> = serde_json::from_str(list_json).unwrap_or_default();
+    let mut pending: Vec<LocalOutboxIntentDto> = items
+        .into_iter()
+        .filter(|i| i.status == "PENDING")
+        .collect();
+    pending.sort_by(|a, b| {
+        a.client_at
+            .total_cmp(&b.client_at)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    serde_json::to_string(&pending).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// `LocalOutboxIntent` JSON → `WireIntent` JSON（解析 `payload` 字符串为对象）。
+#[wasm_bindgen]
+pub fn off_to_wire_intent_json(local_json: &str) -> Option<String> {
+    let local: LocalOutboxIntentDto = serde_json::from_str(local_json).ok()?;
+    let payload: Value = if local.payload.is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(&local.payload).unwrap_or_else(|_| serde_json::json!({}))
+    };
+    let wire = WireIntentDto {
+        id: local.id,
+        device_id: local.device_id,
+        entity_type: local.entity_type,
+        entity_id: local.entity_id,
+        op: local.op,
+        base_version: local.base_version,
+        payload,
+        client_at: local.client_at,
+        clock_offset_ms: local.clock_offset_ms,
+        clock_skew_known: local.clock_skew_known,
+        idempotency_key: local.idempotency_key,
+    };
+    serde_json::to_string(&wire).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clock_and_outbox_helpers() {
+        assert_eq!(off_clock_adjusted_now(1000.0, 250.0), 1250.0);
+        assert!(!off_offset_looks_suspicious(300_000.0, 0.0));
+        assert!(off_offset_looks_suspicious(300_001.0, 0.0));
+
+        assert_eq!(off_normalize_op(" update "), Some("UPDATE".to_string()));
+        assert_eq!(off_normalize_op("PATCH"), None);
+        assert_eq!(
+            off_make_idempotency_key("dev1", "contract", "c1", "n1"),
+            "dev1:contract:c1:n1"
+        );
+        assert_eq!(off_local_status_for("APPLIED"), "SENT");
+        assert_eq!(off_local_status_for("CONFLICT"), "SENT");
+        assert_eq!(off_local_status_for("REJECTED"), "FAILED");
+
+        let draft = r#"{"deviceId":"d1","entityType":"contract","entityId":"c1","op":"create","payload":{"name":"测试"},"clientAt":1700000000000,"nonce":"42"}"#;
+        let enqueued = off_to_enqueue_intent_json(draft, None).expect("enqueue ok");
+        let parsed: LocalOutboxIntentDto = serde_json::from_str(&enqueued).unwrap();
+        assert_eq!(parsed.id, "it-contract-c1-42");
+        assert_eq!(parsed.op, "CREATE");
+        assert_eq!(parsed.idempotency_key, "d1:contract:c1:42");
+        assert_eq!(parsed.status, "PENDING");
+
+        let wire = off_to_wire_intent_json(&enqueued).expect("wire ok");
+        assert!(wire.contains(r#""payload":{"name":"测试"}"#));
+
+        let ordered = off_order_pending_json(
+            r#"[
+              {"id":"b","deviceId":"d","entityType":"e","entityId":"1","op":"UPDATE","baseVersion":1,"payload":"{}","clientAt":20,"clockOffsetMs":0,"clockSkewKnown":false,"idempotencyKey":"k2","status":"PENDING","serverStatus":null,"errorCode":null,"attempts":0},
+              {"id":"a","deviceId":"d","entityType":"e","entityId":"1","op":"UPDATE","baseVersion":1,"payload":"{}","clientAt":20,"clockOffsetMs":0,"clockSkewKnown":false,"idempotencyKey":"k1","status":"PENDING","serverStatus":null,"errorCode":null,"attempts":0},
+              {"id":"s","deviceId":"d","entityType":"e","entityId":"1","op":"UPDATE","baseVersion":1,"payload":"{}","clientAt":10,"clockOffsetMs":0,"clockSkewKnown":false,"idempotencyKey":"k0","status":"SENT","serverStatus":"APPLIED","errorCode":null,"attempts":1}
+            ]"#,
+        );
+        let arr: Vec<LocalOutboxIntentDto> = serde_json::from_str(&ordered).unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0].id, "a");
+        assert_eq!(arr[1].id, "b");
+    }
 }

@@ -59,6 +59,18 @@ function off_claim_state(holder_user_id, expires_at_ms, now_ms, user_id) {
 exports.off_claim_state = off_claim_state;
 
 /**
+ * 客户端校准后的「服务器时间」≈ 本地时刻 + offset。
+ * @param {number} local_now_ms
+ * @param {number} offset_ms
+ * @returns {number}
+ */
+function off_clock_adjusted_now(local_now_ms, offset_ms) {
+    const ret = wasm.off_clock_adjusted_now(local_now_ms, offset_ms);
+    return ret;
+}
+exports.off_clock_adjusted_now = off_clock_adjusted_now;
+
+/**
  * 同设备 `clientAt` 单调性：新提交不得早于该设备已见的最大 `clientAt`。
  * 回退 → false（可疑，记 flag）。
  * @param {number} last_ms
@@ -162,6 +174,66 @@ function off_last_round_index(rounds) {
 exports.off_last_round_index = off_last_round_index;
 
 /**
+ * 服务端回执状态 → 本地 outbox 状态：`APPLIED` / `CONFLICT` → `SENT`，其余 → `FAILED`。
+ * @param {string} server_status
+ * @returns {string}
+ */
+function off_local_status_for(server_status) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(server_status, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.off_local_status_for(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+exports.off_local_status_for = off_local_status_for;
+
+/**
+ * 幂等键：`deviceId:entityType:entityId:nonce`。
+ * @param {string} device_id
+ * @param {string} entity_type
+ * @param {string} entity_id
+ * @param {string} nonce
+ * @returns {string}
+ */
+function off_make_idempotency_key(device_id, entity_type, entity_id, nonce) {
+    let deferred5_0;
+    let deferred5_1;
+    try {
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+        try {
+            ptr0 = passStringToWasm0(device_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(entity_type, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passStringToWasm0(entity_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passStringToWasm0(nonce, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len3 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.off_make_idempotency_key(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        deferred5_0 = ret[0];
+        deferred5_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+    }
+}
+exports.off_make_idempotency_key = off_make_idempotency_key;
+
+/**
  * 冲突链下一轮 = 当前最大 round + 1（起初无冲突时 round=1）。
  * @param {number} current_max_round
  * @returns {number}
@@ -171,6 +243,57 @@ function off_next_round(current_max_round) {
     return ret;
 }
 exports.off_next_round = off_next_round;
+
+/**
+ * 规范化 op：只认 UPDATE / CREATE / DELETE → 大写，否则 `None`。
+ * @param {string} op
+ * @returns {string | undefined}
+ */
+function off_normalize_op(op) {
+    const ptr0 = passStringToWasm0(op, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.off_normalize_op(ptr0, len0);
+    let v2;
+    if (ret[0] !== 0) {
+        v2 = getStringFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v2;
+}
+exports.off_normalize_op = off_normalize_op;
+
+/**
+ * 采样偏差是否超过容忍值（tolerance_ms <= 0 时使用 CLOCK_TOLERANCE_MS）。
+ * @param {number} offset_ms
+ * @param {number} tolerance_ms
+ * @returns {boolean}
+ */
+function off_offset_looks_suspicious(offset_ms, tolerance_ms) {
+    const ret = wasm.off_offset_looks_suspicious(offset_ms, tolerance_ms);
+    return ret !== 0;
+}
+exports.off_offset_looks_suspicious = off_offset_looks_suspicious;
+
+/**
+ * 过滤 `PENDING` 并按 `clientAt` 升序、同刻 `id` 升序排列。
+ * @param {string} list_json
+ * @returns {string}
+ */
+function off_order_pending_json(list_json) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(list_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.off_order_pending_json(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+exports.off_order_pending_json = off_order_pending_json;
 
 /**
  * 按**客户端时钟** `clientAt` 判默认选边：更晚的一方胜。
@@ -186,6 +309,52 @@ function off_pick_default(mine_client_at_ms, theirs_client_at_ms) {
     return ret;
 }
 exports.off_pick_default = off_pick_default;
+
+/**
+ * 草稿 JSON → `LocalOutboxIntent` JSON；非法 `op` 返回 `None`。
+ * @param {string} draft_json
+ * @param {string | null} [generated_id]
+ * @returns {string | undefined}
+ */
+function off_to_enqueue_intent_json(draft_json, generated_id) {
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passStringToWasm0(draft_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = isLikeNone(generated_id) ? 0 : passStringToWasm0(generated_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.off_to_enqueue_intent_json(ptr0, len0, ptr1, len1);
+    let v3;
+    if (ret[0] !== 0) {
+        v3 = getStringFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v3;
+}
+exports.off_to_enqueue_intent_json = off_to_enqueue_intent_json;
+
+/**
+ * `LocalOutboxIntent` JSON → `WireIntent` JSON（解析 `payload` 字符串为对象）。
+ * @param {string} local_json
+ * @returns {string | undefined}
+ */
+function off_to_wire_intent_json(local_json) {
+    const ptr0 = passStringToWasm0(local_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.off_to_wire_intent_json(ptr0, len0);
+    let v2;
+    if (ret[0] !== 0) {
+        v2 = getStringFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v2;
+}
+exports.off_to_wire_intent_json = off_to_wire_intent_json;
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
@@ -202,6 +371,11 @@ function __wbg_get_imports() {
         __proto__: null,
         "./cms_offline_bg.js": import0,
     };
+}
+
+function getStringFromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
 }
 
 let cachedUint32ArrayMemory0 = null;
@@ -266,6 +440,12 @@ function passStringToWasm0(arg, malloc, realloc) {
 
     WASM_VECTOR_LEN = offset;
     return ptr;
+}
+
+let cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
+cachedTextDecoder.decode();
+function decodeText(bytes) {
+    return cachedTextDecoder.decode(bytes);
 }
 
 const cachedTextEncoder = new TextEncoder();
