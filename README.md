@@ -1,5 +1,15 @@
 # 企业合同管理系统（CMS）
 
+> **运行时已全面切换为纯 Rust（v1.4.0，ADR-026）**
+>
+> - **后端服务**：纯 Rust `cms-server`（`rust/cms-server`），云端直连 PostgreSQL（Prisma 迁移与 Seed 已内嵌于 `cms-storage`，由 `cms-admin migrate/seed` 执行）、本地独立模式使用 SQLite；前端 React 静态资源由 Rust 直接托管（`CMS_WEB_DIST_DIR` 磁盘优先或 `rust-embed` 内嵌）。
+> - **运维与迁移 CLI**：`cms-admin`（`rust/cms-admin`），提供 `migrate`、`seed`、`init-storage`、`backup`、`restore`、`verify-attachments`、`healthcheck`、`gen-cert` 等子命令。
+> - **MCP 服务端**：纯 Rust `cms-mcp`（`rust/cms-mcp`），支持 `stdio` 与 `--http`（Streamable HTTP）。
+> - **前端**：`web/` 保持 React + antd（`npm run build` 产出 `web/dist`）。
+> - **桌面安装包**：仅通过 GitHub Actions 编译（`.github/workflows/desktop-installer.yml`）。
+> - **历史参照**：原 NestJS `server/` 与 TS `mcp/` 已归档至 `reference/server/` 与 `reference/mcp-ts/` 供只读对照（不再参与构建与 CI）。下文中的旧 NestJS 本地开发说明仅作历史参考，现行开发请直接运行 `cargo test --manifest-path rust/Cargo.toml --workspace` 或启动 `cms-server`。
+
+
 React 18 + TypeScript + Vite + Ant Design 5 + Zustand 前端，NestJS + Prisma + **PostgreSQL 16（唯一数据库）** 后端，JWT + RBAC 鉴权。
 
 ## 目录结构

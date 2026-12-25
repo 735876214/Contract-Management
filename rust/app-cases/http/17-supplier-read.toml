@@ -1,4 +1,4 @@
-recorded_path = "/api/suppliers/cmy1tinjf004jyadsslfrwonm"
+recorded_path = "/api/suppliers/cmy2bv077003fry2iph143v6z"
 [request]
 method = "GET"
 path = "/api/suppliers/{{sup_a_id}}"

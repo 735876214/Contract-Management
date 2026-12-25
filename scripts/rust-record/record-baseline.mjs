@@ -15,7 +15,9 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..', '..');
-const serverDir = path.join(root, 'server');
+const serverDir = fs.existsSync(path.join(root, 'reference', 'server'))
+  ? path.join(root, 'reference', 'server')
+  : path.join(root, 'server');
 
 const pgHost = process.env.RECORD_PG_HOST || '127.0.0.1';
 const pgPort = process.env.RECORD_PG_PORT || '55432';
@@ -110,7 +112,9 @@ const recordArgs = [
   'node scripts/rust-record/db-reset.cjs',
   '--',
   'node',
-  'server/dist/src/main.js',
+  serverDir.endsWith('reference/server') || serverDir.replace(/\\/g, '/').endsWith('reference/server')
+    ? 'reference/server/dist/src/main.js'
+    : 'server/dist/src/main.js',
 ];
 run(rustAnythingPath, recordArgs);
 

@@ -1,69 +1,70 @@
 {
-    "schema":  "rust-anything/app-cases@1",
-    "name":  "main",
-    "run":  [
-                "node",
-                "server/dist/src/main.js"
-            ],
-    "normalize":  [
-                      "timestamps"
-                  ],
-    "normalizers":  {
-                        "jwt":  "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+",
-                        "ms_latency":  "\"(dbLatencyMs|uptimeSec)\":[0-9]+",
-                        "storage_key":  "[0-9]{4}-[0-9]{2}/[0-9]+-[a-z0-9]+"
-                    },
-    "timeout_secs":  60,
-    "http":  {
-                 "ready_secs":  120,
-                 "ready_request":  "GET /api/health"
-             },
-    "effects":  {
-                    "db_reset":  "node scripts/rust-record/db-reset.cjs"
-                },
-    "recorded":  [
-                     "00-health",
-                     "01-login-ok",
-                     "02-login-bad-pwd",
-                     "03-login-empty-user",
-                     "04-no-token-projects",
-                     "05-profile",
-                     "06-file-session",
-                     "07-menu",
-                     "08-projects-list",
-                     "09-projects-get-fixed",
-                     "10-projects-get-missing",
-                     "11-project-create",
-                     "12-project-created-read",
-                     "13-project-create-dup-code",
-                     "14-project-create-no-code",
-                     "15-suppliers-list-empty",
-                     "16-supplier-create",
-                     "17-supplier-read",
-                     "18-supplier-dup-name",
-                     "19-supplier-empty-name",
-                     "20-dict-types",
-                     "21-dict-items-by-type",
-                     "22-contracts-list",
-                     "23-invoices-list",
-                     "24-payments-list",
-                     "25-settlements-list",
-                     "26-receipt-orders-list",
-                     "27-daily-reports-list",
-                     "28-assets-list",
-                     "29-notifications-list",
-                     "30-dashboard-summary",
-                     "31-import-tasks-list",
-                     "32-file-upload-no-token",
-                     "33-file-upload-ok",
-                     "34-file-upload-dangerous-ext",
-                     "35-file-upload-empty",
-                     "36-file-download-full",
-                     "37-file-download-range",
-                     "38-file-download-range-invalid",
-                     "39-file-download-no-token",
-                     "40-file-download-cookie-auth",
-                     "41-unknown-route",
-                     "example-001-get-api"
-                 ]
+  "schema": "rust-anything/app-cases@1",
+  "name": "main",
+  "run": [
+    "node",
+    "reference/server/dist/src/main.js"
+  ],
+  "normalize": [
+    "timestamps"
+  ],
+  "normalizers": {
+    "cookie_expires": "Expires=[^;]+;",
+    "jwt": "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+",
+    "ms_latency": "\"(dbLatencyMs|uptimeSec)\":[0-9]+",
+    "storage_key": "[0-9]{4}-[0-9]{2}/[0-9]+-[a-z0-9]+"
+  },
+  "timeout_secs": 60,
+  "http": {
+    "ready_secs": 120,
+    "ready_request": "GET /api/health"
+  },
+  "effects": {
+    "db_reset": "node scripts/rust-record/db-reset.cjs"
+  },
+  "recorded": [
+    "00-health",
+    "01-login-ok",
+    "02-login-bad-pwd",
+    "03-login-empty-user",
+    "04-no-token-projects",
+    "05-profile",
+    "06-file-session",
+    "07-menu",
+    "08-projects-list",
+    "09-projects-get-fixed",
+    "10-projects-get-missing",
+    "11-project-create",
+    "12-project-created-read",
+    "13-project-create-dup-code",
+    "14-project-create-no-code",
+    "15-suppliers-list-empty",
+    "16-supplier-create",
+    "17-supplier-read",
+    "18-supplier-dup-name",
+    "19-supplier-empty-name",
+    "20-dict-types",
+    "21-dict-items-by-type",
+    "22-contracts-list",
+    "23-invoices-list",
+    "24-payments-list",
+    "25-settlements-list",
+    "26-receipt-orders-list",
+    "27-daily-reports-list",
+    "28-assets-list",
+    "29-notifications-list",
+    "30-dashboard-summary",
+    "31-import-tasks-list",
+    "32-file-upload-no-token",
+    "33-file-upload-ok",
+    "34-file-upload-dangerous-ext",
+    "35-file-upload-empty",
+    "36-file-download-full",
+    "37-file-download-range",
+    "38-file-download-range-invalid",
+    "39-file-download-no-token",
+    "40-file-download-cookie-auth",
+    "41-unknown-route",
+    "example-001-get-api"
+  ]
 }

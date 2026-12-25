@@ -1,4 +1,4 @@
-recorded_path = "/api/projects/cmy1tinif003yyadswb69wkcv"
+recorded_path = "/api/projects/cmy2bv067002ury2ibvyy8ac6"
 [request]
 method = "GET"
 path = "/api/projects/{{proj_a_id}}"

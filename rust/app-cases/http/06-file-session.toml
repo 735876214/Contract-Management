@@ -14,5 +14,5 @@ optional_headers = []
 [response.headers]
 content-type = "application/json; charset=utf-8"
 etag = "[..]"
-set-cookie = "cms_token=[..]; Max-Age=604800; Path=/; Expires=Thu, 31 Dec 2026 [..] GMT; HttpOnly; SameSite=Lax"
+set-cookie = "cms_token=[..]; Max-Age=604800; Path=/; [..] HttpOnly; SameSite=Lax"
 x-request-id = "rec-06-file-session"

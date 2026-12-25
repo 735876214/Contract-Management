@@ -1,0 +1,16 @@
+{"fn":"storageKeyFromUrl","args":[["a",1]],"ok":"a,1","post":true}
+{"fn":"storageKeyFromUrl","args":[{"a":{"b":"c"}}],"ok":"[object Object]","post":true}
+{"fn":"storageKeyFromUrl","args":[null],"ok":"","post":true}
+{"fn":"storageKeyFromUrl","args":[0],"ok":"0","post":true}
+{"fn":"storageKeyFromUrl","args":[{}],"ok":"[object Object]","post":true}
+{"fn":"storageKeyFromUrl","args":[[]],"ok":"","post":true}
+{"fn":"storageKeyFromUrl","args":[true],"ok":"true","post":true}
+{"fn":"storageKeyFromUrl","args":[{"a":"b"}],"ok":"[object Object]","post":true}
+{"fn":"storageKeyFromUrl","args":["x"],"ok":"x","post":true}
+{"fn":"storageKeyFromUrl","args":[{"2":4,"10":3,"zebra":1,"apple":2,"é":5,"Apple":6}],"ok":"[object Object]","post":true}
+{"fn":"storageKeyFromUrl","args":[{"n":9007199254740992,"f":1e+21,"t":0.1,"neg":-7}],"ok":"[object Object]","post":true}
+{"fn":"storageKeyFromUrl","args":[{"extra":{"keep":"v1"}}],"ok":"[object Object]","post":true}
+{"fn":"storageKeyFromUrl","args":[{"extra":{"keep":"v1"},"value":null}],"ok":"[object Object]","post":true}
+{"fn":"storageKeyFromUrl","args":[{"extra":{"keep":"v1"},"value":false}],"ok":"[object Object]","post":true}
+{"fn":"storageKeyFromUrl","args":[{"extra":{"keep":"v1"},"value":0}],"ok":"[object Object]","post":true}
+{"fn":"storageKeyFromUrl","args":[[3,1,2]],"ok":"3,1,2","post":true}
