@@ -14,9 +14,6 @@ const rootDir = path.resolve(__dirname, '..', '..');
 const nmBase = fs.existsSync(path.join(rootDir, 'reference', 'server', 'node_modules'))
   ? path.join(rootDir, 'reference', 'server', 'node_modules')
   : path.join(rootDir, 'server', 'node_modules');
-if (!fs.existsSync(path.join(nmBase, '@prisma', 'client'))) {
-  throw new Error(`[db-reset] 未找到 @prisma/client（查找目录：${nmBase}）。请先在 reference/server 执行 npm ci --legacy-peer-deps --ignore-scripts && npx prisma generate`);
-}
 const { PrismaClient } = require(path.join(nmBase, '@prisma', 'client'));
 const bcrypt = require(path.join(nmBase, '@node-rs', 'bcrypt'));
 
