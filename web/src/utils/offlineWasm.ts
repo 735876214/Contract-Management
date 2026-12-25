@@ -24,6 +24,7 @@ export function ensureOfflineWasm(): Promise<boolean> {
       const bytes = await resp.arrayBuffer();
       mod.initSync({ module: bytes });
       _wasmOffline = mod;
+      (globalThis as any).__CMS_OFFLINE_ENGINE__ = 'wasm';
       return true;
     } catch (e) {
       console.warn('[offlineWasm] WASM 加载失败，回退 ts：' + (e as Error).message);

@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { activeEngine, ensureCalcWasm } from './utils/calcWasm';
+import { activeOfflineEngine, ensureOfflineWasm } from './utils/offlineWasm';
 import 'antd/dist/reset.css';
 import './index.css';
 // 组件级 Container Queries：**必须排在 index.css 之后**（同特异度规则靠顺序压过基线），
@@ -16,6 +17,7 @@ import './styles/containers.css';
  */
 async function bootstrap(): Promise<void> {
   if (activeEngine() === 'wasm') await ensureCalcWasm();
+  if (activeOfflineEngine() === 'wasm') await ensureOfflineWasm();
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <ErrorBoundary>
