@@ -180,3 +180,308 @@ export function calcBenefitRate(income: unknown, benefit: unknown): number {
     ? _wasmCalc.calc_calc_benefit_rate(numToStr(income), numToStr(benefit))
     : ts.calcBenefitRate(income, benefit);
 }
+
+export function isProcurementTaskType(v: unknown): boolean {
+  return onWasm()
+    ? typeof v === 'string' && _wasmCalc.calc_is_procurement_task_type(v)
+    : ts.isProcurementTaskType(v);
+}
+
+export function defaultFinalPrice(supplier: ts.PriceSupplierLike | null | undefined): number | null {
+  if (onWasm()) {
+    if (!supplier) return null;
+    const r = _wasmCalc.calc_default_final_price(
+      numToStr(supplier.passedFirst),
+      numToStr(supplier.firstPreTaxTotal),
+      numToStr(supplier.secondPreTaxTotal),
+    );
+    return r === undefined ? null : r;
+  }
+  return ts.defaultFinalPrice(supplier);
+}
+
+export function lowestPriceSuppliers(rows: ts.InquiryRowLike[] = []): Array<{ supplier: string; amount: number }> {
+  return onWasm()
+    ? JSON.parse(_wasmCalc.calc_lowest_price_suppliers_json(JSON.stringify(rows ?? [])))
+    : ts.lowestPriceSuppliers(rows);
+}
+
+export function deriveCostRow(row: ts.CostRowLike | null | undefined) {
+  return onWasm()
+    ? JSON.parse(_wasmCalc.calc_derive_cost_row_json(JSON.stringify(row ?? {})))
+    : ts.deriveCostRow(row);
+}
+
+export function summarizeCost(rows: ts.CostRowLike[] = []) {
+  return onWasm()
+    ? JSON.parse(_wasmCalc.calc_summarize_cost_json(JSON.stringify(rows ?? [])))
+    : ts.summarizeCost(rows);
+}
+
+export function costRowsFromTotalList(
+  items: ts.TotalListRowLike[] = [],
+): Array<{ materialName: string; spec: string; income: number; cost: number }> {
+  return onWasm()
+    ? JSON.parse(_wasmCalc.calc_cost_rows_from_total_list_json(JSON.stringify(items ?? [])))
+    : ts.costRowsFromTotalList(items);
+}
+
+// ---- time ----
+
+export const toDate = ts.toDate;
+
+function splitTimeInput(v: unknown): { dateStr?: string; epochMs?: number; tzOffsetMin: number } | null {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return { dateStr: trimmed, tzOffsetMin: new Date().getTimezoneOffset() };
+    }
+  }
+  const d = ts.toDate(v);
+  if (!d) return null;
+  return { epochMs: d.getTime(), tzOffsetMin: d.getTimezoneOffset() };
+}
+
+export function formatDay(v: unknown): string | null {
+  if (onWasm()) {
+    const p = splitTimeInput(v);
+    if (!p) return null;
+    const r = _wasmCalc.calc_format_day(p.dateStr, p.epochMs, p.tzOffsetMin);
+    return r === undefined ? null : r;
+  }
+  return ts.formatDay(v);
+}
+
+export const fmtDate = formatDay;
+
+export function localDayKey(now: Date | string | null = new Date()): string {
+  if (onWasm()) {
+    if (now === null) return '';
+    const p = splitTimeInput(now);
+    if (!p) return '';
+    return _wasmCalc.calc_local_day_key(p.dateStr, p.epochMs, p.tzOffsetMin);
+  }
+  return ts.localDayKey(now);
+}
+
+export function startOfDay(v: unknown): Date | null {
+  if (onWasm()) {
+    const p = splitTimeInput(v);
+    if (!p) return null;
+    const ms = _wasmCalc.calc_start_of_day_ms(p.dateStr, p.epochMs, p.tzOffsetMin);
+    return ms === undefined ? null : new Date(ms);
+  }
+  return ts.startOfDay(v);
+}
+
+export function endOfDay(v: unknown): Date | null {
+  if (onWasm()) {
+    const p = splitTimeInput(v);
+    if (!p) return null;
+    const ms = _wasmCalc.calc_end_of_day_ms(p.dateStr, p.epochMs, p.tzOffsetMin);
+    return ms === undefined ? null : new Date(ms);
+  }
+  return ts.endOfDay(v);
+}
+
+export function nextDayStart(v: unknown): Date | null {
+  if (onWasm()) {
+    const p = splitTimeInput(v);
+    if (!p) return null;
+    const ms = _wasmCalc.calc_next_day_start_ms(p.dateStr, p.epochMs, p.tzOffsetMin);
+    return ms === undefined ? null : new Date(ms);
+  }
+  return ts.nextDayStart(v);
+}
+
+export function monthKey(d: unknown): string | null {
+  if (onWasm()) {
+    const dt = ts.toDate(d);
+    if (!dt) return null;
+    const r = _wasmCalc.calc_month_key(dt.getTime(), dt.getTimezoneOffset());
+    return r === undefined ? null : r;
+  }
+  return ts.monthKey(d);
+}
+
+export function parseMonthKey(value: unknown): string | null {
+  if (onWasm()) {
+    if (value === null || value === undefined) return null;
+    const r = _wasmCalc.calc_parse_month_key(String(value));
+    return r === undefined ? null : r;
+  }
+  return ts.parseMonthKey(value);
+}
+
+export function periodMonthKey(text: string | null | undefined): string | null {
+  if (onWasm()) {
+    if (!text) return null;
+    const r = _wasmCalc.calc_period_month_key(String(text));
+    return r === undefined ? null : r;
+  }
+  return ts.periodMonthKey(text);
+}
+
+export function compareMonthKey(a: unknown, b: unknown): number {
+  if (onWasm()) {
+    return _wasmCalc.calc_compare_month_key(
+      typeof a === 'string' ? a : undefined,
+      typeof b === 'string' ? b : undefined,
+    );
+  }
+  return ts.compareMonthKey(a, b);
+}
+
+export function yearOf(v: unknown): number | null {
+  if (onWasm()) {
+    const dt = ts.toDate(v);
+    if (!dt) return null;
+    const r = _wasmCalc.calc_year_of(dt.getTime(), dt.getTimezoneOffset());
+    return r === undefined ? null : r;
+  }
+  return ts.yearOf(v);
+}
+
+// ---- format ----
+
+export function fmtAmount(v: unknown): string {
+  return onWasm() ? _wasmCalc.calc_fmt_amount(numToStr(v)) : ts.fmtAmount(v);
+}
+
+export const fmtWan = fmtAmount;
+
+export function fmtQty(v: unknown): string {
+  return onWasm() ? _wasmCalc.calc_fmt_qty(numToStr(v)) : ts.fmtQty(v);
+}
+
+export function fmtRate(v: unknown, digits = 2): string {
+  return onWasm() ? _wasmCalc.calc_fmt_rate(numToStr(v), digits) : ts.fmtRate(v, digits);
+}
+
+// ---- aggregate ----
+
+export function canonicalMonthKey(value: unknown): string | null {
+  if (onWasm()) {
+    if (value === null || value === undefined || value === '') return null;
+    if (value instanceof Date) return monthKey(value);
+    const r = _wasmCalc.calc_canonical_month_key(String(value), undefined, 0);
+    return r === undefined ? null : r;
+  }
+  return ts.canonicalMonthKey(value);
+}
+
+export function sortMonthKeys(keys: readonly string[], unknownFirst = false): string[] {
+  return onWasm()
+    ? JSON.parse(_wasmCalc.calc_sort_month_keys_json(JSON.stringify(keys.map(String)), unknownFirst))
+    : ts.sortMonthKeys(keys, unknownFirst);
+}
+
+function extractMonthAmountRows<T>(
+  rows: readonly T[],
+  monthOf: (row: T) => unknown,
+  amountOf: (row: T) => unknown,
+) {
+  let tzOffsetMin = 0;
+  const extracted = rows.map((row) => {
+    const m = monthOf(row);
+    const a = amountOf(row);
+    const amount = a === null || a === undefined ? null : String(a);
+    if (m instanceof Date) {
+      tzOffsetMin = m.getTimezoneOffset();
+      return { monthStr: null, monthMs: Number.isNaN(m.getTime()) ? null : m.getTime(), amount };
+    }
+    return {
+      monthStr: m === null || m === undefined ? null : String(m),
+      monthMs: null,
+      amount,
+    };
+  });
+  return { extracted, tzOffsetMin };
+}
+
+export function groupSumByMonth<T>(rows: readonly T[], opts: ts.GroupSumByMonthOptions<T>): Record<string, number> {
+  if (onWasm()) {
+    const { extracted, tzOffsetMin } = extractMonthAmountRows(rows, opts.monthOf, opts.amountOf);
+    return JSON.parse(
+      _wasmCalc.calc_group_sum_by_month_json(
+        JSON.stringify(extracted),
+        opts.keepUnknown ?? false,
+        opts.unknownFirst ?? false,
+        opts.digits ?? 2,
+        tzOffsetMin,
+      ),
+    );
+  }
+  return ts.groupSumByMonth(rows, opts);
+}
+
+export function cumulativeSumByMonth(
+  monthly: Record<string, number>,
+  opts: { unknownFirst?: boolean; digits?: number } = {},
+): Record<string, number> {
+  if (onWasm()) {
+    return JSON.parse(
+      _wasmCalc.calc_cumulative_sum_by_month_json(
+        JSON.stringify(monthly ?? {}),
+        opts.unknownFirst ?? false,
+        opts.digits ?? 2,
+      ),
+    );
+  }
+  return ts.cumulativeSumByMonth(monthly, opts);
+}
+
+export function groupSumByYear<T>(rows: readonly T[], opts: ts.GroupSumByYearOptions<T>): Record<string, number> {
+  if (onWasm()) {
+    const { extracted, tzOffsetMin } = extractMonthAmountRows(rows, opts.monthOf, opts.amountOf);
+    return JSON.parse(
+      _wasmCalc.calc_group_sum_by_year_json(
+        JSON.stringify(extracted),
+        opts.digits ?? 2,
+        tzOffsetMin,
+      ),
+    );
+  }
+  return ts.groupSumByYear(rows, opts);
+}
+
+export function monthSequence(now: Date | string, count = 12): string[] {
+  if (onWasm()) {
+    const base = ts.toDate(now) ?? new Date();
+    return JSON.parse(
+      _wasmCalc.calc_month_sequence_json(base.getTime(), base.getTimezoneOffset(), Math.floor(count)),
+    );
+  }
+  return ts.monthSequence(now, count);
+}
+
+export function sumAmounts<T>(rows: readonly T[], amountOf: (row: T) => unknown, digits = 2): number {
+  if (onWasm()) {
+    const arr = rows.map((row) => {
+      const v = amountOf(row);
+      return v === null || v === undefined ? null : String(v);
+    });
+    return _wasmCalc.calc_sum_amounts_json(JSON.stringify(arr), digits);
+  }
+  return ts.sumAmounts(rows, amountOf, digits);
+}
+
+export const sumRoundedAmounts = sumAmounts;
+
+export function settlementAmountOf(
+  row: any,
+  priority: ts.SettlementAmountPriority = 'actual',
+): number | null {
+  if (onWasm()) {
+    if (!row || typeof row !== 'object') return null;
+    const actual = row.actualAmount === null || row.actualAmount === undefined ? undefined : String(row.actualAmount);
+    const amount = row.amount === null || row.amount === undefined ? undefined : String(row.amount);
+    const r = _wasmCalc.calc_settlement_amount_of(actual, amount, priority);
+    return r === undefined ? null : r;
+  }
+  return ts.settlementAmountOf(row, priority);
+}
+
+export const auditedAmountOf = (row: any): number | null => settlementAmountOf(row, 'actual');
+export const submittedAmountOf = (row: any): number | null => settlementAmountOf(row, 'submitted');

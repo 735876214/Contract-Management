@@ -11,6 +11,9 @@ pub mod amounts;
 pub mod numeric;
 pub mod rate;
 pub mod procurement;
+pub mod time;
+pub mod format;
+pub mod aggregate;
 
 use wasm_bindgen::prelude::*;
 
@@ -117,4 +120,192 @@ pub fn calc_calc_benefit_wan(income: &str, cost: &str) -> f64 {
 #[wasm_bindgen]
 pub fn calc_calc_benefit_rate(income: &str, benefit: &str) -> f64 {
     procurement::calc_benefit_rate(income, benefit)
+}
+
+#[wasm_bindgen]
+pub fn calc_is_procurement_task_type(v: &str) -> bool {
+    procurement::is_procurement_task_type(v)
+}
+
+#[wasm_bindgen]
+pub fn calc_default_final_price(
+    passed_first: &str,
+    first_pre_tax_total: &str,
+    second_pre_tax_total: &str,
+) -> Option<f64> {
+    procurement::default_final_price(passed_first, first_pre_tax_total, second_pre_tax_total)
+}
+
+#[wasm_bindgen]
+pub fn calc_lowest_price_suppliers_json(rows_json: &str) -> String {
+    procurement::lowest_price_suppliers_json(rows_json)
+}
+
+#[wasm_bindgen]
+pub fn calc_derive_cost_row_json(row_json: &str) -> String {
+    procurement::derive_cost_row_json(row_json)
+}
+
+#[wasm_bindgen]
+pub fn calc_summarize_cost_json(rows_json: &str) -> String {
+    procurement::summarize_cost_json(rows_json)
+}
+
+#[wasm_bindgen]
+pub fn calc_cost_rows_from_total_list_json(items_json: &str) -> String {
+    procurement::cost_rows_from_total_list_json(items_json)
+}
+
+// ---------- time ----------
+
+#[wasm_bindgen]
+pub fn calc_format_day(date_str: Option<String>, epoch_ms: Option<f64>, tz_offset_min: i32) -> Option<String> {
+    time::format_day(date_str.as_deref(), epoch_ms, tz_offset_min)
+}
+
+#[wasm_bindgen]
+pub fn calc_local_day_key(date_str: Option<String>, epoch_ms: Option<f64>, tz_offset_min: i32) -> String {
+    time::local_day_key(date_str.as_deref(), epoch_ms, tz_offset_min)
+}
+
+#[wasm_bindgen]
+pub fn calc_start_of_day_ms(date_str: Option<String>, epoch_ms: Option<f64>, tz_offset_min: i32) -> Option<f64> {
+    time::start_of_day_ms(date_str.as_deref(), epoch_ms, tz_offset_min)
+}
+
+#[wasm_bindgen]
+pub fn calc_end_of_day_ms(date_str: Option<String>, epoch_ms: Option<f64>, tz_offset_min: i32) -> Option<f64> {
+    time::end_of_day_ms(date_str.as_deref(), epoch_ms, tz_offset_min)
+}
+
+#[wasm_bindgen]
+pub fn calc_next_day_start_ms(date_str: Option<String>, epoch_ms: Option<f64>, tz_offset_min: i32) -> Option<f64> {
+    time::next_day_start_ms(date_str.as_deref(), epoch_ms, tz_offset_min)
+}
+
+#[wasm_bindgen]
+pub fn calc_month_key(epoch_ms: Option<f64>, tz_offset_min: i32) -> Option<String> {
+    time::month_key(epoch_ms, tz_offset_min)
+}
+
+#[wasm_bindgen]
+pub fn calc_parse_month_key(s: &str) -> Option<String> {
+    time::parse_month_key(Some(s))
+}
+
+#[wasm_bindgen]
+pub fn calc_period_month_key(s: &str) -> Option<String> {
+    time::period_month_key(Some(s))
+}
+
+#[wasm_bindgen]
+pub fn calc_compare_month_key(a: Option<String>, b: Option<String>) -> i32 {
+    time::compare_month_key(a.as_deref(), b.as_deref())
+}
+
+#[wasm_bindgen]
+pub fn calc_year_of(epoch_ms: Option<f64>, tz_offset_min: i32) -> Option<i32> {
+    time::year_of(epoch_ms, tz_offset_min)
+}
+
+// ---------- format ----------
+
+#[wasm_bindgen]
+pub fn calc_fmt_amount(v: &str) -> String {
+    format::fmt_amount(v)
+}
+
+#[wasm_bindgen]
+pub fn calc_fmt_wan(v: &str) -> String {
+    format::fmt_wan(v)
+}
+
+#[wasm_bindgen]
+pub fn calc_fmt_qty(v: &str) -> String {
+    format::fmt_qty(v)
+}
+
+#[wasm_bindgen]
+pub fn calc_fmt_rate(v: &str, digits: i32) -> String {
+    format::fmt_rate(v, digits)
+}
+
+// ---------- aggregate ----------
+
+#[wasm_bindgen]
+pub fn calc_canonical_month_key(
+    value: Option<String>,
+    epoch_ms: Option<f64>,
+    tz_offset_min: i32,
+) -> Option<String> {
+    aggregate::canonical_month_key(value.as_deref(), epoch_ms, tz_offset_min)
+}
+
+#[wasm_bindgen]
+pub fn calc_sort_month_keys_json(keys_json: &str, unknown_first: bool) -> String {
+    aggregate::sort_month_keys_json(keys_json, unknown_first)
+}
+
+#[wasm_bindgen]
+pub fn calc_group_sum_by_month_json(
+    rows_json: &str,
+    keep_unknown: bool,
+    unknown_first: bool,
+    digits: i32,
+    tz_offset_min: i32,
+) -> String {
+    aggregate::group_sum_by_month_json(rows_json, keep_unknown, unknown_first, digits, tz_offset_min)
+}
+
+#[wasm_bindgen]
+pub fn calc_cumulative_sum_by_month_json(
+    monthly_json: &str,
+    unknown_first: bool,
+    digits: i32,
+) -> String {
+    aggregate::cumulative_sum_by_month_json(monthly_json, unknown_first, digits)
+}
+
+#[wasm_bindgen]
+pub fn calc_group_sum_by_year_json(
+    rows_json: &str,
+    digits: i32,
+    tz_offset_min: i32,
+) -> String {
+    aggregate::group_sum_by_year_json(rows_json, digits, tz_offset_min)
+}
+
+#[wasm_bindgen]
+pub fn calc_month_sequence_json(now_epoch_ms: f64, tz_offset_min: i32, count: i32) -> String {
+    aggregate::month_sequence_json(now_epoch_ms, tz_offset_min, count)
+}
+
+#[wasm_bindgen]
+pub fn calc_sum_amounts_json(amounts_json: &str, digits: i32) -> f64 {
+    aggregate::sum_amounts_json(amounts_json, digits)
+}
+
+#[wasm_bindgen]
+pub fn calc_settlement_amount_of(
+    actual_amount: Option<String>,
+    amount: Option<String>,
+    priority: &str,
+) -> Option<f64> {
+    aggregate::settlement_amount_of(actual_amount.as_deref(), amount.as_deref(), priority)
+}
+
+#[wasm_bindgen]
+pub fn calc_audited_amount_of(
+    actual_amount: Option<String>,
+    amount: Option<String>,
+) -> Option<f64> {
+    aggregate::audited_amount_of(actual_amount.as_deref(), amount.as_deref())
+}
+
+#[wasm_bindgen]
+pub fn calc_submitted_amount_of(
+    actual_amount: Option<String>,
+    amount: Option<String>,
+) -> Option<f64> {
+    aggregate::submitted_amount_of(actual_amount.as_deref(), amount.as_deref())
 }

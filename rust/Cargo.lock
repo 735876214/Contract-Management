@@ -389,6 +389,8 @@ dependencies = [
  "num-bigint",
  "num-traits",
  "ryu",
+ "serde",
+ "serde_json",
  "wasm-bindgen",
 ]
 
