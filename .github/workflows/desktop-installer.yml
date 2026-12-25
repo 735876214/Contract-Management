@@ -1,7 +1,8 @@
-# GitHub Actions：Rust 工作区测试 + Windows NSIS 安装包编译（仅云端构建）
+# GitHub Actions：Windows 桌面端测试 + NSIS 安装包编译（仅云端构建）
 #
 # 安装包只通过本 workflow 在 GitHub Actions（windows-latest）构建，不在本地打包：
-# - 触发：push 到 main / 打 v* 标签 / PR 到 main / 手动 Run workflow。
+# - 触发：push 到 main / 打 v* 标签 / PR 到 main（仅当桌面端或后端/前端相关路径变更）/ 手动 Run workflow。
+# - rust/ workspace 通用测试已由 build.yml 的 Linux `server` job 覆盖，此处只跑桌面壳层自身测试与 NSIS 打包。
 # - 使用 Tauri CLI 原生 NSIS bundler 打包，无需本机 makensis / NSIS 脚本。
 # - 打 v* 标签时自动上传到对应 GitHub Release。
 name: Build Rust Desktop Installer
@@ -10,8 +11,20 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    paths:
+      - 'rust/**'
+      - 'desktop/**'
+      - 'web/**'
+      - 'packages/**'
+      - '.github/workflows/desktop-installer.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'rust/**'
+      - 'desktop/**'
+      - 'web/**'
+      - 'packages/**'
+      - '.github/workflows/desktop-installer.yml'
   workflow_dispatch:
 
 permissions:
@@ -58,10 +71,6 @@ jobs:
       - name: Build web（供 Tauri frontendDist 嵌入）
         working-directory: web
         run: npm run build
-
-      - name: Rust workspace tests
-        working-directory: rust
-        run: cargo test --workspace
 
       - name: Desktop shell tests
         working-directory: desktop/src-tauri
