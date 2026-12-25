@@ -54,7 +54,11 @@ fn redact_secrets(v: &Value) -> Value {
             let mut out = Map::new();
             for (k, val) in map {
                 let kl = k.to_lowercase();
-                if kl.contains("password") || kl.contains("secret") || kl.contains("apikey") || kl.contains("api_key") || kl.contains("token") {
+                let norm = kl.replace('-', "_");
+                if norm.contains("password") || norm.contains("passwd") || norm.contains("secret")
+                    || norm.contains("apikey") || norm.contains("api_key") || norm.contains("token")
+                    || norm.contains("credential") || norm.contains("private")
+                {
                     out.insert(k.clone(), json!("***"));
                 } else {
                     out.insert(k.clone(), redact_secrets(val));

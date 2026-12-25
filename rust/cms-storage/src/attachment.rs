@@ -434,7 +434,8 @@ impl MetaDb {
                     r#"INSERT INTO cms_attachment_blobs
                        (id, storage_key, staging_key, driver, size_bytes, sha256, status, project_id, uploader_id, idempotency_key, original_name, mime_declared)
                        VALUES ($1,$2,$3,$4,$5,$6,'pending',$7,$8,$9,$10,$11)
-                       ON CONFLICT (storage_key) DO UPDATE SET size_bytes=EXCLUDED.size_bytes, sha256=EXCLUDED.sha256, updated_at=now()"#,
+                       ON CONFLICT (storage_key) DO UPDATE SET size_bytes=EXCLUDED.size_bytes, sha256=EXCLUDED.sha256, staging_key=EXCLUDED.staging_key, updated_at=now()
+                       WHERE cms_attachment_blobs.status = 'pending'"#,
                 )
                 .bind(id)
                 .bind(storage_key)
@@ -456,7 +457,9 @@ impl MetaDb {
                 sqlx::query(
                     r#"INSERT INTO cms_attachment_blobs
                        (id, storage_key, staging_key, driver, size_bytes, sha256, status, project_id, uploader_id, idempotency_key, original_name, mime_declared, created_at, updated_at)
-                       VALUES (?1,?2,?3,?4,?5,?6,'pending',?7,?8,?9,?10,?11,?12,?12)"#,
+                       VALUES (?1,?2,?3,?4,?5,?6,'pending',?7,?8,?9,?10,?11,?12,?12)
+                       ON CONFLICT (storage_key) DO UPDATE SET size_bytes=excluded.size_bytes, sha256=excluded.sha256, staging_key=excluded.staging_key, updated_at=excluded.updated_at
+                       WHERE cms_attachment_blobs.status = 'pending'"#,
                 )
                 .bind(id)
                 .bind(storage_key)
@@ -617,25 +620,36 @@ impl MetaDb {
                 for r in rows {
                     let id: String = r.get("id");
                     let key: String = r.get("storage_key");
+                    let expected_sz: i64 = r.get("size_bytes");
                     if let Some(sz) = storage.size(&key).await? {
-                        self.mark_committed(&id).await?;
-                        let _ = sz;
-                        fixed += 1;
+                        // 必须核对文件大小与登记大小一致，防止把半截/旧文件误标为 committed
+                        if sz as i64 == expected_sz {
+                            self.mark_committed(&id).await?;
+                            fixed += 1;
+                        }
                     } else {
-                        let old: i64 = sqlx::query_scalar(r#"SELECT (EXTRACT(EPOCH FROM (now() - updated_at)) * 1000)::bigint FROM cms_attachment_blobs WHERE id=$1"#)
+                        let old: i64 = sqlx::query_scalar(r#"SELECT (EXTRACT(EPOCH FROM (now() - updated_at)) * 1000)::bigint FROM cms_attachment_blobs WHERE id=$1 AND status='pending'"#)
                             .bind(&id)
                             .fetch_one(pool)
                             .await
                             .unwrap_or(0);
                         if old > stale_secs * 1000 {
-                            let _ = storage.delete(&key).await;
-                            let _ = self.mark_orphan_or_delete_row(&id).await;
+                            // 先原子移除仍为 pending 的 DB 记录，再清理对应的暂存键（绝不 delete 正式 storage_key，避免与并发 promote 竞态误删成品文件）
+                            let deleted = sqlx::query(r#"DELETE FROM cms_attachment_blobs WHERE id=$1 AND status='pending'"#)
+                                .bind(&id).execute(pool).await.map(|r| r.rows_affected()).unwrap_or(0);
+                            if deleted > 0 {
+                                let stage_key: Option<String> = sqlx::query_scalar(r#"SELECT staging_key FROM cms_attachment_blobs WHERE id=$1"#)
+                                    .bind(&id).fetch_optional(pool).await.ok().flatten();
+                                if let Some(sk) = stage_key {
+                                    let _ = storage.delete(&sk).await;
+                                }
+                            }
                         }
                     }
                 }
             }
             MetaDb::Sqlite(pool) => {
-                let rows = sqlx::query(r#"SELECT id, storage_key, updated_at FROM cms_attachment_blobs WHERE status='pending'"#)
+                let rows = sqlx::query(r#"SELECT id, storage_key, size_bytes, updated_at FROM cms_attachment_blobs WHERE status='pending'"#)
                     .fetch_all(pool)
                     .await
                     .map_err(|e| format!("查询 pending 附件失败: {}", e))?;
@@ -643,12 +657,20 @@ impl MetaDb {
                     let id: String = r.get("id");
                     let key: String = r.get("storage_key");
                     let updated: i64 = r.get("updated_at");
-                    if storage.size(&key).await?.is_some() {
+                    if storage.size(&key).await? == Some(sqlx::Row::get::<i64, _>(&r, "size_bytes") as u64) {
                         self.mark_committed(&id).await?;
                         fixed += 1;
                     } else if updated < cutoff_ms {
-                        let _ = storage.delete(&key).await;
-                        let _ = self.mark_orphan_or_delete_row(&id).await;
+                        // 仅清理暂存键，不触碰正式键文件
+                        let deleted = sqlx::query("DELETE FROM cms_attachment_blobs WHERE id=?1 AND status='pending'")
+                            .bind(&id).execute(pool).await.map(|r| r.rows_affected()).unwrap_or(0);
+                        if deleted > 0 {
+                            if let Some(sk) = sqlx::query_scalar::<_, String>("SELECT staging_key FROM cms_attachment_blobs WHERE id=?1")
+                                .bind(&id).fetch_optional(pool).await.ok().flatten()
+                            {
+                                let _ = storage.delete(&sk).await;
+                            }
+                        }
                     }
                 }
             }

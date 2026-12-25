@@ -3,12 +3,11 @@
 #   docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d
 # 前置：在 .env 设置 CMS_PUBLIC_DOMAIN=你的域名（Caddy 自动申请 Let's Encrypt 证书）。
 #
-# 若你更习惯云 LB 直接终止 TLS 转发到 cms 的 8080 端口，本文件可以不启用。
+# 说明：
+# 1. TLS 由 Caddy 在 80/443 终止并传递 X-Forwarded-Proto，后端纯 Rust 进程只监听容器内 8080 明文 HTTP。
+# 2. Compose 会合并多个 compose 文件的 ports 列表；若希望宿主机对外不暴露明文 9080（仅允许 Caddy 经内网访问），
+#    请在启动时附加环境变量 `CMS_PORT=127.0.0.1:9081`（如 `CMS_PORT=127.0.0.1:9081 docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d`）。
 services:
-  cms:
-    # 对外只暴露宿主机给薄反代，或不改原端口映射；薄反代经 compose 内网 http://cms:8080 直连
-    ports:
-      - "127.0.0.1:${CMS_INTERNAL_PORT:-9081}:8080"
   proxy:
     image: caddy:2-alpine
     container_name: cms-proxy
@@ -19,7 +18,6 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      - "${CMS_TLS_PORT:-9443}:8443"
     environment:
       CMS_PUBLIC_DOMAIN: ${CMS_PUBLIC_DOMAIN:-:80}
     volumes:

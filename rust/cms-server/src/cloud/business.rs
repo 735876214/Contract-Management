@@ -170,6 +170,20 @@ pub async fn get_supplier(
         .await
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, e.to_string(), rid.clone()))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, 1404, "供应商不存在", rid.clone()))?;
+    // 项目级供应商隔离：当 supplier.share.scope=PROJECT 且非超管时，仅允许查看本项目或全局共享（projectId 为空）供应商
+    if !user.is_super_admin {
+        let scope: String = sqlx::query_scalar(r#"SELECT value FROM "SysParam" WHERE key='supplier.share.scope'"#)
+            .fetch_optional(pool).await.ok().flatten().unwrap_or_else(|| "GLOBAL".into());
+        if scope == "PROJECT" {
+            let owner_pid: Option<String> = row.try_get("projectId").ok().flatten();
+            if let Some(op) = owner_pid.filter(|s| !s.trim().is_empty()) {
+                let ctx_pid = headers.get("x-project-id").and_then(|v| v.to_str().ok()).map(str::trim).filter(|s| !s.is_empty());
+                if ctx_pid != Some(op.as_str()) {
+                    assert_member(&state, &user.user_id, false, &op, rid.clone()).await?;
+                }
+            }
+        }
+    }
     Ok(envelope(StatusCode::OK, supplier_to_json(&row), rid))
 }
 
@@ -185,6 +199,7 @@ pub async fn create_supplier(
     }
     let empty_q = HashMap::new();
     let _pid_ctx = require_pid(&headers, &empty_q, rid.clone())?;
+    assert_member(&state, &user.user_id, user.is_super_admin, &_pid_ctx, rid.clone()).await?;
     let pool = state.pool.as_ref().unwrap();
     let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     if name.is_empty() {
@@ -381,6 +396,9 @@ pub async fn list_contracts_cloud(
     }
     let pool = state.pool.as_ref().unwrap();
     let pid = project_id_from_req(&headers, &query);
+    if let Some(p) = &pid {
+        assert_member(&state, &user.user_id, user.is_super_admin, p, rid.clone()).await?;
+    }
     let (page, page_size, skip) = crate::cloud::schema::paginate(&query);
 
     let mut cq: QueryBuilder<Postgres> = QueryBuilder::new(r#"SELECT COUNT(*)::bigint FROM "Contract" c WHERE 1=1"#);

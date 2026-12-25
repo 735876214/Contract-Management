@@ -14,17 +14,13 @@ React 18 + TypeScript + Vite + Ant Design 5 + Zustand 前端，NestJS + Prisma +
 
 ## 目录结构
 
-```
+```text
 cms/
-├── docker-compose.yml        # PostgreSQL 数据库
+├── rust/                     # 现行纯 Rust 后端工作区（cms-server / cms-storage / cms-admin / cms-mcp 等）
+├── deploy/single/            # 纯 Rust 单容器镜像 Dockerfile 与 entrypoint.sh（先 migrate + seed 再启动）
+├── reference/server/         # 已归档的原 NestJS 源码（只读参照，含历史 schema.prisma）
+├── reference/mcp-ts/         # 已归档的原 TS MCP 源码（只读参照）
 ├── docs/
-│   ├── 01-需求确认摘要.md
-│   ├── 02-数据库ER设计.md
-│   └── 03-API接口清单.md
-├── server/                   # NestJS 后端
-│   ├── prisma/schema.prisma  # 全量数据模型
-│   ├── prisma/seed.ts        # 初始化字典/角色/演示数据
-│   └── src/modules/...       # 15 大业务模块
 └── web/                      # React 前端
     └── src/...
 ```

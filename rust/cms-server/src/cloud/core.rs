@@ -175,6 +175,56 @@ async fn load_user_projects(pool: &sqlx::postgres::PgPool, user_id: &str, is_sup
         .collect()
 }
 
+/// 登录防爆破（内存滑动窗口：同一 username+IP 15 分钟内失败 5 次锁定 15 分钟）。
+fn login_attempts() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<i64>>> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<i64>>>> = std::sync::OnceLock::new();
+    MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn client_ip_of(headers: &HeaderMap) -> String {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "local".into())
+}
+
+fn check_login_throttle(key: &str) -> bool {
+    let now = Utc::now().timestamp();
+    let window = 15 * 60;
+    let mut guard = match login_attempts().lock() {
+        Ok(g) => g,
+        Err(_) => return true,
+    };
+    let entry = guard.entry(key.to_owned()).or_default();
+    entry.retain(|t| now - *t < window);
+    entry.len() < 5
+}
+
+fn record_login_fail(key: &str) {
+    let now = Utc::now().timestamp();
+    if let Ok(mut g) = login_attempts().lock() {
+        g.entry(key.to_owned()).or_default().push(now);
+    }
+}
+
+fn clear_login_fail(key: &str) {
+    if let Ok(mut g) = login_attempts().lock() {
+        g.remove(key);
+    }
+}
+
+async fn write_login_log(pool: &sqlx::postgres::PgPool, user_id: Option<&str>, username: &str, ip: &str, result: &str) {
+    let id = uuid::Uuid::new_v4().to_string();
+    let _ = sqlx::query(
+        r#"INSERT INTO "LoginLog" (id, "userId", username, ip, result, "createdAt") VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)"#,
+    )
+    .bind(&id).bind(user_id).bind(username).bind(ip).bind(result)
+    .execute(pool).await;
+}
+
 pub async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -189,6 +239,15 @@ pub async fn login(
     if password.is_empty() {
         return Err(api_err(StatusCode::BAD_REQUEST, 1001, "密码不能为空", rid));
     }
+    let ip = client_ip_of(&headers);
+    let throttle_key = format!("{}|{}", username.to_lowercase(), ip);
+    if !check_login_throttle(&throttle_key) {
+        if let Ok(pool) = require_pool(&state, rid.clone()).await {
+            write_login_log(pool, None, &username, &ip, "THROTTLED").await;
+        }
+        return Err(api_err(StatusCode::TOO_MANY_REQUESTS, 1429, "登录失败次数过多，请 15 分钟后再试", rid));
+    }
+
     let pool = require_pool(&state, rid.clone()).await?;
     let row = sqlx::query(r#"SELECT id, username, password, "realName", status, "isSuperAdmin", "tokenVersion" FROM "User" WHERE username = $1"#)
         .bind(&username)
@@ -197,17 +256,24 @@ pub async fn login(
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询用户失败: {}", e), rid.clone()))?;
 
     let Some(row) = row else {
+        record_login_fail(&throttle_key);
+        write_login_log(pool, None, &username, &ip, "FAIL").await;
         return Err(api_err(StatusCode::UNAUTHORIZED, 1401, "用户名或密码错误", rid));
     };
     let hash: String = row.get("password");
     if !bcrypt::verify(&password, &hash).unwrap_or(false) {
+        record_login_fail(&throttle_key);
+        write_login_log(pool, row.try_get::<String, _>("id").ok().as_deref(), &username, &ip, "FAIL").await;
         return Err(api_err(StatusCode::UNAUTHORIZED, 1401, "用户名或密码错误", rid));
     }
     let status: i32 = row.get("status");
     if status != 1 {
+        write_login_log(pool, row.try_get::<String, _>("id").ok().as_deref(), &username, &ip, "DISABLED").await;
         return Err(api_err(StatusCode::UNAUTHORIZED, 1401, "账号已停用", rid));
     }
+    clear_login_fail(&throttle_key);
     let uid: String = row.get("id");
+    write_login_log(pool, Some(&uid), &username, &ip, "SUCCESS").await;
     let uname: String = row.get("username");
     let real_name: String = row.get("realName");
     let is_super: bool = row.get("isSuperAdmin");
@@ -344,10 +410,12 @@ pub async fn file_session(
     let token = crate::auth::extract_token(&headers, &Method::GET).unwrap_or_default();
     let mut res = ok_resp(StatusCode::OK, json!({ "ok": !token.is_empty() }), rid);
     if !token.is_empty() {
+        let secure_attr = if is_https_request(&headers) { "; Secure" } else { "" };
         let cookie = format!(
-            "cms_token={}; Max-Age=604800; Path=/; Expires={}; HttpOnly; SameSite=Lax",
+            "cms_token={}; Max-Age=604800; Path=/; Expires={}; HttpOnly; SameSite=Lax{}",
             token,
-            (Utc::now() + chrono::Duration::days(7)).format("%a, %d %b %Y %H:%M:%S GMT")
+            (Utc::now() + chrono::Duration::days(7)).format("%a, %d %b %Y %H:%M:%S GMT"),
+            secure_attr
         );
         if let Ok(hv) = axum::http::HeaderValue::from_str(&cookie) {
             res.headers_mut().append(axum::http::header::SET_COOKIE, hv);

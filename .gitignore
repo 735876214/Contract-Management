@@ -94,3 +94,14 @@ server/.tmp-templates/
 
 # DSH / MCP 本机运行时缓存（esbuild 编译缓存等上百 MB，绝不入库）
 .local/
+
+# 本地工具/扫描/Agent 临时状态与重定向垃圾（防误 git add 入库）
+.agents/
+.cms-install/
+.rust-anything/
+**/audit.jsonl
+console.log*
+reference/**/exports/
+minio-stub-for-local-verify.mjs
+*.err
+
