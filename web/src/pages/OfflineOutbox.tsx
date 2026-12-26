@@ -42,6 +42,8 @@ export function OfflineOutbox() {
       setRows(list);
       setSummary(sum ?? null);
       notifyOutboxChanged();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '加载离线队列失败');
     } finally {
       setLoading(false);
     }

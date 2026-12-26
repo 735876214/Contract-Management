@@ -82,15 +82,21 @@ export function FinalSettlements() {
   };
 
   const doGenerate = async () => {
+    if (saving) return;
     // 只校验本弹窗的字段：两个弹窗共用一个 form 实例，不限定字段会把另一个弹窗的必填项也带上
     const v = await form.validateFields(['contractId']);
-    const created: any = await finalSettlementApi.generate(v.contractId);
-    message.success(`已生成总结算单 ${created?.code || ''}（${created?.items?.length || 0} 期月度结算），请核对/调整明细后保存`);
-    setModal(false);
-    form.resetFields();
-    load();
-    // 生成后直接进入编辑器：可逐期调整月份/金额、填写审减金额，保存即生效
-    openEditor(created);
+    setSaving(true);
+    try {
+      const created: any = await finalSettlementApi.generate(v.contractId);
+      message.success(`已生成总结算单 ${created?.code || ''}（${created?.items?.length || 0} 期月度结算），请核对/调整明细后保存`);
+      setModal(false);
+      form.resetFields();
+      load();
+      // 生成后直接进入编辑器：可逐期调整月份/金额、填写审减金额，保存即生效
+      openEditor(created);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const updateItem = (key: string, patch: Partial<EditItem>) => {
@@ -153,12 +159,18 @@ export function FinalSettlements() {
   };
 
   const saveRemark = async () => {
+    if (saving || !editing) return;
     const v = await form.validateFields(['remark']);
-    await finalSettlementApi.update(editing.id, { remark: v.remark, version: editing.version });
-    message.success('已保存');
-    setEditing(null);
-    form.resetFields();
-    load();
+    setSaving(true);
+    try {
+      await finalSettlementApi.update(editing.id, { remark: v.remark, version: editing.version });
+      message.success('已保存');
+      setEditing(null);
+      form.resetFields();
+      load();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const remove = async (row: any) => {
@@ -325,6 +337,7 @@ export function FinalSettlements() {
         title="生成总结算单"
         open={modal}
         onOk={doGenerate}
+        confirmLoading={saving}
         onCancel={() => setModal(false)}
         width={560}
         destroyOnHidden
@@ -431,7 +444,7 @@ export function FinalSettlements() {
       </Modal>
 
       {/* 备注弹窗 */}
-      <Modal title="备注" open={!!editing} onOk={saveRemark} onCancel={() => setEditing(null)} width={520} destroyOnHidden>
+      <Modal title="备注" open={!!editing} onOk={saveRemark} confirmLoading={saving} onCancel={() => setEditing(null)} width={520} destroyOnHidden>
         <Form form={form} layout="vertical">
           <Form.Item name="remark" label="备注">
             <TextArea rows={3} style={{ width: '100%' }} />

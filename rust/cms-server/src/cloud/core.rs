@@ -582,6 +582,9 @@ pub async fn get_project_cloud(
 ) -> Result<Response, ApiError> {
     let rid = request_id_from_headers(&headers);
     let user = authenticate(state.pool.as_ref(), state.jwt_secret.as_deref(), &headers, &Method::GET).await?;
+    if !user.has_permission("project:view") {
+        return Err(api_err(StatusCode::FORBIDDEN, 1403, "无权限：project:view", rid));
+    }
     let pool = require_pool(&state, rid.clone()).await?;
     let row = sqlx::query(r#"SELECT *, "selfContractAmount"::float8 AS "selfContractAmountFloat" FROM "Project" WHERE id = $1"#)
         .bind(&id)
@@ -595,7 +598,7 @@ pub async fn get_project_cloud(
             .bind(&user.user_id)
             .fetch_one(pool)
             .await
-            .unwrap_or(false);
+            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("校验项目成员失败: {}", e), rid.clone()))?;
         if !is_member {
             return Err(api_err(StatusCode::FORBIDDEN, 1411, "无权访问该项目", rid));
         }
@@ -650,14 +653,25 @@ pub async fn create_project_cloud(
         .bind(&code)
         .fetch_one(pool)
         .await
-        .unwrap_or(false);
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("校验项目编码失败: {}", e), rid.clone()))?;
     if dup {
         return Err(api_err(StatusCode::BAD_REQUEST, 1001, "项目编码已存在", rid));
     }
     let id = uuid::Uuid::new_v4().to_string();
     let now = Utc::now().naive_utc();
     let s = |k: &str| body.get(k).and_then(|v| v.as_str()).map(|x| x.to_string());
-    let amount = body.get("selfContractAmount").and_then(|v| v.as_f64());
+    let amount: Option<f64> = match body.get("selfContractAmount") {
+        None | Some(Value::Null) => None,
+        Some(v) if v.as_str().map(|s| s.trim().is_empty()).unwrap_or(false) => None,
+        Some(v) => {
+            let f = v
+                .as_f64()
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+                .filter(|x| x.is_finite())
+                .ok_or_else(|| api_err(StatusCode::BAD_REQUEST, 1001, "字段 selfContractAmount 需为有效数值", rid.clone()))?;
+            Some(f)
+        }
+    };
     let mut tx = pool.begin().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("开启事务失败: {}", e), rid.clone()))?;
     sqlx::query(
         r#"INSERT INTO "Project" (id, code, name, "nameAbbr", "codeAbbr", description, "selfContractAmount", status, "createdAt", "updatedAt")

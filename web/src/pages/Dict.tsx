@@ -22,6 +22,7 @@ export function Dict() {
   const [loading, setLoading] = useState(false);
   const [typeModal, setTypeModal] = useState(false);
   const [itemModal, setItemModal] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [editingItem, setEditingItem] = useState<any>(null);
   const [editingType, setEditingType] = useState<any>(null);
   const [typeForm] = Form.useForm();
@@ -82,28 +83,40 @@ export function Dict() {
   );
 
   const submitType = async () => {
+    if (saving) return;
     const values = await typeForm.validateFields();
-    if (editingType) await dictApi.updateType(editingType.id, values);
-    else await dictApi.createType(values);
-    message.success('保存成功');
-    setTypeModal(false);
-    typeForm.resetFields();
-    setEditingType(null);
-    loadTypes(typeKeyword);
-    invalidate();
+    setSaving(true);
+    try {
+      if (editingType) await dictApi.updateType(editingType.id, values);
+      else await dictApi.createType(values);
+      message.success('保存成功');
+      setTypeModal(false);
+      typeForm.resetFields();
+      setEditingType(null);
+      loadTypes(typeKeyword);
+      invalidate();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const submitItem = async () => {
+    if (saving) return;
     const values = await itemForm.validateFields();
     const payload = { ...values, typeCode: currentType.code };
-    if (editingItem) await dictApi.updateItem(editingItem.id, payload);
-    else await dictApi.createItem(payload);
-    message.success('保存成功');
-    setItemModal(false);
-    itemForm.resetFields();
-    setEditingItem(null);
-    loadItems(currentType.code);
-    invalidate(currentType.code);
+    setSaving(true);
+    try {
+      if (editingItem) await dictApi.updateItem(editingItem.id, payload);
+      else await dictApi.createItem(payload);
+      message.success('保存成功');
+      setItemModal(false);
+      itemForm.resetFields();
+      setEditingItem(null);
+      loadItems(currentType.code);
+      invalidate(currentType.code);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const removeItem = async (row: any) => {
@@ -373,6 +386,7 @@ export function Dict() {
         title={editingType ? '编辑字典类型' : '新增字典类型'}
         open={typeModal}
         onOk={submitType}
+        confirmLoading={saving}
         onCancel={() => setTypeModal(false)}
         destroyOnHidden
       >
@@ -399,6 +413,7 @@ export function Dict() {
         title={editingItem ? '编辑字典项' : '新增字典项'}
         open={itemModal}
         onOk={submitItem}
+        confirmLoading={saving}
         onCancel={() => setItemModal(false)}
         destroyOnHidden
       >

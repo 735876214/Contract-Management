@@ -83,6 +83,46 @@ async fn assert_settlement_in_project(
     Ok(())
 }
 
+async fn assert_procurement_task_in_project(
+    conn: &mut SqliteConnection,
+    task_id: &str,
+    project_id: &str,
+) -> DomainResult<()> {
+    let exists: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM procurement_tasks WHERE id = ? AND project_id = ? AND deleted = 0 LIMIT 1",
+    )
+    .bind(task_id)
+    .bind(project_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db_err)?;
+    if exists.is_none() {
+        return Err(DomainError::Forbidden("关联采购任务不存在或不属于当前项目".into()));
+    }
+    Ok(())
+}
+
+async fn assert_procurement_bidder_in_task(
+    conn: &mut SqliteConnection,
+    bidder_id: &str,
+    task_id: &str,
+    project_id: &str,
+) -> DomainResult<()> {
+    let exists: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM procurement_bidders WHERE id = ? AND task_id = ? AND project_id = ? AND deleted = 0 LIMIT 1",
+    )
+    .bind(bidder_id)
+    .bind(task_id)
+    .bind(project_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db_err)?;
+    if exists.is_none() {
+        return Err(DomainError::Forbidden("关联投标单位不存在或不属于当前采购任务".into()));
+    }
+    Ok(())
+}
+
 impl LocalStore {
     pub(super) async fn apply_offline_ext_mutation_conn(
         &self,
@@ -163,6 +203,14 @@ impl LocalStore {
             },
             "settlementledger" | "settlement_ledger" | "settlement_ledgers" => match op {
                 "CREATE" => {
+                    let cid = opt_str(payload, &["contractId"]);
+                    if let Some(ref c) = cid {
+                        assert_contract_in_project(conn, c, project_id).await?;
+                    }
+                    let sid = opt_str(payload, &["settlementId"]);
+                    if let Some(ref s) = sid {
+                        assert_settlement_in_project(conn, s, project_id).await?;
+                    }
                     sqlx::query(
                         r#"INSERT INTO settlement_ledgers (
                             id, project_id, contract_id, settlement_id, settle_month,
@@ -172,8 +220,8 @@ impl LocalStore {
                     )
                     .bind(entity_id)
                     .bind(project_id)
-                    .bind(opt_str(payload, &["contractId"]))
-                    .bind(opt_str(payload, &["settlementId"]))
+                    .bind(cid)
+                    .bind(sid)
                     .bind(opt_str(payload, &["settleMonth"]))
                     .bind(num_from_val(payload.get("yearSettleIncome")))
                     .bind(num_from_val(payload.get("cumSettleIncome")))
@@ -567,7 +615,7 @@ impl LocalStore {
                             status = COALESCE(?, status),
                             remark = COALESCE(?, remark),
                             version = version + 1, synced = 0, updated_at = ?
-                           WHERE id = ? AND (project_id IS NULL OR project_id = ?) AND deleted = 0"#,
+                           WHERE id = ? AND project_id = ? AND deleted = 0"#,
                     )
                     .bind(opt_str(payload, &["name"]))
                     .bind(opt_str(payload, &["creditCode"]))
@@ -625,7 +673,7 @@ impl LocalStore {
                             status = COALESCE(?, status),
                             remark = COALESCE(?, remark),
                             version = version + 1, synced = 0, updated_at = ?
-                           WHERE id = ? AND (project_id IS NULL OR project_id = ?) AND deleted = 0"#,
+                           WHERE id = ? AND project_id = ? AND deleted = 0"#,
                     )
                     .bind(opt_str(payload, &["name"]))
                     .bind(opt_str(payload, &["contactName"]))
@@ -761,7 +809,7 @@ impl LocalStore {
                             status = COALESCE(?, status),
                             content = COALESCE(?, content),
                             version = version + 1, synced = 0, updated_at = ?
-                           WHERE id = ? AND (project_id IS NULL OR project_id = ?) AND deleted = 0"#,
+                           WHERE id = ? AND project_id = ? AND deleted = 0"#,
                     )
                     .bind(opt_str(payload, &["name"]))
                     .bind(opt_str(payload, &["categoryCode"]))
@@ -882,6 +930,7 @@ impl LocalStore {
                 "CREATE" => {
                     let tid = opt_str(payload, &["taskId"])
                         .ok_or_else(|| DomainError::BadRequest("taskId 不能为空".into()))?;
+                    assert_procurement_task_in_project(conn, &tid, project_id).await?;
                     let name = opt_str(payload, &["materialName"]).unwrap_or_default();
                     sqlx::query(
                         r#"INSERT INTO procurement_total_items (
@@ -945,6 +994,7 @@ impl LocalStore {
                 "CREATE" => {
                     let tid = opt_str(payload, &["taskId"])
                         .ok_or_else(|| DomainError::BadRequest("taskId 不能为空".into()))?;
+                    assert_procurement_task_in_project(conn, &tid, project_id).await?;
                     let bname = opt_str(payload, &["bidderName"]).unwrap_or_default();
                     sqlx::query(
                         r#"INSERT INTO procurement_bidders (
@@ -1002,8 +1052,10 @@ impl LocalStore {
                 "CREATE" => {
                     let tid = opt_str(payload, &["taskId"])
                         .ok_or_else(|| DomainError::BadRequest("taskId 不能为空".into()))?;
+                    assert_procurement_task_in_project(conn, &tid, project_id).await?;
                     let bid = opt_str(payload, &["bidderId"])
                         .ok_or_else(|| DomainError::BadRequest("bidderId 不能为空".into()))?;
+                    assert_procurement_bidder_in_task(conn, &bid, &tid, project_id).await?;
                     sqlx::query(
                         r#"INSERT INTO procurement_evaluations (
                             id, project_id, task_id, bidder_id, score, conclusion, remark,
@@ -1065,6 +1117,7 @@ impl LocalStore {
                     "CREATE" => {
                         let tid = opt_str(payload, &["taskId"])
                             .ok_or_else(|| DomainError::BadRequest("taskId 不能为空".into()))?;
+                        assert_procurement_task_in_project(conn, &tid, project_id).await?;
                         let sql = format!(
                             "INSERT INTO {} (id, project_id, task_id, version, synced, deleted, created_at, updated_at) VALUES (?, ?, ?, 0, 0, 0, ?, ?)",
                             tbl

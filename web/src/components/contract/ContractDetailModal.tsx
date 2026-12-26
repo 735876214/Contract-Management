@@ -33,6 +33,7 @@ export function ContractDetailModal({ contractId, onClose, onChanged }: Contract
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [supOpen, setSupOpen] = useState(false);
+  const [supSaving, setSupSaving] = useState(false);
   const [supForm] = Form.useForm();
   /** 写入口门禁：只读用户与已归档合同不得发起「新增补充协议」（后端仍有 `contract:edit` 403 兜底） */
   const canEdit = usePermission('contract:edit');
@@ -82,6 +83,7 @@ export function ContractDetailModal({ contractId, onClose, onChanged }: Contract
   };
 
   const createSupplement = async () => {
+    if (supSaving) return;
     if (!detail) {
       message.warning('合同详情已关闭，请重新打开后再新增补充协议');
       return;
@@ -91,20 +93,25 @@ export function ContractDetailModal({ contractId, onClose, onChanged }: Contract
       return;
     }
     const v = await supForm.validateFields();
-    await contractApi.create({
-      ...v,
-      signDate: v.signDate ? v.signDate.format('YYYY-MM-DD') : null,
-      isSupplement: 'Y',
-      parentContractId: detail.id,
-      typeCode: detail.typeCode,
-      supplierId: detail.supplierId,
-    });
-    message.success('补充协议已创建');
-    setSupOpen(false);
-    supForm.resetFields();
-    const res: any = await contractApi.detail(detail.id);
-    setDetail(res);
-    onChanged?.();
+    setSupSaving(true);
+    try {
+      await contractApi.create({
+        ...v,
+        signDate: v.signDate ? v.signDate.format('YYYY-MM-DD') : null,
+        isSupplement: 'Y',
+        parentContractId: detail.id,
+        typeCode: detail.typeCode,
+        supplierId: detail.supplierId,
+      });
+      message.success('补充协议已创建');
+      setSupOpen(false);
+      supForm.resetFields();
+      const res: any = await contractApi.detail(detail.id);
+      setDetail(res);
+      onChanged?.();
+    } finally {
+      setSupSaving(false);
+    }
   };
 
   return (
@@ -184,6 +191,7 @@ export function ContractDetailModal({ contractId, onClose, onChanged }: Contract
         title="新增补充协议"
         open={supOpen}
         onOk={createSupplement}
+        confirmLoading={supSaving}
         onCancel={() => setSupOpen(false)}
         destroyOnHidden
       >

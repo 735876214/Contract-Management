@@ -385,39 +385,47 @@ impl LocalStore {
         }
 
         let now = now_ms();
+        let mut tx = self.pool.begin().await.map_err(db_err)?;
         let draft_ids: Vec<String> = sqlx::query_scalar(
             "SELECT id FROM contracts WHERE task_id = ? AND deleted = 0",
         )
         .bind(task_id)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await
-        .unwrap_or_default();
+        .map_err(db_err)?;
         for cid in draft_ids {
-            let _ = sqlx::query("DELETE FROM contract_draft_materials WHERE contract_id = ?")
+            sqlx::query("DELETE FROM contract_draft_materials WHERE contract_id = ?")
                 .bind(&cid)
-                .execute(&self.pool)
-                .await;
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
         }
-        let _ = sqlx::query("DELETE FROM contracts WHERE task_id = ? AND deleted = 0")
-            .bind(task_id)
-            .execute(&self.pool)
-            .await;
-        let _ = sqlx::query(
+        sqlx::query(
+            "UPDATE contracts SET deleted = 1, version = version + 1, synced = 0, updated_at = ? WHERE task_id = ? AND deleted = 0",
+        )
+        .bind(now)
+        .bind(task_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        sqlx::query(
             "UPDATE procurement_result_reports SET published_at = NULL, updated_at = ? WHERE task_id = ?",
         )
         .bind(now)
         .bind(task_id)
-        .execute(&self.pool)
-        .await;
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
         sqlx::query(
             "UPDATE procurement_tasks SET stage = ?, status = 'RESULT_EDITING', version = version + 1, synced = 0, updated_at = ? WHERE id = ?",
         )
         .bind(report_idx)
         .bind(now)
         .bind(task_id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(db_err)?;
+        tx.commit().await.map_err(db_err)?;
 
         self.get_procurement_task_detail(task_id).await
     }

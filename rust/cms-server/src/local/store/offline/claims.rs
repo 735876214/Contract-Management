@@ -143,47 +143,70 @@ impl LocalStore {
         ttl_ms: Option<i64>,
     ) -> DomainResult<Value> {
         let now = now_ms();
-        let row = sqlx::query("SELECT * FROM edit_claims WHERE entity_type = ? AND entity_id = ?")
-            .bind(entity_type)
-            .bind(entity_id)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(db_err)?;
-        let (holder_uid, expires_ms, id) = match row {
-            Some(r) => (
-                r.try_get::<String, _>("holder_user_id").unwrap_or_default(),
-                r.try_get::<i64, _>("expires_at").unwrap_or(0),
-                r.try_get::<String, _>("id").unwrap_or_default(),
-            ),
-            None => return Err(DomainError::NotFound("占位锁不存在或已过期".into())),
-        };
-        let state = off_claim_state(&holder_uid, expires_ms as f64, now as f64, user_id);
-        if state == CLAIM_FREE {
-            return Err(DomainError::NotFound("占位锁不存在或已过期".into()));
-        }
-        if state == CLAIM_HELD {
-            return Err(DomainError::Conflict("该记录被他人占用，不能续期".into()));
-        }
-        let ttl = Self::normalize_ttl_ms(ttl_ms);
-        let new_expires = off_claim_renew_expires_at(now as f64, ttl as f64) as i64;
-        sqlx::query("UPDATE edit_claims SET last_heartbeat_at = ?, expires_at = ? WHERE id = ?")
+        let mut conn = self.pool.acquire().await.map_err(db_err)?;
+        sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await.map_err(db_err)?;
+
+        let work: DomainResult<Value> = async {
+            let row = sqlx::query("SELECT * FROM edit_claims WHERE entity_type = ? AND entity_id = ?")
+                .bind(entity_type)
+                .bind(entity_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(db_err)?;
+            let (holder_uid, expires_ms, id) = match row {
+                Some(r) => (
+                    r.try_get::<String, _>("holder_user_id").unwrap_or_default(),
+                    r.try_get::<i64, _>("expires_at").unwrap_or(0),
+                    r.try_get::<String, _>("id").unwrap_or_default(),
+                ),
+                None => return Err(DomainError::NotFound("占位锁不存在或已过期".into())),
+            };
+            let state = off_claim_state(&holder_uid, expires_ms as f64, now as f64, user_id);
+            if state == CLAIM_FREE {
+                return Err(DomainError::NotFound("占位锁不存在或已过期".into()));
+            }
+            if state == CLAIM_HELD {
+                return Err(DomainError::Conflict("该记录被他人占用，不能续期".into()));
+            }
+            let ttl = Self::normalize_ttl_ms(ttl_ms);
+            let new_expires = off_claim_renew_expires_at(now as f64, ttl as f64) as i64;
+            let res = sqlx::query(
+                "UPDATE edit_claims SET last_heartbeat_at = ?, expires_at = ? WHERE id = ? AND holder_user_id = ?",
+            )
             .bind(now)
             .bind(new_expires)
             .bind(&id)
-            .execute(&self.pool)
+            .bind(user_id)
+            .execute(&mut *conn)
             .await
             .map_err(db_err)?;
-        let updated = sqlx::query("SELECT * FROM edit_claims WHERE id = ?")
-            .bind(&id)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(db_err)?;
-        let mut val = serde_json::to_value(row_to_claim(&updated))
-            .map_err(|e| DomainError::Internal(e.to_string()))?;
-        if let Some(obj) = val.as_object_mut() {
-            obj.insert("action".into(), json!("RENEWED"));
+            if res.rows_affected() == 0 {
+                return Err(DomainError::Conflict("该记录已被他人接管，不能续期".into()));
+            }
+            let updated = sqlx::query("SELECT * FROM edit_claims WHERE id = ?")
+                .bind(&id)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(db_err)?;
+            let mut val = serde_json::to_value(row_to_claim(&updated))
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("action".into(), json!("RENEWED"));
+            }
+            Ok(val)
         }
-        Ok(val)
+        .await;
+
+        match work {
+            Ok(val) => {
+                sqlx::query("COMMIT").execute(&mut *conn).await.map_err(db_err)?;
+                Ok(val)
+            }
+            Err(e) => {
+                let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+                Err(e)
+            }
+        }
     }
 
     pub async fn release_claim(
@@ -194,39 +217,62 @@ impl LocalStore {
         reason: Option<&str>,
     ) -> DomainResult<Value> {
         let now = now_ms();
-        let row = sqlx::query("SELECT * FROM edit_claims WHERE entity_type = ? AND entity_id = ?")
-            .bind(entity_type)
-            .bind(entity_id)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(db_err)?;
-        let (holder_uid, expires_ms, id) = match row {
-            Some(r) => (
-                r.try_get::<String, _>("holder_user_id").unwrap_or_default(),
-                r.try_get::<i64, _>("expires_at").unwrap_or(0),
-                r.try_get::<String, _>("id").unwrap_or_default(),
-            ),
-            None => return Err(DomainError::NotFound("占位锁不存在或已过期".into())),
-        };
-        let state = off_claim_state(&holder_uid, expires_ms as f64, now as f64, user_id);
-        if state == CLAIM_FREE {
-            return Err(DomainError::NotFound("占位锁不存在或已过期".into()));
-        }
-        if state == CLAIM_HELD {
-            return Err(DomainError::Conflict("该记录被他人占用，不能释放".into()));
-        }
-        let r = match reason {
-            Some("SAVED") => "SAVED",
-            Some("KICKED") => "KICKED",
-            _ => "CANCELLED",
-        };
-        sqlx::query("UPDATE edit_claims SET release_reason = ?, expires_at = 0 WHERE id = ?")
+        let mut conn = self.pool.acquire().await.map_err(db_err)?;
+        sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await.map_err(db_err)?;
+
+        let work: DomainResult<Value> = async {
+            let row = sqlx::query("SELECT * FROM edit_claims WHERE entity_type = ? AND entity_id = ?")
+                .bind(entity_type)
+                .bind(entity_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(db_err)?;
+            let (holder_uid, expires_ms, id) = match row {
+                Some(r) => (
+                    r.try_get::<String, _>("holder_user_id").unwrap_or_default(),
+                    r.try_get::<i64, _>("expires_at").unwrap_or(0),
+                    r.try_get::<String, _>("id").unwrap_or_default(),
+                ),
+                None => return Err(DomainError::NotFound("占位锁不存在或已过期".into())),
+            };
+            let state = off_claim_state(&holder_uid, expires_ms as f64, now as f64, user_id);
+            if state == CLAIM_FREE {
+                return Err(DomainError::NotFound("占位锁不存在或已过期".into()));
+            }
+            if state == CLAIM_HELD {
+                return Err(DomainError::Conflict("该记录被他人占用，不能释放".into()));
+            }
+            let r = match reason {
+                Some("SAVED") => "SAVED",
+                Some("KICKED") => "KICKED",
+                _ => "CANCELLED",
+            };
+            let res = sqlx::query(
+                "UPDATE edit_claims SET release_reason = ?, expires_at = 0 WHERE id = ? AND holder_user_id = ?",
+            )
             .bind(r)
             .bind(&id)
-            .execute(&self.pool)
+            .bind(user_id)
+            .execute(&mut *conn)
             .await
             .map_err(db_err)?;
-        Ok(json!({ "id": id, "released": true, "releaseReason": r }))
+            if res.rows_affected() == 0 {
+                return Err(DomainError::Conflict("该记录已被他人接管，不能释放".into()));
+            }
+            Ok(json!({ "id": id, "released": true, "releaseReason": r }))
+        }
+        .await;
+
+        match work {
+            Ok(val) => {
+                sqlx::query("COMMIT").execute(&mut *conn).await.map_err(db_err)?;
+                Ok(val)
+            }
+            Err(e) => {
+                let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+                Err(e)
+            }
+        }
     }
 
     pub async fn get_claim_state(

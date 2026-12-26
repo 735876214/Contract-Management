@@ -287,7 +287,8 @@ pub async fn list_import_tasks(
     lq.push_bind(page_size);
     lq.push(" OFFSET ");
     lq.push_bind(skip);
-    let rows = lq.build().fetch_all(pool).await.unwrap_or_default();
+    let rows = lq.build().fetch_all(pool).await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询导入任务列表失败: {}", e), rid.clone()))?;
     let list: Vec<Value> = rows.iter().map(import_worker::row_to_task).collect();
     Ok(envelope(StatusCode::OK, json!({ "list": list, "total": total, "page": page, "pageSize": page_size }), rid))
 }

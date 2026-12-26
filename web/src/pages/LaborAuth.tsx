@@ -326,11 +326,21 @@ function LaborAuthList() {
     const payload = { ...values, idCardFront, idCardBack, signatureScreenshot, signedAuthFile, version };
     setSaving(true);
     try {
-      if (editingId) await laborApi.update(editingId, payload);
-      else {
+      let savedId = editingId;
+      if (editingId) {
+        const updated: any = await laborApi.update(editingId, payload);
+        if (updated?.version !== undefined) setVersion(updated.version);
+      } else {
         const saved: any = await laborApi.create(payload);
-        setEditingId(saved?.id || null);
+        savedId = saved?.id || null;
+        setEditingId(savedId);
+        if (saved?.version !== undefined) setVersion(saved.version);
       }
+      if (savedId) {
+        const full: any = await laborApi.detail(savedId).catch(() => undefined);
+        if (full?.version !== undefined) setVersion(full.version);
+      }
+      setDirty(false);
       message.success('保存成功');
     } finally {
       setSaving(false);

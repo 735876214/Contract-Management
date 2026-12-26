@@ -330,8 +330,9 @@ pub fn parse_cell_ref(cell_ref: &str) -> Option<(usize, usize)> {
             return None;
         }
     }
+    const MAX_XLSX_ROWS: usize = 1_048_576;
     let row = row_part.parse::<usize>().ok()?;
-    if row == 0 || col == 0 {
+    if row == 0 || row > MAX_XLSX_ROWS || col == 0 {
         return None;
     }
     Some((row, col))
@@ -762,8 +763,8 @@ fn parse_workbook_sheets(wb_xml: &str, rels_xml: Option<&str>) -> Vec<(String, S
     out
 }
 
-fn parse_merged_slaves(sheet_xml: &str) -> HashSet<(usize, usize)> {
-    let mut slaves = HashSet::new();
+fn parse_merged_slave_ranges(sheet_xml: &str) -> Vec<(usize, usize, usize, usize)> {
+    let mut ranges = Vec::new();
     let mut pos = 0;
     while let Some(idx) = sheet_xml[pos..].find("<mergeCell ") {
         let abs = pos + idx;
@@ -772,23 +773,25 @@ fn parse_merged_slaves(sheet_xml: &str) -> HashSet<(usize, usize)> {
         if let Some(r) = extract_attr(tag, "ref") {
             if let Some((a, b)) = r.split_once(':') {
                 if let (Some((r1, c1)), Some((r2, c2))) = (parse_cell_ref(a), parse_cell_ref(b)) {
-                    for rr in r1..=r2 {
-                        for cc in c1..=c2 {
-                            if rr != r1 || cc != c1 {
-                                slaves.insert((rr, cc));
-                            }
-                        }
+                    if r2 >= r1 && c2 >= c1 {
+                        ranges.push((r1, c1, r2, c2));
                     }
                 }
             }
         }
         pos = abs + end + 1;
     }
-    slaves
+    ranges
+}
+
+fn is_merged_slave_pos(ranges: &[(usize, usize, usize, usize)], row: usize, col: usize) -> bool {
+    ranges
+        .iter()
+        .any(|&(r1, c1, r2, c2)| row >= r1 && row <= r2 && col >= c1 && col <= c2 && (row != r1 || col != c1))
 }
 
 fn parse_sheet_cells(sheet_name: &str, sheet_xml: &str, shared: &[String]) -> Vec<XlsxCell> {
-    let slaves = parse_merged_slaves(sheet_xml);
+    let merged_ranges = parse_merged_slave_ranges(sheet_xml);
     let mut out = Vec::new();
     let mut pos = 0usize;
     let mut current_row = 0usize;
@@ -830,7 +833,7 @@ fn parse_sheet_cells(sheet_name: &str, sheet_xml: &str, shared: &[String]) -> Ve
             let Some((row, col)) = parse_cell_ref(&cref) else { continue };
             let _ = current_row;
             let is_formula = inner.contains("<f") && !inner.contains("<v");
-            let is_merged_slave = slaves.contains(&(row, col));
+            let is_merged_slave = is_merged_slave_pos(&merged_ranges, row, col);
 
             let text = match cell_type.as_str() {
                 "s" => {
@@ -1106,7 +1109,7 @@ fn patch_sheet_xml(
     cell_updates: &HashMap<(usize, usize), XlsxValue>,
 ) -> Result<(String, Vec<(usize, usize)>), String> {
     let mut skipped_slaves_or_formulas = Vec::new();
-    let slaves = parse_merged_slaves(xml);
+    let merged_ranges = parse_merged_slave_ranges(xml);
 
     // Parse existing cells by (row, col) -> raw XML or skip if formula/slave
     let mut existing_rows: HashMap<usize, Vec<(usize, String)>> = HashMap::new();
@@ -1128,7 +1131,7 @@ fn patch_sheet_xml(
         if let Some(cref) = extract_attr(open_tag, "r") {
             if let Some((r, c)) = parse_cell_ref(&cref) {
                 if cell_updates.contains_key(&(r, c)) {
-                    if slaves.contains(&(r, c)) || full_elem.contains("<f") {
+                    if is_merged_slave_pos(&merged_ranges, r, c) || full_elem.contains("<f") {
                         skipped_slaves_or_formulas.push((r, c));
                         existing_rows.entry(r).or_default().push((c, full_elem.to_string()));
                     }
@@ -1144,7 +1147,7 @@ fn patch_sheet_xml(
         if skipped_slaves_or_formulas.contains(&(r, c)) {
             continue;
         }
-        if slaves.contains(&(r, c)) {
+        if is_merged_slave_pos(&merged_ranges, r, c) {
             skipped_slaves_or_formulas.push((r, c));
             continue;
         }

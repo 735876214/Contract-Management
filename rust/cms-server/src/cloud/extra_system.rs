@@ -120,7 +120,13 @@ pub async fn list_users(
 
     let (page, page_size, skip) = paginate(&query);
     let kw = query.get("keyword").map(|s| s.trim()).filter(|s| !s.is_empty());
-    let st = query.get("status").and_then(|s| s.parse::<i32>().ok());
+    let st: Option<i32> = match query.get("status").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(s) => Some(
+            s.parse::<i32>()
+                .map_err(|_| api_err(StatusCode::BAD_REQUEST, 1001, "status 参数必须为整数", rid.clone()))?,
+        ),
+    };
     let where_sql = format!(
         " WHERE 1=1{} {}",
         if kw.is_some() { r#" AND (username ILIKE $1 OR "realName" ILIKE $1)"# } else { "" },
@@ -422,8 +428,11 @@ pub async fn delete_role(
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("清理角色权限失败: {}", e), rid.clone()))?;
     sqlx::query(r#"DELETE FROM "UserRole" WHERE "roleId"=$1"#).bind(&id).execute(&mut *tx).await
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("清理用户角色失败: {}", e), rid.clone()))?;
-    sqlx::query(r#"DELETE FROM "Role" WHERE id=$1"#).bind(&id).execute(&mut *tx).await
+    let res = sqlx::query(r#"DELETE FROM "Role" WHERE id=$1"#).bind(&id).execute(&mut *tx).await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("删除角色失败: {}", e), rid.clone()))?;
+    if res.rows_affected() == 0 {
+        return Err(api_err(StatusCode::NOT_FOUND, 1404, "角色不存在", rid));
+    }
     tx.commit().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("提交删除事务失败: {}", e), rid.clone()))?;
     Ok(ok(json!(true), StatusCode::OK, rid))
 }

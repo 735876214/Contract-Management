@@ -562,8 +562,16 @@ async fn delete_project_safe(pool: &PgPool, user: &AuthUser, id: &str, rid: Opti
     if let Err(e) = assert_project_member(pool, user, id, rid.clone()).await {
         return e.into_response();
     }
-    let exists: bool = sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM "Project" WHERE id=$1)"#)
-        .bind(id).fetch_one(pool).await.unwrap_or(false);
+    let exists: bool = match sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM "Project" WHERE id=$1)"#)
+        .bind(id)
+        .fetch_one(pool)
+        .await
+    {
+        Ok(b) => b,
+        Err(e) => {
+            return api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询项目失败: {}", e), rid).into_response();
+        }
+    };
     if !exists {
         return api_err(StatusCode::NOT_FOUND, 1410, "项目不存在", rid).into_response();
     }
@@ -574,11 +582,16 @@ async fn delete_project_safe(pool: &PgPool, user: &AuthUser, id: &str, rid: Opti
         if find_model(table).is_none() {
             continue;
         }
-        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*)::bigint FROM \"{}\" WHERE \"projectId\"=$1", table))
+        let n: i64 = match sqlx::query_scalar(&format!("SELECT COUNT(*)::bigint FROM \"{}\" WHERE \"projectId\"=$1", table))
             .bind(id)
             .fetch_one(pool)
             .await
-            .unwrap_or(0);
+        {
+            Ok(cnt) => cnt,
+            Err(e) => {
+                return api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("检查项目关联数据({})失败: {}", label, e), rid).into_response();
+            }
+        };
         if n > 0 {
             details.push(format!("{} {} 条", label, n));
         }

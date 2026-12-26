@@ -596,12 +596,13 @@ impl LocalStore {
             tranches.push((ratio, pdate));
         }
 
+        let mut tx = self.pool.begin().await.map_err(db_err)?;
         let max_seq: Option<i64> = sqlx::query_scalar(
             "SELECT MAX(period_seq) FROM overdue_payables WHERE contract_id = ? AND settlement_month = ? AND deleted = 0",
         )
         .bind(&contract_id)
         .bind(&settlement_month)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(db_err)?
         .flatten();
@@ -632,11 +633,12 @@ impl LocalStore {
             .bind(&remark)
             .bind(now)
             .bind(now)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .map_err(db_err)?;
             created_ids.push(id);
         }
+        tx.commit().await.map_err(db_err)?;
 
         self.recalc_overdue(&contract_id).await?;
         self.sync_ledger_by_contract(&contract_id).await?;

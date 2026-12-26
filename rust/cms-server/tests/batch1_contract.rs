@@ -2355,3 +2355,96 @@ async fn audit7_resolve_conflict_concurrent_only_one_succeeds() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn audit8_ooxml_large_merge_cell_does_not_oom() {
+    let sheet_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <mergeCells count="1"><mergeCell ref="A1:XFD1048576"/></mergeCells>
+  <sheetData>
+    <row r="1"><c r="A1" t="inlineStr"><is><t>Master</t></is></c><c r="B1" t="inlineStr"><is><t>Slave</t></is></c></row>
+  </sheetData>
+</worksheet>"#;
+    let wb_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>
+</workbook>"#;
+    let rels_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+</Relationships>"#;
+    let zip = cms_server::local::ooxml::write_zip_bytes(&[
+        cms_server::local::ooxml::ZipEntryInput {
+            path: "xl/workbook.xml".into(),
+            data: wb_xml.as_bytes().to_vec(),
+        },
+        cms_server::local::ooxml::ZipEntryInput {
+            path: "xl/_rels/workbook.xml.rels".into(),
+            data: rels_xml.as_bytes().to_vec(),
+        },
+        cms_server::local::ooxml::ZipEntryInput {
+            path: "xl/worksheets/sheet1.xml".into(),
+            data: sheet_xml.as_bytes().to_vec(),
+        },
+    ])
+    .unwrap();
+    let rows = cms_server::local::ooxml::read_xlsx_or_csv(&zip, "merge.xlsx").unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0][0], "Master");
+}
+
+#[tokio::test]
+async fn audit8_offline_cross_project_procurement_and_global_template_rejected() {
+    let (_app, store, dir, _admin_token) = setup_app().await;
+    let other_proj = store
+        .create_project(&json!({ "name": "Other Proj 8", "code": "PRJ-O8" }))
+        .await
+        .unwrap();
+
+    sqlx::query(
+        r#"INSERT INTO procurement_tasks (id, project_id, task_no, type, stage, status, version, synced, deleted, created_at, updated_at)
+           VALUES ('pt-other-1', ?, 'PT-1', 'SINGLE', 1, 'NOT_STARTED', 0, 0, 0, 1000, 1000)"#,
+    )
+    .bind(&other_proj.id)
+    .execute(&store.pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        r#"INSERT INTO contract_templates (id, name, status, version, project_id, synced, deleted, created_at, updated_at)
+           VALUES ('tpl-global-1', 'Global Tpl', 1, 1, NULL, 0, 0, 1000, 1000)"#,
+    )
+    .execute(&store.pool)
+    .await
+    .unwrap();
+
+    let intents = vec![
+        json!({
+            "id": "i-pt-item", "deviceId": "d1", "idempotencyKey": "k-pt-item-8",
+            "entityType": "procurementTotalItem", "entityId": "pti-8", "op": "CREATE", "clientAt": 1700000020000_i64,
+            "payload": { "taskId": "pt-other-1", "materialName": "Cross Item" }
+        }),
+        json!({
+            "id": "i-tpl-global", "deviceId": "d1", "idempotencyKey": "k-tpl-glob-8",
+            "entityType": "contractTemplate", "entityId": "tpl-global-1", "op": "UPDATE", "baseVersion": 1, "clientAt": 1700000020001_i64,
+            "payload": { "name": "Hijacked Global" }
+        }),
+    ];
+    let res = store
+        .apply_offline_intents("local-default-project", "local-admin", None, &intents)
+        .await
+        .unwrap();
+    let results = res["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    for r in results {
+        assert_eq!(r["status"], "REJECTED", "expected REJECTED for {:?}", r);
+    }
+
+    let tpl_name: String = sqlx::query_scalar("SELECT name FROM contract_templates WHERE id = 'tpl-global-1'")
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+    assert_eq!(tpl_name, "Global Tpl");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
