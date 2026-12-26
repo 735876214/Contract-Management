@@ -62,6 +62,7 @@ export function DocTemplates() {
   }, []);
 
   const submit = async () => {
+    if (saving) return;
     const v = await form.validateFields();
     if (!v.file?.fileUrl) return message.warning('请上传 Excel 模板文件（.xlsx）');
     const payload = {

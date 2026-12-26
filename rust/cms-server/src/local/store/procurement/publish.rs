@@ -198,63 +198,73 @@ impl LocalStore {
         }
 
         let now = now_ms();
-        match stage_key {
-            "FRAMEWORK_EXPLAIN" => {
-                let _ = sqlx::query("UPDATE framework_explanations SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
-                    .bind(now).bind(now).bind(task_id).execute(&self.pool).await;
-            }
-            "PRE_MEETING" => {
-                let _ = sqlx::query("UPDATE pre_meeting_minutes SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
-                    .bind(now).bind(now).bind(task_id).execute(&self.pool).await;
-            }
-            "NOTICE" => {
-                let _ = sqlx::query("UPDATE procurement_notices SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
-                    .bind(now).bind(now).bind(task_id).execute(&self.pool).await;
-            }
-            "DOCUMENT" => {
-                let _ = sqlx::query("UPDATE procurement_documents SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
-                    .bind(now).bind(now).bind(task_id).execute(&self.pool).await;
-            }
-            "RESULT_REPORT" => {
-                let _ = sqlx::query("UPDATE procurement_result_reports SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
-                    .bind(now).bind(now).bind(task_id).execute(&self.pool).await;
-            }
-            "PRICE_COMPARE" => {
-                let _ = sqlx::query("UPDATE procurement_price_compares SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
-                    .bind(now).bind(now).bind(task_id).execute(&self.pool).await;
-            }
-            _ => {}
-        }
-
         task.pre_meeting_required = pre_meeting_required;
         let next_stage = (cur_idx + 1) as i64;
-        let next_status = if next_stage >= chain.len() as i64 {
-            let existing_cnt: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM contracts WHERE task_id = ? AND deleted = 0",
-            )
-            .bind(task_id)
-            .fetch_one(&self.pool)
-            .await
-            .unwrap_or(0);
-            if existing_cnt == 0 {
-                self.auto_create_draft_contracts_for_task(&task).await?;
-            }
+        let is_final_stage = next_stage >= chain.len() as i64;
+        let next_status = if is_final_stage {
             "CONTRACT_EDITING"
         } else {
             chain[next_stage as usize].2
         };
 
-        sqlx::query(
-            "UPDATE procurement_tasks SET stage = ?, status = ?, pre_meeting_required = ?, version = version + 1, synced = 0, updated_at = ? WHERE id = ?",
+        let mut tx = self.pool.begin().await.map_err(db_err)?;
+        match stage_key {
+            "FRAMEWORK_EXPLAIN" => {
+                sqlx::query("UPDATE framework_explanations SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
+                    .bind(now).bind(now).bind(task_id).execute(&mut *tx).await.map_err(db_err)?;
+            }
+            "PRE_MEETING" => {
+                sqlx::query("UPDATE pre_meeting_minutes SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
+                    .bind(now).bind(now).bind(task_id).execute(&mut *tx).await.map_err(db_err)?;
+            }
+            "NOTICE" => {
+                sqlx::query("UPDATE procurement_notices SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
+                    .bind(now).bind(now).bind(task_id).execute(&mut *tx).await.map_err(db_err)?;
+            }
+            "DOCUMENT" => {
+                sqlx::query("UPDATE procurement_documents SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
+                    .bind(now).bind(now).bind(task_id).execute(&mut *tx).await.map_err(db_err)?;
+            }
+            "RESULT_REPORT" => {
+                sqlx::query("UPDATE procurement_result_reports SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
+                    .bind(now).bind(now).bind(task_id).execute(&mut *tx).await.map_err(db_err)?;
+            }
+            "PRICE_COMPARE" => {
+                sqlx::query("UPDATE procurement_price_compares SET published_at = COALESCE(published_at, ?), updated_at = ? WHERE task_id = ?")
+                    .bind(now).bind(now).bind(task_id).execute(&mut *tx).await.map_err(db_err)?;
+            }
+            _ => {}
+        }
+
+        let res = sqlx::query(
+            "UPDATE procurement_tasks SET stage = ?, status = ?, pre_meeting_required = ?, version = version + 1, synced = 0, updated_at = ? WHERE id = ? AND version = ? AND deleted = 0",
         )
         .bind(next_stage)
         .bind(next_status)
         .bind(if pre_meeting_required { 1_i64 } else { 0_i64 })
         .bind(now)
         .bind(task_id)
-        .execute(&self.pool)
+        .bind(task.version)
+        .execute(&mut *tx)
         .await
         .map_err(db_err)?;
+        if res.rows_affected() == 0 {
+            return Err(DomainError::Conflict("采购任务状态已被他人修改，请刷新后重试".into()));
+        }
+        tx.commit().await.map_err(db_err)?;
+
+        if is_final_stage {
+            let existing_cnt: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM contracts WHERE task_id = ? AND deleted = 0",
+            )
+            .bind(task_id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(db_err)?;
+            if existing_cnt == 0 {
+                self.auto_create_draft_contracts_for_task(&task).await?;
+            }
+        }
 
         if task.task_type == "FRAMEWORK" && stage_key == "PRICE_COMPARE" {
             let fe_rows: Option<String> = sqlx::query_scalar(

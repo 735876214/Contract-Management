@@ -232,7 +232,8 @@ async fn detail_model_row(model_name: &str, view_permission: &str, state: AppSta
 
     if model_name == "Notification" {
         let is_owner: bool = sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM "Notification" WHERE id=$1 AND "userId"=$2)"#)
-            .bind(&id).bind(&user.user_id).fetch_one(pool).await.unwrap_or(false);
+            .bind(&id).bind(&user.user_id).fetch_one(pool).await
+            .map_err(|e| ApiError::internal(format!("校验通知归属失败: {}", e), rid.clone()))?;
         if !is_owner {
             return Err(ApiError::new(StatusCode::NOT_FOUND, 1404, "记录不存在", rid));
         }

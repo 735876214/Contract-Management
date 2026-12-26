@@ -764,7 +764,33 @@ impl S3Client {
         } else {
             format!("{}/", self.cfg.prefix)
         };
-        let objs = self.list_objects(&prefix).await?;
+        let mut params = vec![("list-type", "2".to_string()), ("max-keys", "1".to_string())];
+        if !prefix.is_empty() {
+            params.push(("prefix", prefix.clone()));
+        }
+        let query_ref: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let (url, canonical_uri, host_header) = self.build_target(None, &query_ref)?;
+        let (payload_hash, auth, amz_date) = self.signed_headers("GET", &canonical_uri, &query_ref, &host_header, b"");
+        let resp = self
+            .http
+            .get(&url)
+            .header("x-amz-date", &amz_date)
+            .header("x-amz-content-sha256", &payload_hash)
+            .header("authorization", &auth)
+            .send()
+            .await
+            .map_err(|e| format!("S3 LIST {} 失败: {}", prefix, e))?;
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(format!(
+                "S3 LIST {} 失败: HTTP {} {}",
+                prefix,
+                status.as_u16(),
+                text.chars().take(200).collect::<String>()
+            ));
+        }
+        let (objs, _) = parse_list_objects_xml(&text);
         Ok(objs.len())
     }
 }

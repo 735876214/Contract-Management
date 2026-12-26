@@ -137,6 +137,9 @@ pub fn amount_to_chinese_capital(input: &str) -> String {
 
     // cents = Math.round(Number(String(n)+'e2'))
     let cents = js_math_round(js_number_parse(&format!("{}e2", js_number_to_string(n))));
+    if !cents.is_finite() {
+        return format!("{}零元整", if neg { "负" } else { "" });
+    }
     let jiao = ((cents / 10.0).floor() % 10.0) as u32;
     let fen = (cents % 10.0) as u32;
     let int_part = (cents / 100.0).floor();
@@ -219,6 +222,7 @@ mod tests {
         assert_eq!(amount_to_chinese_capital("0.05"), "伍分");
         assert_eq!(amount_to_chinese_capital("10.1"), "壹拾元壹角整");
         assert!(!amount_to_chinese_capital("10000000000000000").is_empty());
-        assert!(!amount_to_chinese_capital("1e25").is_empty());
+        assert_eq!(amount_to_chinese_capital("1e25"), "零元整");
+        assert_eq!(amount_to_chinese_capital("-1e25"), "负零元整");
     }
 }

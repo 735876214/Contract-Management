@@ -241,7 +241,8 @@ pub async fn notification_unread_count(
     let user = authenticate(state.pool.as_ref(), state.jwt_secret.as_deref(), &headers, &Method::GET).await?;
     let pool = state.pool.as_ref().ok_or_else(|| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, "数据库未配置", rid.clone()))?;
     let n: i64 = sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "Notification" WHERE "userId"=$1 AND "isRead"=false"#)
-        .bind(&user.user_id).fetch_one(pool).await.unwrap_or(0);
+        .bind(&user.user_id).fetch_one(pool).await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询未读通知数失败: {}", e), rid.clone()))?;
     Ok(ok(json!({ "count": n }), StatusCode::OK, rid))
 }
 

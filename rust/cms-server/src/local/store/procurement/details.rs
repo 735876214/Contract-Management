@@ -134,9 +134,10 @@ impl LocalStore {
             ));
         }
 
+        let mut tx = self.pool.begin().await.map_err(db_err)?;
         sqlx::query("DELETE FROM procurement_total_items WHERE task_id = ?")
             .bind(task_id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .map_err(db_err)?;
 
@@ -165,19 +166,20 @@ impl LocalStore {
             .bind(sort_order)
             .bind(now)
             .bind(now)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .map_err(db_err)?;
 
             if !unit.is_empty() {
-                let _ = sqlx::query(
+                sqlx::query(
                     "UPDATE material_bases SET unit = ?, updated_at = ? WHERE id = ?",
                 )
                 .bind(&unit)
                 .bind(now)
                 .bind(&mb_id)
-                .execute(&self.pool)
-                .await;
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
             }
         }
 
@@ -193,10 +195,11 @@ impl LocalStore {
             .bind(pre_meeting)
             .bind(now)
             .bind(task_id)
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await
             .map_err(db_err)?;
         }
+        tx.commit().await.map_err(db_err)?;
 
         let mut list = self.get_procurement_total_list(task_id).await?;
         if let Some(obj) = list.as_object_mut() {

@@ -156,22 +156,28 @@ export function Notice() {
     },
     publishSuccessMessage: '已发布，采购公告状态变更为「已完成」',
   });
-  const { setForm, detail, form, patchForm, editable, currentTask: currentTaskRaw } = sf;
+  const { setForm, setDirty, detail, form, patchForm, editable, currentTask: currentTaskRaw } = sf;
   const currentTask = currentTaskRaw as NoticeDetail['task'] | null;
 
   /* ---------------- 联系人 / 联系电话（动态增加） ---------------- */
 
-  const updateContact = (key: string, patch: Partial<ContactRow>) =>
+  const updateContact = (key: string, patch: Partial<ContactRow>) => {
+    setDirty(true);
     setForm((f) => ({
       ...f,
       contacts: f.contacts.map((r) => (r.key === key ? { ...r, ...patch } : r)),
     }));
+  };
 
-  const addContact = () =>
+  const addContact = () => {
+    setDirty(true);
     setForm((f) => ({ ...f, contacts: [...f.contacts, { key: nextKey(), name: '', phone: '' }] }));
+  };
 
-  const removeContact = (key: string) =>
+  const removeContact = (key: string) => {
+    setDirty(true);
     setForm((f) => ({ ...f, contacts: normalizeContacts(f.contacts.filter((r) => r.key !== key)) }));
+  };
 
   /* ---------------- 采购清单（只读）列 ---------------- */
 

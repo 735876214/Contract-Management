@@ -79,17 +79,17 @@ async fn require_pool<'a>(state: &'a AppState, rid: Option<String>) -> Result<&'
     state.pool.as_ref().ok_or_else(|| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, "数据库未配置（DATABASE_URL）", rid))
 }
 
-async fn get_permissions(pool: &sqlx::postgres::PgPool, user_id: &str, is_super: bool) -> Vec<String> {
+async fn get_permissions(pool: &sqlx::postgres::PgPool, user_id: &str, is_super: bool, rid: Option<String>) -> Result<Vec<String>, ApiError> {
     if is_super {
-        return sqlx::query(r#"SELECT code FROM "Permission""#)
+        return Ok(sqlx::query(r#"SELECT code FROM "Permission""#)
             .fetch_all(pool)
             .await
-            .unwrap_or_default()
+            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询权限失败: {}", e), rid.clone()))?
             .into_iter()
             .filter_map(|r| r.try_get::<String, _>("code").ok())
-            .collect();
+            .collect());
     }
-    sqlx::query(
+    Ok(sqlx::query(
         r#"SELECT DISTINCT p.code FROM "UserRole" ur
            JOIN "Role" r ON r."id" = ur."roleId"
            JOIN "RolePermission" rp ON rp."roleId" = r."id"
@@ -99,10 +99,10 @@ async fn get_permissions(pool: &sqlx::postgres::PgPool, user_id: &str, is_super:
     .bind(user_id)
     .fetch_all(pool)
     .await
-    .unwrap_or_default()
+    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询用户权限失败: {}", e), rid.clone()))?
     .into_iter()
     .filter_map(|r| r.try_get::<String, _>("code").ok())
-    .collect()
+    .collect())
 }
 
 fn row_to_project_full(r: &sqlx::postgres::PgRow) -> Value {
@@ -150,12 +150,12 @@ const PROJECT_SELECT: &str = r#"SELECT id, code, name, "nameAbbr", "codeAbbr", "
     "industryType", "provinceCity", "siteLocation", "projectAddress", "materialOrigin", status, description,
     "settlementStartDate", "startDate", "endDate", "managerId", "createdAt", version, "updatedAt" FROM "Project""#;
 
-async fn load_user_projects(pool: &sqlx::postgres::PgPool, user_id: &str, is_super: bool) -> Vec<Value> {
+async fn load_user_projects(pool: &sqlx::postgres::PgPool, user_id: &str, is_super: bool, rid: Option<String>) -> Result<Vec<Value>, ApiError> {
     let rows = if is_super {
         sqlx::query(r#"SELECT p.*, p."selfContractAmount"::float8 AS "selfContractAmountFloat", 'ADMIN'::text AS "roleCode" FROM "Project" p ORDER BY p."createdAt" ASC"#)
             .fetch_all(pool)
             .await
-            .unwrap_or_default()
+            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询项目列表失败: {}", e), rid.clone()))?
     } else {
         sqlx::query(
             r#"SELECT p.*, p."selfContractAmount"::float8 AS "selfContractAmountFloat", pm."roleCode" AS "roleCode" FROM "ProjectMember" pm
@@ -165,15 +165,15 @@ async fn load_user_projects(pool: &sqlx::postgres::PgPool, user_id: &str, is_sup
         .bind(user_id)
         .fetch_all(pool)
         .await
-        .unwrap_or_default()
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询用户项目失败: {}", e), rid.clone()))?
     };
-    rows.iter()
+    Ok(rows.iter()
         .map(|r| {
             let mut v = row_to_project_full(r);
             v["roleCode"] = json!(r.try_get::<Option<String>, _>("roleCode").unwrap_or(Some("MEMBER".into())));
             v
         })
-        .collect()
+        .collect())
 }
 
 /// 登录防爆破（内存滑动窗口：同一 username+IP 15 分钟内失败 5 次锁定 15 分钟）。
@@ -329,8 +329,8 @@ pub async fn login(
     let is_super: bool = row.get("isSuperAdmin");
     let tv: i32 = row.get("tokenVersion");
 
-    let perms = get_permissions(pool, &uid, is_super).await;
-    let projects = load_user_projects(pool, &uid, is_super).await;
+    let perms = get_permissions(pool, &uid, is_super, rid.clone()).await?;
+    let projects = load_user_projects(pool, &uid, is_super, rid.clone()).await?;
     let now = Utc::now().naive_utc();
     let _ = sqlx::query(r#"UPDATE "User" SET "lastLoginAt" = $1 WHERE id = $2"#).bind(now).bind(&uid).execute(pool).await;
 
@@ -406,7 +406,7 @@ pub async fn profile(
     .bind(&user.user_id)
     .fetch_all(pool)
     .await
-    .unwrap_or_default()
+    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询用户角色失败: {}", e), rid.clone()))?
     .into_iter()
     .map(|r| json!({
         "id": r.try_get::<String, _>("id").unwrap_or_default(),
@@ -417,9 +417,12 @@ pub async fn profile(
     }))
     .collect::<Vec<_>>();
 
-    let perms = get_permissions(pool, &user.user_id, user.is_super_admin).await;
-    let projects = load_user_projects(pool, &user.user_id, user.is_super_admin).await;
-    let param_rows = sqlx::query(r#"SELECT key, value FROM "SysParam""#).fetch_all(pool).await.unwrap_or_default();
+    let perms = get_permissions(pool, &user.user_id, user.is_super_admin, rid.clone()).await?;
+    let projects = load_user_projects(pool, &user.user_id, user.is_super_admin, rid.clone()).await?;
+    let param_rows = sqlx::query(r#"SELECT key, value FROM "SysParam""#)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询系统参数失败: {}", e), rid.clone()))?;
     let mut params = Map::new();
     for pr in param_rows {
         let k: String = pr.try_get("key").unwrap_or_default();
@@ -613,7 +616,7 @@ pub async fn get_project_cloud(
     .bind(&id)
     .fetch_all(pool)
     .await
-    .unwrap_or_default();
+    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询项目成员失败: {}", e), rid.clone()))?;
     let members: Vec<Value> = mrows.iter().map(|m| json!({
         "id": m.get::<String, _>("id"),
         "projectId": m.get::<String, _>("projectId"),

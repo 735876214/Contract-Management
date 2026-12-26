@@ -633,13 +633,13 @@ impl LocalStore {
         }
         let (tq, am, pm) = self.resolve_clause_snapshots(input, Some(&existing)).await?;
         let now = now_ms();
-        sqlx::query(
+        let res = sqlx::query(
             r#"UPDATE procurement_tasks SET
                 content = ?, purpose = ?, procurement_category = ?, pre_meeting_required = ?,
                 tech_quality = ?, acceptance_method = ?, payment_method = ?,
                 technical_clause_id = ?, quality_clause_id = ?, payment_clause_id = ?, acceptance_clause_id = ?,
                 version = version + 1, synced = 0, updated_at = ?
-               WHERE id = ?"#,
+               WHERE id = ? AND version = ? AND deleted = 0"#,
         )
         .bind(opt_str(input, &["content"]).unwrap_or(existing.content))
         .bind(if input.get("purpose").is_some() { opt_str(input, &["purpose"]) } else { Some(existing.purpose) })
@@ -654,9 +654,13 @@ impl LocalStore {
         .bind(if input.get("acceptanceClauseId").is_some() { opt_str(input, &["acceptanceClauseId"]) } else { existing.acceptance_clause_id })
         .bind(now)
         .bind(id)
+        .bind(existing.version)
         .execute(&self.pool)
         .await
         .map_err(db_err)?;
+        if res.rows_affected() == 0 {
+            return Err(DomainError::Conflict("数据已被他人修改，请刷新后重试".into()));
+        }
 
         self.get_procurement_task_detail(id).await
     }

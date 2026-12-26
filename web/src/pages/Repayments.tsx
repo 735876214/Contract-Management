@@ -124,7 +124,7 @@ function RepaymentList({ suppliers }: { suppliers: any[] }) {
             render: (_, row) =>
               canEdit ? (
                 <Space size={4}>
-                  <Button type="link" size="small" onClick={() => editorTab.openEdit(row.id)}>编辑</Button>
+                  <Button type="link" size="small" onClick={() => editorTab.openEdit(row.id, row)}>编辑</Button>
                   <Popconfirm
                     title="确认删除该协议？"
                     onConfirm={async () => {

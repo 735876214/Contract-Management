@@ -243,6 +243,7 @@ export function PreMeetingMinutes() {
     taskId,
     form,
     setForm,
+    setDirty,
     patchForm,
     editable,
     project,
@@ -253,12 +254,14 @@ export function PreMeetingMinutes() {
     key: string,
     patch: Record<string, unknown>,
   ) => {
+    setDirty(true);
     setForm((f) => ({
       ...f,
       [field]: (f[field] as Keyed<unknown>[]).map((r) => (r.key === key ? { ...r, ...patch } : r)),
     }));
   };
   const removeRow = (field: 'purchaseItems' | 'costRows', key: string) => {
+    setDirty(true);
     setForm((f) => ({
       ...f,
       [field]: (f[field] as Keyed<unknown>[]).filter((r) => r.key !== key),
@@ -390,6 +393,7 @@ export function PreMeetingMinutes() {
   ];
 
   const addRow = (field: 'purchaseItems' | 'costRows') => {
+    setDirty(true);
     setForm((f) => {
       if (field === 'purchaseItems') {
         const blank: Keyed<PurchaseItemRow> = { key: nextKey(), materialName: '', spec: '', unit: '', qty: null };
@@ -680,6 +684,7 @@ row.module?.meetingTime ? formatDayText(row.module.meetingTime) : '-',
               }}
               onChange={(info) => {
                 const list = info.fileList.filter((f) => f.status !== 'removed');
+                setDirty(true);
                 setFileList(list);
                 if (info.file.status === 'done') message.success(`「${info.file.name}」上传成功`);
                 if (info.file.status === 'error') message.error(`「${info.file.name}」上传失败`);

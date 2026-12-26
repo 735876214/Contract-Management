@@ -42,6 +42,7 @@ export function ContractQuery() {
   const [listRefresh, setListRefresh] = useState(0);
   const refreshList = useCallback(() => setListRefresh((k) => k + 1), []);
 
+  const canSign = usePermission('contract:edit');
   // 详情抽屉
   const [detail, setDetail] = useState<any>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -336,7 +337,7 @@ export function ContractQuery() {
               ]
             : []),
           // 归档（单向）：已归档合同不再显示入口
-          ...(!r.archivedAt
+          ...(!locked
             ? [
                 {
                   key: 'archive',
@@ -497,7 +498,7 @@ export function ContractQuery() {
         {detail && (
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Space>
-              {!detail.archivedAt && (
+              {canSign && !detail.archivedAt && (
                 <Button icon={<FileProtectOutlined />} size="small" onClick={() => { setDetailOpen(false); openSign(detail); }}>
                   合同签章
                 </Button>
@@ -656,8 +657,12 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
   }, [contractId]);
   useEffect(() => load(), [load]);
 
+  const [saving, setSaving] = useState(false);
+
   const submit = async () => {
+    if (saving) return;
     const values = await form.validateFields();
+    setSaving(true);
     try {
       await contractApi.createMilestone(contractId, {
         ...values,
@@ -670,6 +675,8 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
       load();
     } catch (e: any) {
       message.error(e?.message || '保存失败');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -708,7 +715,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
     });
   };
   const submitEdit = async () => {
-    if (!editingId) return;
+    if (!editingId || saving) return;
     let values: any;
     try {
       values = await editForm.validateFields();
@@ -716,6 +723,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
       return; // 行内校验错误已由表单展示
     }
     const m = (rows || []).find((x) => x.id === editingId);
+    setSaving(true);
     try {
       await contractApi.updateMilestone(contractId, editingId, {
         name: values.name,
@@ -728,6 +736,8 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
       load();
     } catch (e: any) {
       message.error(e?.message || '保存失败');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -770,7 +780,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
           <Form.Item name="owner">
             <Input placeholder="责任人" style={{ width: 110 }} />
           </Form.Item>
-          <Button type="primary" htmlType="submit" size="small">
+          <Button type="primary" htmlType="submit" size="small" loading={saving}>
             保存
           </Button>
           <Button size="small" onClick={() => setEditing(false)}>
@@ -797,7 +807,7 @@ function MilestoneCard({ contractId, archived }: { contractId: string; archived:
                 <Form.Item name="owner">
                   <Input placeholder="责任人" style={{ width: 100 }} size="small" />
                 </Form.Item>
-                <Button type="primary" htmlType="submit" size="small">保存</Button>
+                <Button type="primary" htmlType="submit" size="small" loading={saving}>保存</Button>
                 <Button size="small" onClick={() => setEditingId(null)}>取消</Button>
               </Form>
             ) : (

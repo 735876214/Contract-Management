@@ -14,6 +14,7 @@ import {
 import { procurementApi } from '@/api/modules';
 import { RichTextEditor } from '@/components/RichTextEditor';
 import { EmptyState } from '@/components/EmptyState';
+import { Can } from '@/components/Can';
 import { VersionHistoryModal } from '@/components/templates/VersionHistoryModal';
 import { useTable } from '@/hooks/useTable';
 import { checkPlaceholders } from '@/utils/placeholderCheck';
@@ -90,6 +91,7 @@ export function ProcurementTemplates() {
 
   /** 校验并提交；占位符防呆（对齐合同模板）+ 同类型覆盖前确认 */
   const handleSubmit = async () => {
+    if (saving) return;
     const values = await form.validateFields();
     const content = contentRef.current || '';
     if (!content.trim()) {
@@ -226,14 +228,18 @@ export function ProcurementTemplates() {
       render: (_, row) => (
         <Space size={4}>
           <Button type="link" size="small" icon={<HistoryOutlined />} onClick={() => openVersions(row)}>版本</Button>
-          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(row)}>
-            编辑
-          </Button>
-          <Popconfirm title="确认删除该采购模板？（版本历史一并删除）" onConfirm={() => handleRemove(row.id)}>
-            <Button type="link" danger size="small" icon={<DeleteOutlined />}>
-              删除
-            </Button>
-          </Popconfirm>
+          <Can code="template:edit">
+            <>
+              <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(row)}>
+                编辑
+              </Button>
+              <Popconfirm title="确认删除该采购模板？（版本历史一并删除）" onConfirm={() => handleRemove(row.id)}>
+                <Button type="link" danger size="small" icon={<DeleteOutlined />}>
+                  删除
+                </Button>
+              </Popconfirm>
+            </>
+          </Can>
         </Space>
       ),
     },
@@ -253,9 +259,11 @@ export function ProcurementTemplates() {
           <Button icon={<ReloadOutlined />} onClick={reload}>
             刷新
           </Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-            新增模板
-          </Button>
+          <Can code="template:edit">
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+              新增模板
+            </Button>
+          </Can>
         </Space>
       }
     >

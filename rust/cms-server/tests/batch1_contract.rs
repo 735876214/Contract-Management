@@ -2448,3 +2448,61 @@ async fn audit8_offline_cross_project_procurement_and_global_template_rejected()
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn audit9_local_archived_contract_blocks_settlement_ledger_reassign() {
+    let (_app, store, dir, _admin_token) = setup_app().await;
+    let contract_active = store
+        .create_contract(
+            &json!({ "name": "Active C", "contractCode": "HT-ACT-9" }),
+            Some("local-default-project"),
+        )
+        .await
+        .unwrap();
+    let contract_arch = store
+        .create_contract(
+            &json!({ "name": "Arch C", "contractCode": "HT-ARCH-9" }),
+            Some("local-default-project"),
+        )
+        .await
+        .unwrap();
+
+    let ledger = store
+        .create_settlement_ledger(
+            &json!({
+                "contractId": contract_active.id,
+                "settleMonth": "2026-12",
+                "yearSettleIncome": 100.0
+            }),
+            "local-default-project",
+            true,
+        )
+        .await
+        .unwrap();
+
+    sqlx::query("UPDATE contracts SET archived_at = 1000, status = 'ARCHIVED' WHERE id = ?")
+        .bind(&contract_arch.id)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+
+    let err = store
+        .update_settlement_ledger(
+            &ledger.id,
+            &json!({
+                "contractId": contract_arch.id,
+                "version": ledger.version
+            }),
+            "local-default-project",
+            true,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("归档"),
+        "expected archive error for ledger reassign, got: {}",
+        err
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -138,20 +138,28 @@ function LedgerList() {
 
   const tableColumns = useMemo(() => buildColumns(columns), [buildColumns, columns]);
 
+  const [colSaving, setColSaving] = useState(false);
+
   const openColModal = () => {
     setColChecked(columns.filter((c) => c.visible).map((c) => c.key));
     setColModal(true);
   };
 
   const saveCols = async () => {
+    if (colSaving) return;
     const config: Record<string, boolean> = {};
     columns.forEach((c) => {
       config[c.key] = colChecked.includes(c.key);
     });
-    await ledgerApi.saveColumns(config);
-    message.success('列设置已保存');
-    setColModal(false);
-    setListRefresh((k) => k + 1);
+    setColSaving(true);
+    try {
+      await ledgerApi.saveColumns(config);
+      message.success('列设置已保存');
+      setColModal(false);
+      setListRefresh((k) => k + 1);
+    } finally {
+      setColSaving(false);
+    }
   };
 
   /** 台账行增删改后：列表与顶部统计卡都要重取（统计卡不走列表接口） */
@@ -311,6 +319,7 @@ function LedgerList() {
         title="列设置"
         open={colModal}
         onOk={saveCols}
+        confirmLoading={colSaving}
         onCancel={() => setColModal(false)}
         destroyOnHidden
       >

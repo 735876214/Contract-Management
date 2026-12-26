@@ -194,6 +194,8 @@ impl LocalStore {
                 if exists.is_none() {
                     return Err(DomainError::BadRequest("关联合同不存在或不属于当前项目".into()));
                 }
+                self.assert_contract_writable(Some(cid.as_str()), "修改结算台账")
+                    .await?;
             }
             nc
         } else {

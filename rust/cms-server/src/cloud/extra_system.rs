@@ -777,16 +777,46 @@ pub async fn add_project_member(
     let rid = request_id_from_headers(&headers);
     let pool = require_pool(&state, rid.clone())?;
     let user = authenticate(Some(pool), state.jwt_secret.as_deref(), &headers, &Method::POST).await?;
+    let uid = body.get("userId").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if uid.is_empty() { return Err(api_err(StatusCode::BAD_REQUEST, 1001, "userId 不能为空", rid)); }
+    let role_code = body.get("roleCode").and_then(|v| v.as_str()).unwrap_or("MEMBER").trim();
+    if !matches!(role_code, "OWNER" | "ADMIN" | "MEMBER" | "VIEWER") {
+        return Err(api_err(StatusCode::BAD_REQUEST, 1001, "非法项目角色 roleCode", rid));
+    }
+
     if !user.is_super_admin {
-        // 仅项目创建者/项目管理员成员或超管可维护成员：校验 project:edit 权限 + 项目成员身份
         if !user.has_permission("project:edit") {
             return Err(api_err(StatusCode::FORBIDDEN, 1403, "无权限：project:edit", rid));
         }
         assert_project_member(pool, &user, &id, rid.clone()).await?;
+        let actor_role: Option<String> = sqlx::query_scalar(
+            r#"SELECT "roleCode" FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2"#,
+        )
+        .bind(&id)
+        .bind(&user.user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询成员角色失败: {}", e), rid.clone()))?;
+        let actor_role = actor_role.unwrap_or_default();
+        if !matches!(actor_role.as_str(), "OWNER" | "ADMIN") {
+            return Err(api_err(StatusCode::FORBIDDEN, 1403, "仅项目管理员(OWNER/ADMIN)可维护项目成员", rid));
+        }
+        if role_code == "OWNER" && actor_role != "OWNER" {
+            return Err(api_err(StatusCode::FORBIDDEN, 1403, "仅项目 OWNER 可授予 OWNER 角色", rid));
+        }
+        let target_role: Option<String> = sqlx::query_scalar(
+            r#"SELECT "roleCode" FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2"#,
+        )
+        .bind(&id)
+        .bind(uid)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询目标成员角色失败: {}", e), rid.clone()))?;
+        if target_role.as_deref() == Some("OWNER") && actor_role != "OWNER" {
+            return Err(api_err(StatusCode::FORBIDDEN, 1403, "无权变更项目 OWNER 的角色", rid));
+        }
     }
-    let uid = body.get("userId").and_then(|v| v.as_str()).unwrap_or("").trim();
-    if uid.is_empty() { return Err(api_err(StatusCode::BAD_REQUEST, 1001, "userId 不能为空", rid)); }
-    let role_code = body.get("roleCode").and_then(|v| v.as_str()).unwrap_or("MEMBER");
+
     sqlx::query(
         r#"INSERT INTO "ProjectMember" (id, "projectId", "userId", "roleCode", "createdAt") VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP) ON CONFLICT ("projectId", "userId") DO UPDATE SET "roleCode"=EXCLUDED."roleCode""#,
     ).bind(Uuid::new_v4().to_string()).bind(&id).bind(uid).bind(role_code).execute(pool).await
@@ -805,13 +835,67 @@ pub async fn remove_project_member(
     let rid = request_id_from_headers(&headers);
     let pool = require_pool(&state, rid.clone())?;
     let user = authenticate(Some(pool), state.jwt_secret.as_deref(), &headers, &Method::DELETE).await?;
-    if !user.has_permission("project:edit") {
-        return Err(api_err(StatusCode::FORBIDDEN, 1403, "无权限：project:edit", rid));
+    let target_role: Option<String> = sqlx::query_scalar(
+        r#"SELECT "roleCode" FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2"#,
+    )
+    .bind(&id)
+    .bind(&user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询目标成员失败: {}", e), rid.clone()))?;
+    let Some(target_role) = target_role else {
+        return Err(api_err(StatusCode::NOT_FOUND, 1404, "项目成员不存在", rid));
+    };
+
+    if !user.is_super_admin {
+        if !user.has_permission("project:edit") {
+            return Err(api_err(StatusCode::FORBIDDEN, 1403, "无权限：project:edit", rid));
+        }
+        assert_project_member(pool, &user, &id, rid.clone()).await?;
+        let actor_role: Option<String> = sqlx::query_scalar(
+            r#"SELECT "roleCode" FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2"#,
+        )
+        .bind(&id)
+        .bind(&user.user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询操作者角色失败: {}", e), rid.clone()))?;
+        let actor_role = actor_role.unwrap_or_default();
+        if !matches!(actor_role.as_str(), "OWNER" | "ADMIN") {
+            return Err(api_err(StatusCode::FORBIDDEN, 1403, "仅项目管理员(OWNER/ADMIN)可移除项目成员", rid));
+        }
+        if target_role == "OWNER" && actor_role != "OWNER" {
+            return Err(api_err(StatusCode::FORBIDDEN, 1403, "无权移除项目 OWNER", rid));
+        }
     }
-    assert_project_member(pool, &user, &id, rid.clone()).await?;
-    sqlx::query(r#"DELETE FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2"#)
+
+    let total_members: i64 = sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "ProjectMember" WHERE "projectId"=$1"#)
+        .bind(&id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("统计项目成员失败: {}", e), rid.clone()))?;
+    if total_members <= 1 {
+        return Err(api_err(StatusCode::BAD_REQUEST, 1001, "不可移除项目最后一名成员", rid));
+    }
+    if target_role == "OWNER" {
+        let owner_cnt: i64 = sqlx::query_scalar(
+            r#"SELECT COUNT(*)::bigint FROM "ProjectMember" WHERE "projectId"=$1 AND "roleCode"='OWNER'"#,
+        )
+        .bind(&id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("统计项目 OWNER 失败: {}", e), rid.clone()))?;
+        if owner_cnt <= 1 {
+            return Err(api_err(StatusCode::BAD_REQUEST, 1001, "不可移除项目最后一名 OWNER", rid));
+        }
+    }
+
+    let res = sqlx::query(r#"DELETE FROM "ProjectMember" WHERE "projectId"=$1 AND "userId"=$2"#)
         .bind(&id).bind(&user_id).execute(pool).await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("移除成员失败: {}", e), rid.clone()))?;
+    if res.rows_affected() == 0 {
+        return Err(api_err(StatusCode::NOT_FOUND, 1404, "项目成员不存在", rid));
+    }
     write_operation_log(pool, Some(&user), "Project", "移除项目成员", "DELETE", &format!("/api/projects/{}/members/{}", id, user_id), None, Some(&id), rid.clone(), true, None).await;
     Ok(ok(json!(true), StatusCode::OK, rid))
 }

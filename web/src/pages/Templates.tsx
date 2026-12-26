@@ -75,6 +75,7 @@ export function Templates() {
   };
 
   const submit = async () => {
+    if (saving) return;
     const values = await form.validateFields();
     const problems = checkPlaceholders(values.content);
     const doSave = async () => {

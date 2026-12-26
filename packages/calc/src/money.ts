@@ -67,6 +67,9 @@ export function amountToChineseCapital(input: number | string | null | undefined
   n = Math.abs(n);
 
   const cents = Math.round(Number(String(n) + 'e2'));
+  if (!Number.isFinite(cents)) {
+    return (neg ? '负' : '') + '零元整';
+  }
   const jiao = Math.floor(cents / 10) % 10;
   const fen = cents % 10;
   const intPart = Math.floor(cents / 100);

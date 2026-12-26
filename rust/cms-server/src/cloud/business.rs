@@ -92,7 +92,7 @@ async fn assert_member(state: &AppState, user_id: &str, is_super: bool, pid: &st
         .bind(user_id)
         .fetch_one(pool)
         .await
-        .unwrap_or(false);
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("校验项目成员失败: {}", e), rid.clone()))?;
     if !ok {
         return Err(err(StatusCode::FORBIDDEN, 1411, "无权访问该项目", rid));
     }

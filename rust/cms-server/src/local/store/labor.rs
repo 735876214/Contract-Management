@@ -342,14 +342,14 @@ impl LocalStore {
         };
         let now = now_ms();
 
-        sqlx::query(
+        let res = sqlx::query(
             r#"UPDATE labor_auth_ledgers SET
                 subcontractor_id = ?, subcontractor_name = ?, subcontract_content = ?, subcontract_id = ?,
                 legal_person = ?, authorized_person = ?, authorized_person_id_no = ?, project_name = ?,
                 id_card_front = ?, id_card_back = ?, signature_screenshot = ?, signed_auth_file = ?,
                 auth_start_date = ?, auth_end_date = ?, status = ?, remark = ?,
                 version = version + 1, synced = 0, updated_at = ?
-               WHERE id = ? AND project_id = ?"#,
+               WHERE id = ? AND project_id = ? AND version = ? AND deleted = 0"#,
         )
         .bind(sub_id)
         .bind(sub_name)
@@ -370,9 +370,13 @@ impl LocalStore {
         .bind(now)
         .bind(id)
         .bind(project_id)
+        .bind(existing.version)
         .execute(&self.pool)
         .await
         .map_err(db_err)?;
+        if res.rows_affected() == 0 {
+            return Err(DomainError::Conflict("数据已被他人修改，请刷新后重试".into()));
+        }
 
         self.get_labor_ledger(project_id, id)
             .await?

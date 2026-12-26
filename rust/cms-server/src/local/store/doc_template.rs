@@ -128,6 +128,8 @@ impl LocalStore {
             } else {
                 conds.push("project_id IS NULL".to_string());
             }
+        } else {
+            conds.push("project_id IS NULL".to_string());
         }
         if category_code.is_some() {
             conds.push("category_code = ?".to_string());
@@ -334,11 +336,11 @@ impl LocalStore {
         let status = parse_status_int(input.get("status"), existing.status)?;
         let now = now_ms();
 
-        sqlx::query(
+        let res = sqlx::query(
             r#"UPDATE contract_templates SET
                 name = ?, category_code = ?, tags = ?, status = ?, file_url = ?, file_name = ?,
                 version = version + 1, synced = 0, updated_at = ?
-               WHERE id = ?"#,
+               WHERE id = ? AND version = ? AND deleted = 0"#,
         )
         .bind(opt_str(input, &["name"]).unwrap_or(existing.name))
         .bind(category_code)
@@ -348,9 +350,13 @@ impl LocalStore {
         .bind(file_name)
         .bind(now)
         .bind(id)
+        .bind(existing.version)
         .execute(&self.pool)
         .await
         .map_err(db_err)?;
+        if res.rows_affected() == 0 {
+            return Err(DomainError::Conflict("数据已被他人修改，请刷新后重试".into()));
+        }
 
         self.get_doc_template(id)
             .await?

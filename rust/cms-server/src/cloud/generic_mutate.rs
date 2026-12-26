@@ -206,7 +206,40 @@ fn find_model_safe(model_name: &str, rid: Option<String>) -> Result<&'static Mod
     })
 }
 
-/// 校验模型上的关键外键（如 contractId）归属当前项目（无 projectId 列时也校验用户对合同所属项目的成员权限）。
+fn allows_archived_contract_child(model_name: &str) -> bool {
+    matches!(
+        model_name,
+        "Invoice"
+            | "PaymentRecord"
+            | "PaymentProcedure"
+            | "RepaymentAgreement"
+            | "FactoringCost"
+            | "OverduePayable"
+            | "OverduePayment"
+    )
+}
+
+async fn assert_contract_not_archived(
+    pool: &PgPool,
+    contract_id: &str,
+    rid: Option<String>,
+) -> Result<(), axum::response::Response> {
+    let row: Option<(bool, String)> = sqlx::query_as(
+        r#"SELECT ("archivedAt" IS NOT NULL), COALESCE(status, '') FROM "Contract" WHERE id=$1"#,
+    )
+    .bind(contract_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("校验合同归档状态失败: {}", e), rid.clone()).into_response())?;
+    if let Some((has_archived_at, status)) = row {
+        if has_archived_at || status == "ARCHIVED" {
+            return Err(api_err(StatusCode::BAD_REQUEST, 1400, "关联合同已归档锁定，禁止写入", rid).into_response());
+        }
+    }
+    Ok(())
+}
+
+/// 校验模型上的关键外键（如 contractId）归属当前项目（无 projectId 列时也校验用户对合同所属项目的成员权限），并校验关联合同未归档。
 async fn check_model_fks(
     pool: &PgPool,
     user: &crate::auth::AuthUser,
@@ -220,7 +253,7 @@ async fn check_model_fks(
     }
     let cid_val = body.get("contractId");
     if let Some(pid) = project_id {
-        assert_fk_in_project(pool, "Contract", cid_val, pid, "关联合同", rid).await.map_err(IntoResponse::into_response)?;
+        assert_fk_in_project(pool, "Contract", cid_val, pid, "关联合同", rid.clone()).await.map_err(IntoResponse::into_response)?;
     } else if let Some(cid) = cid_val.and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
         let contract_pid: Option<String> = sqlx::query_scalar(r#"SELECT "projectId" FROM "Contract" WHERE id=$1"#)
             .bind(cid)
@@ -231,27 +264,48 @@ async fn check_model_fks(
             return Err(api_err(StatusCode::BAD_REQUEST, 1001, "关联合同不存在", rid).into_response());
         };
         if !user.is_super_admin {
-            assert_project_member(pool, user, &cpid, rid).await.map_err(IntoResponse::into_response)?;
+            assert_project_member(pool, user, &cpid, rid.clone()).await.map_err(IntoResponse::into_response)?;
+        }
+    }
+    if !allows_archived_contract_child(&m.name) {
+        if let Some(cid) = cid_val.and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            assert_contract_not_archived(pool, cid, rid).await?;
         }
     }
     Ok(())
 }
 
 async fn check_not_archived(pool: &PgPool, m: &ModelMeta, id: &str, rid: Option<String>) -> Result<(), axum::response::Response> {
-    if !has_column(m, "archivedAt") {
-        return Ok(());
+    if m.name == "Contract" {
+        return assert_contract_not_archived(pool, id, rid).await;
     }
-    let archived: Option<bool> = sqlx::query_scalar(&format!(
-        "SELECT (\"archivedAt\" IS NOT NULL) FROM \"{}\" WHERE id=$1",
-        m.name
-    ))
-    .bind(id)
-    .fetch_optional(pool)
-    .await
-    .ok()
-    .flatten();
-    if archived == Some(true) {
-        return Err(api_err(StatusCode::BAD_REQUEST, 1400, "记录已归档锁定，禁止修改或删除", rid).into_response());
+    if has_column(m, "archivedAt") {
+        let archived: Option<bool> = sqlx::query_scalar(&format!(
+            "SELECT (\"archivedAt\" IS NOT NULL) FROM \"{}\" WHERE id=$1",
+            m.name
+        ))
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("校验归档状态失败: {}", e), rid.clone()).into_response())?;
+        if archived == Some(true) {
+            return Err(api_err(StatusCode::BAD_REQUEST, 1400, "记录已归档锁定，禁止修改或删除", rid).into_response());
+        }
+    }
+    if has_column(m, "contractId") && !allows_archived_contract_child(&m.name) {
+        let cid: Option<Option<String>> = sqlx::query_scalar(&format!(
+            "SELECT \"contractId\" FROM \"{}\" WHERE id=$1",
+            m.name
+        ))
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询关联合同失败: {}", e), rid.clone()).into_response())?;
+        if let Some(Some(contract_id)) = cid {
+            if !contract_id.trim().is_empty() {
+                assert_contract_not_archived(pool, &contract_id, rid).await?;
+            }
+        }
     }
     Ok(())
 }
@@ -443,8 +497,16 @@ async fn update_model_row(model_name: &str, edit_perm: &str, state: AppState, he
 
     // 4. 外键归属校验（若修改 contractId，需仍归属原 projectId）
     let target_pid: Option<String> = if has_column(&m, "projectId") {
-        sqlx::query_scalar(&format!("SELECT \"projectId\" FROM \"{}\" WHERE id=$1", m.name))
-            .bind(&id).fetch_optional(pool).await.ok().flatten().flatten()
+        match sqlx::query_scalar::<_, Option<String>>(&format!("SELECT \"projectId\" FROM \"{}\" WHERE id=$1", m.name))
+            .bind(&id)
+            .fetch_optional(pool)
+            .await
+        {
+            Ok(v) => v.flatten(),
+            Err(e) => {
+                return api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询记录所属项目失败: {}", e), rid).into_response();
+            }
+        }
     } else {
         None
     };

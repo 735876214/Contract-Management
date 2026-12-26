@@ -394,7 +394,7 @@ impl LocalStore {
         };
         let now = now_ms();
 
-        sqlx::query(
+        let res = sqlx::query(
             r#"UPDATE asset_ledgers SET
                 date = ?, source_code = ?, category_l1_code = ?, category_focus_code = ?,
                 name = ?, spec = ?, unit = ?, qty = ?, price = ?, total_amount = ?,
@@ -404,7 +404,7 @@ impl LocalStore {
                 remark = ?, turnover_count = ?, original_price = ?, original_total = ?,
                 transfer_out_price = ?, transfer_out_amount = ?,
                 version = version + 1, synced = 0, updated_at = ?
-               WHERE id = ? AND project_id = ?"#,
+               WHERE id = ? AND project_id = ? AND version = ? AND deleted = 0"#,
         )
         .bind(date)
         .bind(source_code)
@@ -436,9 +436,13 @@ impl LocalStore {
         .bind(now)
         .bind(id)
         .bind(project_id)
+        .bind(existing.version)
         .execute(&self.pool)
         .await
         .map_err(db_err)?;
+        if res.rows_affected() == 0 {
+            return Err(DomainError::Conflict("数据已被他人修改，请刷新后重试".into()));
+        }
 
         self.get_asset(project_id, id)
             .await?

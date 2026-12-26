@@ -357,12 +357,13 @@ export function SupplementDraft({ parent, open, onClose, onDone }: Props) {
   };
 
   const handlePreview = async (): Promise<void> => {
-    const id = await ensureContract();
-    if (!id) { message.error('补充协议创建失败'); return; }
-    await persistFormData(id);
-    if (!parent?.templateId) { message.warning('原合同未关联模板，无法预览'); return; }
+    if (saving || creating || previewing || publishing) return;
     setPreviewing(true);
     try {
+      const id = await ensureContract();
+      if (!id) { message.error('补充协议创建失败'); return; }
+      await persistFormData(id);
+      if (!parent?.templateId) { message.warning('原合同未关联模板，无法预览'); return; }
       const res = (await templateApi.generate({ templateId: parent.templateId, contractId: id })) as
         | { html?: string }
         | undefined;
@@ -374,25 +375,31 @@ export function SupplementDraft({ parent, open, onClose, onDone }: Props) {
   };
 
   const handlePublish = async (): Promise<void> => {
-    const id = await ensureContract();
-    if (!id) { message.error('补充协议创建失败'); return; }
-    await persistFormData(id);
-    modal.confirm({
-      title: '发布补充协议',
-      content: '发布后该补充协议将进入「合同查询」列表，状态为待签章，合同类型与内容不可再修改。',
-      okText: '确认发布',
-      cancelText: '再检查一下',
-      onOk: async () => {
-        setPublishing(true);
-        try {
-          await contractApi.publish(id);
-          message.success('补充协议已发布');
-          onDone();
-        } finally {
-          setPublishing(false);
-        }
-      },
-    });
+    if (saving || creating || previewing || publishing) return;
+    setPublishing(true);
+    try {
+      const id = await ensureContract();
+      if (!id) { message.error('补充协议创建失败'); return; }
+      await persistFormData(id);
+      modal.confirm({
+        title: '发布补充协议',
+        content: '发布后该补充协议将进入「合同查询」列表，状态为待签章，合同类型与内容不可再修改。',
+        okText: '确认发布',
+        cancelText: '再检查一下',
+        onOk: async () => {
+          setPublishing(true);
+          try {
+            await contractApi.publish(id);
+            message.success('补充协议已发布');
+            onDone();
+          } finally {
+            setPublishing(false);
+          }
+        },
+      });
+    } finally {
+      setPublishing(false);
+    }
   };
 
   // ---- 空值守卫：parent 为 null（父组件初始状态）时不渲染任何依赖其字段的内容 ----
