@@ -149,6 +149,15 @@ pub fn read_zip_entries(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> 
         return Err("ZIP 中央目录越界".into());
     }
 
+    const MAX_ZIP_ENTRIES: usize = 2048;
+    const MAX_ZIP_ENTRY_BYTES: usize = 32 * 1024 * 1024;
+    const MAX_ZIP_TOTAL_BYTES: usize = 128 * 1024 * 1024;
+
+    if total_entries > MAX_ZIP_ENTRIES {
+        return Err(format!("ZIP 条目数过多 ({} > {})", total_entries, MAX_ZIP_ENTRIES));
+    }
+
+    let mut total_uncompressed: usize = 0;
     let mut out = Vec::with_capacity(total_entries);
     let mut cur = cd_offset;
     for _ in 0..total_entries {
@@ -185,17 +194,29 @@ pub fn read_zip_entries(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> 
             .ok_or_else(|| format!("ZIP 数据区越界: {}", name))?;
 
         let decoded = match method {
-            0 => raw.to_vec(),
+            0 => {
+                if raw.len() > MAX_ZIP_ENTRY_BYTES {
+                    return Err(format!("ZIP 条目 {} 超过单文件解压上限", name));
+                }
+                raw.to_vec()
+            }
             8 => {
-                let mut decoder = DeflateDecoder::new(raw);
+                let mut decoder = DeflateDecoder::new(raw).take((MAX_ZIP_ENTRY_BYTES + 1) as u64);
                 let mut buf = Vec::new();
                 decoder
                     .read_to_end(&mut buf)
                     .map_err(|e| format!("Deflate 解压 {} 失败: {}", name, e))?;
+                if buf.len() > MAX_ZIP_ENTRY_BYTES {
+                    return Err(format!("ZIP 条目 {} 超过单文件解压上限 ({} bytes)", name, MAX_ZIP_ENTRY_BYTES));
+                }
                 buf
             }
             other => return Err(format!("不支持的 ZIP 压缩方式 {}: {}", other, name)),
         };
+        total_uncompressed = total_uncompressed
+            .checked_add(decoded.len())
+            .filter(|&sum| sum <= MAX_ZIP_TOTAL_BYTES)
+            .ok_or_else(|| format!("ZIP 总解压体积超过上限 ({} bytes)", MAX_ZIP_TOTAL_BYTES))?;
         out.push((name, decoded));
     }
 

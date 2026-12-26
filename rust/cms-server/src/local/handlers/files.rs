@@ -267,11 +267,11 @@ pub async fn serve_file(
         }
     }
 
-    let bytes = match tokio::fs::read(&abs).await {
-        Ok(b) => b,
-        Err(_) => return Err(ApiError::not_found("文件不存在或已被清理", rid)),
+    let meta = match tokio::fs::metadata(&abs).await {
+        Ok(m) if m.is_file() => m,
+        _ => return Err(ApiError::not_found("文件不存在或已被清理", rid)),
     };
-    let total = bytes.len();
+    let total = usize::try_from(meta.len()).unwrap_or(usize::MAX);
     let ct = rec
         .as_ref()
         .and_then(|r| r.content_type.clone())
@@ -283,17 +283,15 @@ pub async fn serve_file(
         .unwrap_or_else(|| key.rsplit('/').next().unwrap_or("file").to_string());
 
     let range_header = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
-    let (status, body_bytes, content_range) = if let Some(rh) = range_header {
+    let (status, start, len, content_range) = if let Some(rh) = range_header {
         match parse_byte_range(rh, total) {
-            Ok(Some((start, end))) => {
-                let slice = bytes[start..=end].to_vec();
-                (
-                    StatusCode::PARTIAL_CONTENT,
-                    slice,
-                    Some(format!("bytes {}-{}/{}", start, end, total)),
-                )
-            }
-            Ok(None) => (StatusCode::OK, bytes, None),
+            Ok(Some((start, end))) => (
+                StatusCode::PARTIAL_CONTENT,
+                start,
+                end - start + 1,
+                Some(format!("bytes {}-{}/{}", start, end, total)),
+            ),
+            Ok(None) => (StatusCode::OK, 0, total, None),
             Err(()) => {
                 let mut r416 = Response::new(Body::empty());
                 *r416.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
@@ -312,11 +310,36 @@ pub async fn serve_file(
             }
         }
     } else {
-        (StatusCode::OK, bytes, None)
+        (StatusCode::OK, 0, total, None)
     };
 
-    let mut res = Response::new(Body::from(body_bytes));
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    let mut file = tokio::fs::File::open(&abs)
+        .await
+        .map_err(|_| ApiError::not_found("文件不存在或已被清理", rid.clone()))?;
+    if start > 0 {
+        file.seek(std::io::SeekFrom::Start(start as u64))
+            .await
+            .map_err(|e| ApiError::internal(format!("定位文件偏移失败: {}", e), rid.clone()))?;
+    }
+    let limited = file.take(len as u64);
+    let stream = futures_util::stream::unfold(limited, |mut reader| async move {
+        let mut buf = vec![0u8; 64 * 1024];
+        match reader.read(&mut buf).await {
+            Ok(0) => None,
+            Ok(n) => {
+                buf.truncate(n);
+                Some((Ok::<bytes::Bytes, std::io::Error>(bytes::Bytes::from(buf)), reader))
+            }
+            Err(e) => Some((Err(e), reader)),
+        }
+    });
+
+    let mut res = Response::new(Body::from_stream(stream));
     *res.status_mut() = status;
+    if let Ok(cl) = HeaderValue::from_str(&len.to_string()) {
+        res.headers_mut().insert(header::CONTENT_LENGTH, cl);
+    }
     res.headers_mut().insert(
         header::CONTENT_TYPE,
         HeaderValue::from_str(&ct)

@@ -164,6 +164,84 @@ impl LocalStore {
         Ok(())
     }
 
+    async fn hydrate_daily_relations_batch(&self, list: &mut [DailyReport]) -> DomainResult<()> {
+        if list.is_empty() {
+            return Ok(());
+        }
+        let mut cids: Vec<String> = Vec::new();
+        let mut sids: Vec<String> = Vec::new();
+        for d in list.iter() {
+            if let Some(cid) = &d.contract_id {
+                if !cids.contains(cid) {
+                    cids.push(cid.clone());
+                }
+            }
+            if let Some(sid) = &d.supplier_id {
+                if !sids.contains(sid) {
+                    sids.push(sid.clone());
+                }
+            }
+        }
+        let mut contracts: HashMap<String, Value> = HashMap::new();
+        if !cids.is_empty() {
+            let mut qb = QueryBuilder::<Sqlite>::new(
+                "SELECT id, COALESCE(code, contract_code) AS code, name FROM contracts WHERE deleted = 0 AND id IN (",
+            );
+            let mut sep = qb.separated(", ");
+            for id in &cids {
+                sep.push_bind(id);
+            }
+            sep.push_unseparated(")");
+            let rows = qb.build().fetch_all(&self.pool).await.map_err(db_err)?;
+            for r in rows {
+                let id: String = r.try_get("id").unwrap_or_default();
+                contracts.insert(
+                    id.clone(),
+                    json!({
+                        "id": id,
+                        "code": r.try_get::<Option<String>, _>("code").ok().flatten(),
+                        "name": r.try_get::<String, _>("name").unwrap_or_default(),
+                    }),
+                );
+            }
+        }
+        let mut suppliers: HashMap<String, Value> = HashMap::new();
+        if !sids.is_empty() {
+            let mut qb = QueryBuilder::<Sqlite>::new(
+                "SELECT id, name FROM suppliers WHERE deleted = 0 AND id IN (",
+            );
+            let mut sep = qb.separated(", ");
+            for id in &sids {
+                sep.push_bind(id);
+            }
+            sep.push_unseparated(")");
+            let rows = qb.build().fetch_all(&self.pool).await.map_err(db_err)?;
+            for r in rows {
+                let id: String = r.try_get("id").unwrap_or_default();
+                suppliers.insert(
+                    id.clone(),
+                    json!({
+                        "id": id,
+                        "name": r.try_get::<String, _>("name").unwrap_or_default(),
+                    }),
+                );
+            }
+        }
+        for d in list.iter_mut() {
+            if let Some(cid) = &d.contract_id {
+                if let Some(c) = contracts.get(cid) {
+                    d.contract = Some(c.clone());
+                }
+            }
+            if let Some(sid) = &d.supplier_id {
+                if let Some(s) = suppliers.get(sid) {
+                    d.supplier = Some(s.clone());
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub async fn list_daily_reports(
         &self,
         project_id: &str,
@@ -196,9 +274,7 @@ impl LocalStore {
             .iter()
             .map(row_to_daily_report)
             .collect::<DomainResult<Vec<_>>>()?;
-        for d in &mut list {
-            self.hydrate_daily_relations(d).await?;
-        }
+        self.hydrate_daily_relations_batch(&mut list).await?;
         Ok((list, total))
     }
 

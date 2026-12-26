@@ -299,25 +299,34 @@ impl LocalStore {
             .await
             .map_err(db_err)?;
 
-        let mut list = Vec::with_capacity(rows.len());
-        for r in rows {
-            let task = row_to_proc_task(&r);
-            let tid = task.id.clone();
-            let item_rows = sqlx::query(
-                "SELECT qty, plan_price FROM procurement_total_items WHERE task_id = ? AND deleted = 0",
-            )
-            .bind(&tid)
-            .fetch_all(&self.pool)
-            .await
-            .unwrap_or_default();
-            let mut total_yuan = 0.0_f64;
+        let tasks: Vec<_> = rows.iter().map(row_to_proc_task).collect();
+        let mut total_yuan_by_task: std::collections::HashMap<String, f64> =
+            std::collections::HashMap::new();
+        if !tasks.is_empty() {
+            let mut qb = sqlx::QueryBuilder::new(
+                "SELECT task_id, qty, plan_price FROM procurement_total_items WHERE deleted = 0 AND task_id IN (",
+            );
+            let mut sep = qb.separated(", ");
+            for t in &tasks {
+                sep.push_bind(&t.id);
+            }
+            sep.push_unseparated(")");
+            let item_rows = qb.build().fetch_all(&self.pool).await.unwrap_or_default();
             for ir in item_rows {
+                let tid: String = ir.try_get("task_id").unwrap_or_default();
                 let q: Option<f64> = ir.try_get("qty").ok().flatten();
                 let p: Option<f64> = ir.try_get("plan_price").ok().flatten();
                 if let (Some(qv), Some(pv)) = (q, p) {
-                    total_yuan += calc_mul_decimal(&qv.to_string(), &pv.to_string(), 2).unwrap_or(0.0);
+                    let add = calc_mul_decimal(&qv.to_string(), &pv.to_string(), 2).unwrap_or(0.0);
+                    *total_yuan_by_task.entry(tid).or_insert(0.0) += add;
                 }
             }
+        }
+
+        let mut list = Vec::with_capacity(tasks.len());
+        for task in tasks {
+            let tid = task.id.clone();
+            let total_yuan = total_yuan_by_task.get(&tid).copied().unwrap_or(0.0);
             let est_wan = calc_round2(Some(total_yuan / 10_000.0));
             let mod_val = match module.as_deref() {
                 Some("FRAMEWORK_EXPLANATION") => {

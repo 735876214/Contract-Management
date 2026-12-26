@@ -191,28 +191,47 @@ fn client_ip_of(headers: &HeaderMap) -> String {
         .unwrap_or_else(|| "local".into())
 }
 
-fn check_login_throttle(key: &str) -> bool {
+fn check_login_throttle(key: &str, user_key: &str) -> bool {
     let now = Utc::now().timestamp();
     let window = 15 * 60;
     let mut guard = match login_attempts().lock() {
         Ok(g) => g,
         Err(_) => return true,
     };
-    let entry = guard.entry(key.to_owned()).or_default();
-    entry.retain(|t| now - *t < window);
-    entry.len() < 5
+    if guard.len() > 10_000 {
+        guard.retain(|_, ts| {
+            ts.retain(|t| now - *t < window);
+            !ts.is_empty()
+        });
+    }
+    let ip_ok = {
+        let entry = guard.entry(key.to_owned()).or_default();
+        entry.retain(|t| now - *t < window);
+        entry.len() < 5
+    };
+    let user_ok = {
+        let entry = guard.entry(user_key.to_owned()).or_default();
+        entry.retain(|t| now - *t < window);
+        entry.len() < 15
+    };
+    ip_ok && user_ok
 }
 
-fn record_login_fail(key: &str) {
+fn record_login_fail(key: &str, user_key: &str) {
     let now = Utc::now().timestamp();
     if let Ok(mut g) = login_attempts().lock() {
+        if g.len() > 20_000 {
+            g.clear();
+        }
         g.entry(key.to_owned()).or_default().push(now);
+        g.entry(user_key.to_owned()).or_default().push(now);
     }
 }
 
-fn clear_login_fail(key: &str) {
+fn clear_login_fail(key: &str, user_key: &str) {
     if let Ok(mut g) = login_attempts().lock() {
         g.remove(key);
+        g.remove(user_key);
     }
 }
 
@@ -240,8 +259,9 @@ pub async fn login(
         return Err(api_err(StatusCode::BAD_REQUEST, 1001, "密码不能为空", rid));
     }
     let ip = client_ip_of(&headers);
+    let user_throttle_key = format!("user:{}", username.to_lowercase());
     let throttle_key = format!("{}|{}", username.to_lowercase(), ip);
-    if !check_login_throttle(&throttle_key) {
+    if !check_login_throttle(&throttle_key, &user_throttle_key) {
         if let Ok(pool) = require_pool(&state, rid.clone()).await {
             write_login_log(pool, None, &username, &ip, "THROTTLED").await;
         }
@@ -256,13 +276,13 @@ pub async fn login(
         .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询用户失败: {}", e), rid.clone()))?;
 
     let Some(row) = row else {
-        record_login_fail(&throttle_key);
+        record_login_fail(&throttle_key, &user_throttle_key);
         write_login_log(pool, None, &username, &ip, "FAIL").await;
         return Err(api_err(StatusCode::UNAUTHORIZED, 1401, "用户名或密码错误", rid));
     };
     let hash: String = row.get("password");
     if !bcrypt::verify(&password, &hash).unwrap_or(false) {
-        record_login_fail(&throttle_key);
+        record_login_fail(&throttle_key, &user_throttle_key);
         write_login_log(pool, row.try_get::<String, _>("id").ok().as_deref(), &username, &ip, "FAIL").await;
         return Err(api_err(StatusCode::UNAUTHORIZED, 1401, "用户名或密码错误", rid));
     }
@@ -271,7 +291,7 @@ pub async fn login(
         write_login_log(pool, row.try_get::<String, _>("id").ok().as_deref(), &username, &ip, "DISABLED").await;
         return Err(api_err(StatusCode::UNAUTHORIZED, 1401, "账号已停用", rid));
     }
-    clear_login_fail(&throttle_key);
+    clear_login_fail(&throttle_key, &user_throttle_key);
     let uid: String = row.get("id");
     write_login_log(pool, Some(&uid), &username, &ip, "SUCCESS").await;
     let uname: String = row.get("username");
@@ -284,6 +304,9 @@ pub async fn login(
     let now = Utc::now().naive_utc();
     let _ = sqlx::query(r#"UPDATE "User" SET "lastLoginAt" = $1 WHERE id = $2"#).bind(now).bind(&uid).execute(pool).await;
 
+    let Some(jwt_secret) = state.jwt_secret.as_deref().filter(|s| !s.is_empty()) else {
+        return Err(api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, "JWT_SECRET 未配置", rid));
+    };
     let token = crate::auth::sign_jwt_hs256(
         &crate::auth::JwtClaims {
             sub: uid.clone(),
@@ -291,7 +314,7 @@ pub async fn login(
             tv: Some(tv as i64),
             exp: Some(Utc::now().timestamp() + 7 * 24 * 3600),
         },
-        state.jwt_secret.as_deref().unwrap_or(""),
+        jwt_secret,
     );
 
     let payload = json!({
@@ -370,7 +393,8 @@ pub async fn profile(
     let mut params = Map::new();
     for pr in param_rows {
         let k: String = pr.try_get("key").unwrap_or_default();
-        if k == "ai.apiKey" {
+        let lower = k.to_ascii_lowercase();
+        if lower == "ai.apikey" || lower.contains("secret") || lower.contains("password") || lower.contains("apikey") {
             continue;
         }
         if let Ok(Some(v)) = pr.try_get::<Option<String>, _>("value") {

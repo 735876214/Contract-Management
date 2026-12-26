@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatMoney } from '@/utils/money';
 import { Card, Row, Col, Statistic } from 'antd';
-import ReactECharts from 'echarts-for-react';
+import { EChartBox } from '@/components/EChartBox';
 import { dashboardApi } from '@/api/modules';
 import { useDictStore } from '@/store/dict';
 import { chartPalette } from '@/theme';
@@ -116,22 +116,22 @@ export function Reports() {
       <Row gutter={16}>
         <Col xs={24} lg={12}>
           <Card size="small" title="近12个月结算/付款趋势" style={{ marginBottom: 16 }}>
-            <ReactECharts option={trendOption} style={{ height: 360 }} notMerge />
+            <EChartBox option={trendOption} style={{ height: 360 }} notMerge />
           </Card>
         </Col>
         <Col xs={24} lg={12}>
           <Card size="small" title="合同类型金额分布（按合同链）" style={{ marginBottom: 16 }}>
-            <ReactECharts option={contractTypeOption} style={{ height: 360 }} notMerge />
+            <EChartBox option={contractTypeOption} style={{ height: 360 }} notMerge />
           </Card>
         </Col>
         <Col xs={24} lg={12}>
           <Card size="small" title="发票按类型金额分布" style={{ marginBottom: 16 }}>
-            <ReactECharts option={invoiceByTypeOption} style={{ height: 360 }} notMerge />
+            <EChartBox option={invoiceByTypeOption} style={{ height: 360 }} notMerge />
           </Card>
         </Col>
         <Col xs={24} lg={12}>
           <Card size="small" title="发票状态数量分布">
-            <ReactECharts option={invoiceByStatusOption} style={{ height: 360 }} notMerge />
+            <EChartBox option={invoiceByStatusOption} style={{ height: 360 }} notMerge />
           </Card>
         </Col>
       </Row>

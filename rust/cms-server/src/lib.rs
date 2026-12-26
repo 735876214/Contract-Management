@@ -105,19 +105,32 @@ async fn request_id_middleware(mut req: Request<Body>, next: Next) -> Response {
     }
 }
 
-/// 与 Express 默认行为一致：对非流式响应生成弱 ETag 并移除 `x-powered-by`（ADR-014 兼容契约）。
+/// 与 Express 默认行为一致：对非流式且体积可控的响应生成弱 ETag 并移除 `x-powered-by`（ADR-014 兼容契约）。
 async fn etag_middleware(req: Request<Body>, next: Next) -> Response {
+    use axum::body::HttpBody;
     let mut res = next.run(req).await;
     res.headers_mut().remove("x-powered-by");
     let has_etag = res.headers().contains_key("etag");
     let has_content_range = res.headers().contains_key("content-range");
-    let content_type_is_pdf = res
+    let is_attachment = res.headers().contains_key("content-disposition");
+    let is_streaming_ct = res
         .headers()
         .get("content-type")
         .and_then(|v| v.to_str().ok())
-        .map(|s| s.starts_with("application/pdf"))
+        .map(|s| {
+            s.starts_with("application/pdf")
+                || s.starts_with("text/event-stream")
+                || s.starts_with("application/octet-stream")
+                || s.starts_with("application/zip")
+        })
         .unwrap_or(false);
-    if has_etag || has_content_range || content_type_is_pdf {
+    // 流式 body（无精确长度）或超大响应（> 4 MiB）直接透传，避免整包缓冲到内存
+    let exact_len = res.body().size_hint().exact();
+    let is_unbounded_or_large = match exact_len {
+        None => true,
+        Some(len) => len > 4 * 1024 * 1024,
+    };
+    if has_etag || has_content_range || is_attachment || is_streaming_ct || is_unbounded_or_large {
         return res;
     }
     let (parts, body) = res.into_parts();

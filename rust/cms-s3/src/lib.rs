@@ -19,7 +19,7 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct S3Config {
     pub endpoint: String,
@@ -32,6 +32,20 @@ pub struct S3Config {
     pub prefix: String,
     #[serde(default = "default_true")]
     pub force_path_style: bool,
+}
+
+impl std::fmt::Debug for S3Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("S3Config")
+            .field("endpoint", &self.endpoint)
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("access_key", &self.access_key)
+            .field("secret_key", &"[REDACTED]")
+            .field("prefix", &self.prefix)
+            .field("force_path_style", &self.force_path_style)
+            .finish()
+    }
 }
 
 fn default_region() -> String {
@@ -216,13 +230,39 @@ pub fn parse_list_objects_xml(xml: &str) -> (Vec<S3Object>, Option<String>) {
     (objects, next)
 }
 
+fn is_transient_status(code: u16) -> bool {
+    code == 429 || (500..=599).contains(&code)
+}
+
+async fn send_with_retry<F, Fut>(mut make_req: F) -> Result<reqwest::Response, reqwest::Error>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<reqwest::Response, reqwest::Error>>,
+{
+    let delays_ms = [200u64, 500u64];
+    for (attempt, delay) in delays_ms.iter().enumerate() {
+        match make_req().await {
+            Ok(resp) if !is_transient_status(resp.status().as_u16()) => return Ok(resp),
+            Ok(_resp) if attempt < delays_ms.len() => {
+                tokio::time::sleep(Duration::from_millis(*delay)).await;
+            }
+            Ok(resp) => return Ok(resp),
+            Err(e) if attempt < delays_ms.len() && (e.is_timeout() || e.is_connect()) => {
+                tokio::time::sleep(Duration::from_millis(*delay)).await;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    make_req().await
+}
+
 impl S3Client {
     pub fn new(cfg: S3Config) -> Result<Self, String> {
         let cfg = cfg.normalized();
         cfg.validate()?;
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(120))
+            .read_timeout(Duration::from_secs(60))
             .build()
             .map_err(|e| format!("初始化 HTTP 客户端失败: {}", e))?;
         Ok(Self { cfg, http })
@@ -336,16 +376,17 @@ impl S3Client {
 
     pub async fn head_object(&self, key: &str) -> Result<Option<u64>, String> {
         let (url, canonical_uri, host_header) = self.build_target(Some(key), &[])?;
-        let (payload_hash, auth, amz_date) = self.signed_headers("HEAD", &canonical_uri, &[], &host_header, b"");
-        let resp = self
-            .http
-            .head(&url)
-            .header("x-amz-date", &amz_date)
-            .header("x-amz-content-sha256", &payload_hash)
-            .header("authorization", &auth)
-            .send()
-            .await
-            .map_err(|e| format!("S3 HEAD {} 失败: {}", key, e))?;
+        let resp = send_with_retry(|| {
+            let (payload_hash, auth, amz_date) = self.signed_headers("HEAD", &canonical_uri, &[], &host_header, b"");
+            self.http
+                .head(&url)
+                .header("x-amz-date", amz_date)
+                .header("x-amz-content-sha256", payload_hash)
+                .header("authorization", auth)
+                .send()
+        })
+        .await
+        .map_err(|e| format!("S3 HEAD {} 失败: {}", key, e))?;
         if resp.status().as_u16() == 404 {
             return Ok(None);
         }
@@ -368,20 +409,21 @@ impl S3Client {
         range: Option<(u64, u64)>,
     ) -> Result<Option<(Option<u64>, reqwest::Response)>, String> {
         let (url, canonical_uri, host_header) = self.build_target(Some(key), &[])?;
-        let (payload_hash, auth, amz_date) = self.signed_headers("GET", &canonical_uri, &[], &host_header, b"");
-        let mut req = self
-            .http
-            .get(&url)
-            .header("x-amz-date", &amz_date)
-            .header("x-amz-content-sha256", &payload_hash)
-            .header("authorization", &auth);
-        if let Some((start, end)) = range {
-            req = req.header("range", format!("bytes={}-{}", start, end));
-        }
-        let resp = req
-            .send()
-            .await
-            .map_err(|e| format!("S3 GET {} 失败: {}", key, e))?;
+        let resp = send_with_retry(|| {
+            let (payload_hash, auth, amz_date) = self.signed_headers("GET", &canonical_uri, &[], &host_header, b"");
+            let mut req = self
+                .http
+                .get(&url)
+                .header("x-amz-date", amz_date)
+                .header("x-amz-content-sha256", payload_hash)
+                .header("authorization", auth);
+            if let Some((start, end)) = range {
+                req = req.header("range", format!("bytes={}-{}", start, end));
+            }
+            req.send()
+        })
+        .await
+        .map_err(|e| format!("S3 GET {} 失败: {}", key, e))?;
         if resp.status().as_u16() == 404 {
             return Ok(None);
         }
@@ -409,16 +451,17 @@ impl S3Client {
 
     pub async fn delete_object(&self, key: &str) -> Result<(), String> {
         let (url, canonical_uri, host_header) = self.build_target(Some(key), &[])?;
-        let (payload_hash, auth, amz_date) = self.signed_headers("DELETE", &canonical_uri, &[], &host_header, b"");
-        let resp = self
-            .http
-            .delete(&url)
-            .header("x-amz-date", &amz_date)
-            .header("x-amz-content-sha256", &payload_hash)
-            .header("authorization", &auth)
-            .send()
-            .await
-            .map_err(|e| format!("S3 DELETE {} 失败: {}", key, e))?;
+        let resp = send_with_retry(|| {
+            let (payload_hash, auth, amz_date) = self.signed_headers("DELETE", &canonical_uri, &[], &host_header, b"");
+            self.http
+                .delete(&url)
+                .header("x-amz-date", amz_date)
+                .header("x-amz-content-sha256", payload_hash)
+                .header("authorization", auth)
+                .send()
+        })
+        .await
+        .map_err(|e| format!("S3 DELETE {} 失败: {}", key, e))?;
         if !resp.status().is_success() && resp.status().as_u16() != 404 {
             return Err(format!("S3 DELETE {} 失败: HTTP {}", key, resp.status().as_u16()));
         }
@@ -432,18 +475,19 @@ impl S3Client {
             self.cfg.bucket,
             uri_encode(from_key, false)
         );
-        let (payload_hash, auth, amz_date) = self.signed_headers("PUT", &canonical_uri, &[], &host_header, b"");
-        let resp = self
-            .http
-            .put(&url)
-            .header("x-amz-date", &amz_date)
-            .header("x-amz-content-sha256", &payload_hash)
-            .header("x-amz-copy-source", source)
-            .header("authorization", &auth)
-            .body("")
-            .send()
-            .await
-            .map_err(|e| format!("S3 COPY {} -> {} 失败: {}", from_key, to_key, e))?;
+        let resp = send_with_retry(|| {
+            let (payload_hash, auth, amz_date) = self.signed_headers("PUT", &canonical_uri, &[], &host_header, b"");
+            self.http
+                .put(&url)
+                .header("x-amz-date", amz_date)
+                .header("x-amz-content-sha256", payload_hash)
+                .header("x-amz-copy-source", &source)
+                .header("authorization", auth)
+                .body("")
+                .send()
+        })
+        .await
+        .map_err(|e| format!("S3 COPY {} -> {} 失败: {}", from_key, to_key, e))?;
         if !resp.status().is_success() {
             let status = resp.status().as_u16();
             let text = resp.text().await.unwrap_or_default();
@@ -505,7 +549,7 @@ impl S3Client {
             .await
             .map_err(|e| format!("读取文件大小失败: {}", e))?
             .len();
-        use tokio::io::AsyncReadExt;
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
         let mut hasher = Sha256::new();
         let mut reader = file;
         let mut buf = vec![0u8; 64 * 1024];
@@ -520,10 +564,11 @@ impl S3Client {
             hasher.update(&buf[..n]);
         }
         let payload_hash = hex::encode(hasher.finalize());
-        let file2 = tokio::fs::File::open(file_path)
+        reader
+            .rewind()
             .await
-            .map_err(|e| format!("重新打开待上传文件失败: {}", e))?;
-        let stream = futures_util::stream::try_unfold(file2, |mut f| async move {
+            .map_err(|e| format!("重置待上传文件游标失败: {}", e))?;
+        let stream = futures_util::stream::try_unfold(reader, |mut f| async move {
             use tokio::io::AsyncReadExt;
             let mut buf = vec![0u8; 64 * 1024];
             match f.read(&mut buf).await {

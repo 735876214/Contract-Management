@@ -8,6 +8,7 @@ import dayjs from 'dayjs';
 import { withToken } from '../utils/download';
 import { laborApi } from '@/api/business';
 import { fileApi } from '@/api/auth';
+import { safeHref, sanitizePrintHtml } from '@/utils/sanitizeHtml';
 import { useTable } from '@/hooks/useTable';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
@@ -290,7 +291,8 @@ function LaborAuthList() {
     const html = savedId ? await laborApi.letterHtml(savedId) : preview.html;
     const w = window.open('', '_blank');
     if (!w) return message.warning('浏览器阻止了新窗口，请允许弹窗后重试');
-    w.document.write(html);
+    w.opener = null;
+    w.document.write(sanitizePrintHtml(html));
     w.document.close();
     w.focus();
     setTimeout(() => w.print(), 500);
@@ -489,7 +491,9 @@ function LaborAuthDetailBody({ detail }: { detail: any }) {
           {detail?.idCardBack ? <Image src={detail.idCardBack} width={140} /> : '-'}
         </Descriptions.Item>
         <Descriptions.Item label="签字盖章版委托书">
-          {detail?.signedAuthFile ? <a href={detail.signedAuthFile} target="_blank" rel="noreferrer">查看文件</a> : '-'}
+          {safeHref(detail?.signedAuthFile) ? (
+            <a href={safeHref(detail?.signedAuthFile)} target="_blank" rel="noreferrer">查看文件</a>
+          ) : '-'}
         </Descriptions.Item>
         <Descriptions.Item label="签字部分截图">
           {detail?.signatureScreenshot ? <Image src={detail.signatureScreenshot} width={160} /> : '-'}

@@ -32,6 +32,7 @@ pub async fn apply_intents(
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::POST).await?;
+    require_permission(&auth, &["offline:view", "system:config"], rid.clone())?;
     let pid = require_project_id(
         &state.store,
         &auth,

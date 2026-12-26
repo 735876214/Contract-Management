@@ -38,6 +38,8 @@ function escapeHtml(s: string) {
   return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string);
 }
 
+import { sanitizeHtml } from '@/utils/sanitizeHtml';
+
 /**
  * 导出为 Word 文档（.doc，Word/WPS 可直接打开，无需服务端与第三方库）。
  * 使用 MSO 兼容的 HTML 封装，保留富文本排版与表格。
@@ -52,11 +54,12 @@ export function exportWord(html: string, filename = '合同正文.doc') {
 export function printHtml(html: string, title = '合同正文') {
   const w = window.open('', '_blank');
   if (!w) return;
+  w.opener = null;
   w.document.write(
     `<html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>` +
       '<style>@page{size:A4;margin:20mm 18mm}body{font-family:"宋体",SimSun,serif;font-size:12pt;line-height:1.8}' +
       'table{border-collapse:collapse;width:100%}td,th{border:1px solid #000;padding:6px}p{margin:0 0 8px}</style>' +
-      `</head><body>${html || ''}</body></html>`,
+      `</head><body>${sanitizeHtml(html)}</body></html>`,
   );
   w.document.close();
   w.focus();

@@ -8,6 +8,7 @@ import { DictSelect, DictTag } from '@/components/DictSelect';
 import { usePermission } from '@/hooks/usePermission';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 import { DateField, TextArea } from '@/components/controls';
+import { safeHref } from '@/utils/sanitizeHtml';
 
 /**
  * 合同详情弹窗（只读 + 变更记录 + 新增补充协议向导）。
@@ -230,9 +231,14 @@ function ContractDetailInfo({ detail }: { detail: any }) {
         <Descriptions.Item label="备注" span={size.isNarrow ? 1 : 2}>{detail.remark || '-'}</Descriptions.Item>
         {detail.attachments?.length ? (
           <Descriptions.Item label="附件" span={size.isNarrow ? 1 : 2}>
-            {detail.attachments.map((a: any) => (
-              <Tag key={a.id}><a href={a.url} target="_blank" rel="noreferrer">{a.fileName}</a></Tag>
-            ))}
+            {detail.attachments.map((a: any) => {
+              const href = safeHref(a.url);
+              return (
+                <Tag key={a.id}>
+                  {href ? <a href={href} target="_blank" rel="noreferrer">{a.fileName}</a> : a.fileName}
+                </Tag>
+              );
+            })}
           </Descriptions.Item>
         ) : null}
       </Descriptions>

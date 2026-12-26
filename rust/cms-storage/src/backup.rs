@@ -180,8 +180,9 @@ pub async fn restore_attachments(
         return Err("备份附件清单 SHA-256 与 backup-manifest.json 记录不符，备份包可能已被篡改，拒绝恢复".into());
     }
 
+    let attachments_root = backup_dir.join("attachments");
     for entry in &manifest.attachments {
-        let src = backup_dir.join("attachments").join(&entry.storage_key);
+        let src = crate::attachment::safe_join(&attachments_root, &entry.storage_key)?;
         if !tokio::fs::try_exists(&src).await.unwrap_or(false) {
             return Err(format!("备份包缺失附件文件: {}", entry.storage_key));
         }

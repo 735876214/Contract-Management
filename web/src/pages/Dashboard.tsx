@@ -4,7 +4,7 @@ import { message } from '@/utils/antdStatic';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card, Col, Row, Space, Statistic, List, Tag, Spin } from 'antd';
 import { FileTextOutlined, AccountBookOutlined, WalletOutlined } from '@ant-design/icons';
-import ReactECharts from 'echarts-for-react';
+import { EChartBox } from '@/components/EChartBox';
 import { dashboardApi } from '@/api/modules';
 import { useDictStore } from '@/store/dict';
 import { chartPalette } from '@/theme';
@@ -136,12 +136,12 @@ export function Dashboard() {
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} lg={16}>
           <Card className="cq" ref={trendRef} title="近 12 个月结算 / 付款趋势">
-            <ReactECharts option={trendOption} style={{ height: 300 }} />
+            <EChartBox option={trendOption} style={{ height: 300 }} />
           </Card>
         </Col>
         <Col xs={24} lg={8}>
           <Card className="cq" ref={pieRef} title="合同类型金额分布">
-            <ReactECharts option={typeOption} style={{ height: 300 }} />
+            <EChartBox option={typeOption} style={{ height: 300 }} />
           </Card>
         </Col>
       </Row>

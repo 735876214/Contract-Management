@@ -154,7 +154,7 @@ fn require_pool<'a>(state: &'a AppState, rid: Option<String>) -> Result<&'a PgPo
     state.pool.as_ref().ok_or_else(|| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, "数据库未配置", rid).into_response())
 }
 
-fn find_model_safe(model_name: &str, rid: Option<String>) -> Result<ModelMeta, axum::response::Response> {
+fn find_model_safe(model_name: &str, rid: Option<String>) -> Result<&'static ModelMeta, axum::response::Response> {
     find_model(model_name).ok_or_else(|| {
         api_err(StatusCode::BAD_REQUEST, 1001, format!("不支持的数据模型：{}", model_name), rid).into_response()
     })

@@ -64,7 +64,19 @@ pub fn safe_join(root: &Path, key: &str) -> Result<PathBuf, String> {
     if !is_safe_key(key) {
         return Err(format!("非法存储键: {}", key));
     }
-    Ok(root.join(key))
+    let joined = root.join(key);
+    // 若路径已存在，拒绝符号链接或解析后越出 root 的路径
+    if let Ok(meta) = std::fs::symlink_metadata(&joined) {
+        if meta.file_type().is_symlink() {
+            return Err(format!("拒绝符号链接存储路径: {}", key));
+        }
+        if let (Ok(canon_root), Ok(canon_target)) = (std::fs::canonicalize(root), std::fs::canonicalize(&joined)) {
+            if !canon_target.starts_with(&canon_root) {
+                return Err(format!("存储路径越出根目录: {}", key));
+            }
+        }
+    }
+    Ok(joined)
 }
 
 #[derive(Clone)]
@@ -254,6 +266,9 @@ impl AttachmentStorage for S3Storage {
     }
 
     async fn promote(&self, staging_key: &str, final_key: &str) -> Result<(), String> {
+        if !is_safe_key(staging_key) || !is_safe_key(final_key) {
+            return Err("非法 S3 存储键".into());
+        }
         self.client.copy_object(staging_key, final_key).await?;
         self.client.delete_object(staging_key).await?;
         Ok(())

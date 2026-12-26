@@ -1275,6 +1275,24 @@ impl LocalStore {
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS idx_pn_task ON procurement_notices(task_id);
+                CREATE INDEX IF NOT EXISTS idx_prr_task ON procurement_result_reports(task_id);
+                CREATE INDEX IF NOT EXISTS idx_ppc_task ON procurement_price_compares(task_id);
+                CREATE INDEX IF NOT EXISTS idx_pd_task ON procurement_documents(task_id);
+                CREATE INDEX IF NOT EXISTS idx_pb_task ON procurement_bidders(task_id);
+                CREATE INDEX IF NOT EXISTS idx_pe_task ON procurement_evaluations(task_id);
+                CREATE INDEX IF NOT EXISTS idx_fe_task ON framework_explanations(task_id);
+                CREATE INDEX IF NOT EXISTS idx_pmm_task ON pre_meeting_minutes(task_id);
+                CREATE INDEX IF NOT EXISTS idx_dr_proj ON daily_reports(project_id, deleted);
+                CREATE INDEX IF NOT EXISTS idx_dr_contract ON daily_reports(contract_id);
+                CREATE INDEX IF NOT EXISTS idx_ro_proj ON receipt_orders(project_id, deleted);
+                CREATE INDEX IF NOT EXISTS idx_ro_mat_contract ON receipt_orders(material_contract_id);
+                CREATE INDEX IF NOT EXISTS idx_sett_proj ON settlements(project_id, deleted);
+                CREATE INDEX IF NOT EXISTS idx_sett_contract ON settlements(contract_id);
+                CREATE INDEX IF NOT EXISTS idx_pay_proj ON payment_records(project_id, deleted);
+                CREATE INDEX IF NOT EXISTS idx_pay_contract ON payment_records(contract_id);
+                CREATE INDEX IF NOT EXISTS idx_inv_proj ON invoices(project_id, deleted);
+                CREATE INDEX IF NOT EXISTS idx_inv_contract ON invoices(contract_id);
                 "#,
             )
             .await

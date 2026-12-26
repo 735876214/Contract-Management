@@ -120,6 +120,8 @@ impl Outbox {
     }
 
     fn init(&self) -> rusqlite::Result<()> {
+        let _ = self.conn.busy_timeout(std::time::Duration::from_millis(5000));
+        let _ = self.conn.pragma_update(None, "journal_mode", "WAL");
         self.conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS outbox_intent (
                 id TEXT PRIMARY KEY,

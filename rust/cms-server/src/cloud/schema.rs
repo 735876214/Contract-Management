@@ -16,20 +16,21 @@ pub struct ColumnMeta {
     pub has_default: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct ModelMeta {
     pub name: String,
     pub columns: Vec<ColumnMeta>,
 }
 
 static MODELS_JSON: &str = include_str!("prisma-models.json");
+static MODELS_CACHE: std::sync::OnceLock<Vec<ModelMeta>> = std::sync::OnceLock::new();
 
-pub fn all_models() -> Vec<ModelMeta> {
-    serde_json::from_str(MODELS_JSON).unwrap_or_default()
+pub fn all_models() -> &'static [ModelMeta] {
+    MODELS_CACHE.get_or_init(|| serde_json::from_str(MODELS_JSON).unwrap_or_default())
 }
 
-pub fn find_model(name: &str) -> Option<ModelMeta> {
-    all_models().into_iter().find(|m| m.name == name)
+pub fn find_model(name: &str) -> Option<&'static ModelMeta> {
+    all_models().iter().find(|m| m.name == name)
 }
 
 pub fn has_column(m: &ModelMeta, field: &str) -> bool {

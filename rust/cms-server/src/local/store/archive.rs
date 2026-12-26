@@ -1248,7 +1248,11 @@ impl LocalStore {
             let bytes_opt = if let Some(ref kind) = e.generated_kind {
                 self.render_generated_archive_xlsx(project_id, kind).await.ok()
             } else if let Some(ref sk) = e.storage_key {
-                safe_join(&self.files_dir, sk).and_then(|p| std::fs::read(p).ok())
+                if let Some(p) = safe_join(&self.files_dir, sk) {
+                    tokio::fs::read(p).await.ok()
+                } else {
+                    None
+                }
             } else {
                 None
             };

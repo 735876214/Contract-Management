@@ -435,9 +435,8 @@ export function RichTextEditor({
     const walk = (node: Node) => {
       if (node.nodeType === Node.TEXT_NODE) {
         if (node.textContent && re.test(node.textContent)) {
-          const span = document.createElement('span');
-          span.innerHTML = node.textContent.replace(re, replaceText);
-          node.parentNode?.replaceChild(span, node);
+          re.lastIndex = 0;
+          node.textContent = node.textContent.replace(re, () => replaceText);
         }
       } else {
         node.childNodes.forEach((c) => walk(c));

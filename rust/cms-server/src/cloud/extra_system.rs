@@ -425,7 +425,13 @@ pub async fn list_params(
     let pool = require_pool(&state, rid.clone())?;
     let user = authenticate(Some(pool), state.jwt_secret.as_deref(), &headers, &Method::GET).await?;
     require_perm(&user, &["system:config"], pool, "查看系统参数", rid.clone()).await?;
-    let rows = sqlx::query(r#"SELECT id, key, value, remark, "updatedAt" FROM "SysParam" WHERE key <> 'ai.apiKey' ORDER BY key ASC"#)
+    let rows = sqlx::query(
+        r#"SELECT id, key, value, remark, "updatedAt" FROM "SysParam"
+           WHERE lower(key) NOT IN ('ai.apikey', 's3.secretkey', 's3_secret')
+             AND lower(key) NOT LIKE '%secret%'
+             AND lower(key) NOT LIKE '%password%'
+           ORDER BY key ASC"#,
+    )
         .fetch_all(pool).await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询参数失败: {}", e), rid.clone()))?;
     let list: Vec<Value> = rows.iter().map(|r| json!({
         "id": r.get::<String, _>("id"),
@@ -451,7 +457,10 @@ pub async fn save_params(
     };
     for item in arr {
         let Some(key) = item.get("key").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else { continue };
-        if key == "ai.apiKey" { continue; } // 敏感参数不允许批量覆盖
+        let lower = key.to_ascii_lowercase();
+        if lower == "ai.apikey" || lower.contains("secret") || lower.contains("password") || lower.contains("apikey") {
+            continue;
+        } // 敏感参数不允许批量覆盖
         let value = item.get("value").and_then(|v| v.as_str()).unwrap_or("");
         sqlx::query(
             r#"INSERT INTO "SysParam" (id, key, value, "createdAt", "updatedAt") VALUES ($1, $2, $3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
