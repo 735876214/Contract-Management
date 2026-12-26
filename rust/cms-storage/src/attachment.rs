@@ -337,6 +337,7 @@ impl AttachmentStorage for S3Storage {
             .await?
             .into_iter()
             .map(|o| self.client.strip_prefix(&o.key).to_string())
+            .filter(|k| !k.is_empty() && !k.starts_with(".staging/"))
             .collect())
     }
 

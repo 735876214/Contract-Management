@@ -710,14 +710,23 @@ fn parse_workbook_sheets(wb_xml: &str, rels_xml: Option<&str>) -> Vec<(String, S
             let Some(end) = rels[abs..].find('>') else { break };
             let tag = &rels[abs..abs + end + 1];
             if let (Some(id), Some(target)) = (extract_attr(tag, "Id"), extract_attr(tag, "Target")) {
-                let mut norm = target.trim().trim_start_matches('/');
-                while let Some(rest) = norm.strip_prefix("./") {
-                    norm = rest;
+                let normalized = target.trim().replace('\\', "/");
+                let mut norm = normalized.as_str();
+                loop {
+                    if let Some(rest) = norm.strip_prefix('/') {
+                        norm = rest;
+                    } else if let Some(rest) = norm.strip_prefix("./") {
+                        norm = rest;
+                    } else if let Some(rest) = norm.strip_prefix("../") {
+                        norm = rest;
+                    } else {
+                        break;
+                    }
                 }
                 let full = if norm.to_ascii_lowercase().starts_with("xl/") {
                     norm.to_string()
                 } else {
-                    format!("xl/{}", norm.trim_start_matches("../"))
+                    format!("xl/{}", norm)
                 };
                 rid_to_target.insert(id, full);
             }
@@ -1775,5 +1784,14 @@ mod tests {
             .map(|(_, d)| String::from_utf8_lossy(d).to_string())
             .unwrap();
         assert!(sheet.contains("示范项目 - {{missingKey}}"));
+    }
+
+    #[test]
+    fn parse_workbook_sheets_handles_parent_dir_and_mixed_case() {
+        let wb = r#"<workbook><sheets><sheet name="S1" r:id="rId1"/><sheet name="S2" r:id="rId2"/></sheets></workbook>"#;
+        let rels = r#"<Relationships><Relationship Id="rId1" Target="../xl/worksheets/sheet1.xml"/><Relationship Id="rId2" Target="./../XL/worksheets/sheet2.xml"/></Relationships>"#;
+        let sheets = parse_workbook_sheets(wb, Some(rels));
+        assert_eq!(sheets[0], ("S1".to_string(), "xl/worksheets/sheet1.xml".to_string()));
+        assert_eq!(sheets[1], ("S2".to_string(), "XL/worksheets/sheet2.xml".to_string()));
     }
 }

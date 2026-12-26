@@ -249,7 +249,7 @@ async fn run() -> Result<bool, String> {
                     let rep = meta.verify(storage.as_ref(), false).await?;
                     let mut imported = 0usize;
                     for k in rep.orphan_objects {
-                        if k.starts_with(".staging/") {
+                        if k.is_empty() || k.starts_with(".staging/") {
                             continue;
                         }
                         let size = storage.size(&k).await?.unwrap_or(0);
@@ -267,8 +267,9 @@ async fn run() -> Result<bool, String> {
                             None,
                             Some(&k),
                             None,
-                        ).await.is_ok() {
-                            let _ = meta.mark_committed_by_key(&k).await;
+                        ).await.is_ok()
+                            && meta.mark_committed_by_key(&k).await.is_ok()
+                        {
                             imported += 1;
                         }
                     }

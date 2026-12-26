@@ -291,15 +291,25 @@ impl CmsClient {
             let mut stream = res.bytes_stream();
             let mut total = 0u64;
             use futures_util::StreamExt;
-            while let Some(chunk) = stream.next().await {
-                let c = chunk.map_err(|e| CmsApiError { code: 1500, message: format!("读取下载流失败：{}", e) })?;
-                file.write_all(&c).await.map_err(|e| CmsApiError { code: 1500, message: format!("写盘失败：{}", e) })?;
-                total += c.len() as u64;
-            }
-            file.flush().await.map_err(|e| CmsApiError { code: 1500, message: format!("flush 失败：{}", e) })?;
+            let write_res: Result<(), CmsApiError> = async {
+                while let Some(chunk) = stream.next().await {
+                    let c = chunk.map_err(|e| CmsApiError { code: 1500, message: format!("读取下载流失败：{}", e) })?;
+                    file.write_all(&c).await.map_err(|e| CmsApiError { code: 1500, message: format!("写盘失败：{}", e) })?;
+                    total += c.len() as u64;
+                }
+                file.flush().await.map_err(|e| CmsApiError { code: 1500, message: format!("flush 失败：{}", e) })?;
+                Ok(())
+            }.await;
             drop(file);
+            if let Err(e) = write_res {
+                let _ = tokio::fs::remove_file(&tmp_target).await;
+                return Err(e);
+            }
             let _ = tokio::fs::remove_file(&target).await;
-            tokio::fs::rename(&tmp_target, &target).await.map_err(|e| CmsApiError { code: 1500, message: format!("落盘改名失败：{}", e) })?;
+            if let Err(e) = tokio::fs::rename(&tmp_target, &target).await {
+                let _ = tokio::fs::remove_file(&tmp_target).await;
+                return Err(CmsApiError { code: 1500, message: format!("落盘改名失败：{}", e) });
+            }
             return Ok(json!({
                 "filePath": target.to_string_lossy(),
                 "bytes": total,

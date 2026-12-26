@@ -172,10 +172,10 @@ fn outbox_retry(state: State<'_, AppState>, id: String) -> Result<(), String> {
 /// 打开 outbox：优先环境变量 CMS_OUTBOX_PATH（测试/便携），否则 app data 目录下 cms-outbox.db。
 fn open_outbox(app: &tauri::App, platform: &dyn PlatformAdapter) -> Result<Outbox, io::Error> {
     if let Ok(p) = std::env::var("CMS_OUTBOX_PATH") {
-        if !p.trim().is_empty() {
-            if let Ok(ob) = Outbox::open(&p) {
-                return Ok(ob);
-            }
+        let p = p.trim();
+        if !p.is_empty() {
+            return Outbox::open(p)
+                .map_err(|e| io_err(format!("无法打开 CMS_OUTBOX_PATH 指定的离线队列库: {}", e)));
         }
     }
     let dir = app

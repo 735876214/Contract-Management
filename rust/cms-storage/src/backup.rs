@@ -191,6 +191,7 @@ pub async fn restore_attachments(
             return Err(format!("备份包内附件 checksum 不匹配: {}", entry.storage_key));
         }
         let staging = format!(".staging/restore-{}", uuid::Uuid::new_v4().simple());
+        let final_sha = if entry.sha256.is_empty() { sha.as_str() } else { entry.sha256.as_str() };
         storage.stage_from_file(&staging, &src).await?;
         let row_id = uuid::Uuid::new_v4().to_string();
         if let Err(e) = meta
@@ -200,7 +201,7 @@ pub async fn restore_attachments(
                 &staging,
                 storage.driver_name(),
                 entry.size_bytes,
-                &entry.sha256,
+                final_sha,
                 None,
                 None,
                 None,
@@ -217,7 +218,7 @@ pub async fn restore_attachments(
             let _ = storage.delete(&staging).await;
             return Err(e);
         }
-        meta.mark_restored_committed(&entry.storage_key, entry.size_bytes, &entry.sha256)
+        meta.mark_restored_committed(&entry.storage_key, entry.size_bytes, final_sha)
             .await?;
     }
 

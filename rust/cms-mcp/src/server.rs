@@ -181,17 +181,14 @@ fn is_initialize(val: &Value) -> bool {
 }
 
 fn is_allowed_loopback_origin(origin: &str) -> bool {
-    let o = origin.trim();
-    if o.to_ascii_lowercase().starts_with("app://") {
-        return true;
-    }
-    let Ok(parsed) = url::Url::parse(o) else {
+    let Ok(parsed) = url::Url::parse(origin.trim()) else {
         return false;
     };
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return false;
+    match parsed.scheme() {
+        "http" | "https" => matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")),
+        "app" => matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "tauri.localhost") | None),
+        _ => false,
     }
-    matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
 }
 
 async fn mcp_http_handler(
@@ -341,6 +338,7 @@ mod tests {
         assert!(is_allowed_loopback_origin("https://127.0.0.1:8080"));
         assert!(is_allowed_loopback_origin("http://[::1]:3000"));
         assert!(is_allowed_loopback_origin("app://localhost"));
+        assert!(!is_allowed_loopback_origin("app://evil.com"));
         assert!(!is_allowed_loopback_origin("http://localhost.evil.com"));
         assert!(!is_allowed_loopback_origin("http://127.0.0.1.evil.com"));
         assert!(!is_allowed_loopback_origin("https://evil.com"));

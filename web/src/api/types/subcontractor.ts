@@ -1,5 +1,5 @@
 /**
- * 分包商库（主数据）域（`subcontractorApi` 在 modules.ts 的那一份）。
+ * 分包商库（主数据）域（`subcontractorApi` 在 business.ts 的那一份）。
  * 真理源：`server/src/modules/subcontractor/subcontractor.service.ts`。
  *
  * 无金额字段——全是字符串 / Int。列表项额外带 `ledgerCount`（引用它的分包授权台账条数）。

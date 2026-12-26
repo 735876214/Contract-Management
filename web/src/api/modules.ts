@@ -58,12 +58,6 @@ import type {
   RepaymentSuggestCode,
 } from './types/repayment';
 import type {
-  SubcontractorListParams,
-  SubcontractorListResponse,
-  SubcontractorOption,
-  SubcontractorRow,
-} from './types/subcontractor';
-import type {
   FinalSettlementListParams,
   FinalSettlementListResponse,
   FinalSettlementRow,

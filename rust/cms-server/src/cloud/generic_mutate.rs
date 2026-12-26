@@ -664,6 +664,18 @@ async fn delete_model_row(model_name: &str, edit_perm: &str, state: AppState, he
     ok_resp(StatusCode::OK, payload, rid)
 }
 
+fn parse_optional_f64(v: &Value) -> Result<Option<f64>, &'static str> {
+    if v.is_null() || v.as_str().map(|s| s.trim().is_empty()).unwrap_or(false) {
+        return Ok(None);
+    }
+    let f = v
+        .as_f64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+        .filter(|x| x.is_finite())
+        .ok_or("需为有效数值")?;
+    Ok(Some(f))
+}
+
 /// 项目更新（专用入口，先校验目标项目成员身份，禁止改 code 冲突和越权）。
 pub async fn update_project_safe(
     pool: &PgPool,
@@ -707,10 +719,14 @@ pub async fn update_project_safe(
             pushed += 1;
         }
     }
-    if let Some(v) = body.get("selfContractAmount").and_then(|v| v.as_f64()) {
+    if let Some(v) = body.get("selfContractAmount") {
+        let parsed = match parse_optional_f64(v) {
+            Ok(val) => val,
+            Err(msg) => return api_err(StatusCode::BAD_REQUEST, 1001, format!("字段 selfContractAmount {}", msg), rid).into_response(),
+        };
         if pushed > 0 { qb.push(", "); }
         qb.push(r#""selfContractAmount" = "#);
-        qb.push_bind(v);
+        qb.push_bind(parsed);
         pushed += 1;
     }
     if pushed > 0 { qb.push(", "); }
@@ -727,7 +743,8 @@ pub async fn update_project_safe(
             }
             ok_resp(StatusCode::OK, json!({"id": id}), rid)
         }
-        _ => api_err(StatusCode::CONFLICT, 40900, "数据已被其他用户修改，请刷新后重试", rid).into_response(),
+        Ok(_) => api_err(StatusCode::CONFLICT, 40900, "数据已被其他用户修改，请刷新后重试", rid).into_response(),
+        Err(e) => api_err(StatusCode::BAD_REQUEST, 1001, sanitize_db_err(&e), rid).into_response(),
     }
 }
 
@@ -749,5 +766,10 @@ mod tests {
         assert!(bind_value(sqlx::QueryBuilder::new("SELECT "), &opt_int, &json!("42")).is_ok());
         assert!(bind_value(sqlx::QueryBuilder::new("SELECT "), &req_int, &json!("")).is_err());
         assert!(bind_value(sqlx::QueryBuilder::new("SELECT "), &opt_int, &json!("abc")).is_err());
+
+        assert_eq!(parse_optional_f64(&json!(null)).unwrap(), None);
+        assert_eq!(parse_optional_f64(&json!("")).unwrap(), None);
+        assert_eq!(parse_optional_f64(&json!(" 123.45 ")).unwrap(), Some(123.45));
+        assert!(parse_optional_f64(&json!("NaN")).is_err());
     }
 }
