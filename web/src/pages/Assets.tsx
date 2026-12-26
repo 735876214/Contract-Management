@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatNumber } from '@/utils/money';
+import { calcAmount } from '@/utils/calcWasm';
 import { formatAmount } from '@/utils/money';
 import { formatMoney } from '@/utils/money';
 import { withToken } from '../utils/download';
@@ -271,8 +272,7 @@ function AssetForm({
   const [statusQty, setStatusQty] = useState<Record<string, number>>({});
   const derived = useMemo(() => {
     const q = Number(qtyV);
-    const p = Number(priceV);
-    const total = qtyV != null && priceV != null ? q * p : null;
+    const total = qtyV != null && priceV != null ? calcAmount(qtyV, priceV, 2) : null;
     const statusTotal = Object.values(statusQty).reduce((s, n) => s + (Number(n) || 0), 0);
     return {
       total: total != null ? total.toFixed(2) : null,

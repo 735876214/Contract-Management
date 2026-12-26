@@ -234,7 +234,15 @@ pub async fn get_claim_state(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
     let rid = request_id_from_headers(&headers);
-    let _auth = authenticate_local(&state.store, &headers, &Method::GET).await?;
+    let auth = authenticate_local(&state.store, &headers, &Method::GET).await?;
+    let pid = require_project_id(
+        &state.store,
+        &auth,
+        &headers,
+        query.get("projectId").map(|s| s.as_str()),
+        rid.clone(),
+    )
+    .await?;
     let et = query
         .get("entityType")
         .map(|s| s.trim())
@@ -250,6 +258,11 @@ pub async fn get_claim_state(
         .get_claim_state(et, eid)
         .await
         .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
+    if let Some(ref c) = claim {
+        if c.project_id != pid {
+            return Err(ApiError::forbidden("无权访问其他项目的编辑锁", rid));
+        }
+    }
     Ok(Json(ApiResponse::ok_with_request_id(json!(claim), rid)))
 }
 
@@ -290,7 +303,8 @@ pub async fn purge_expired_claims(
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
     let rid = request_id_from_headers(&headers);
-    let _auth = authenticate_local(&state.store, &headers, &Method::POST).await?;
+    let auth = authenticate_local(&state.store, &headers, &Method::POST).await?;
+    require_permission(&auth, &["offline:view", "system:config"], rid.clone())?;
     let res = state
         .store
         .purge_expired_claims()

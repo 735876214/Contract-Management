@@ -55,11 +55,11 @@ impl LocalStore {
             .collect();
 
         let mut dmap: HashMap<String, Vec<RepaymentDetail>> = HashMap::new();
-        {
+        for chunk in ids.chunks(500) {
             let mut q: QueryBuilder<'_, Sqlite> =
                 QueryBuilder::new("SELECT * FROM repayment_details WHERE agreement_id IN (");
             let mut sep = q.separated(", ");
-            for id in &ids {
+            for id in chunk {
                 sep.push_bind(id);
             }
             sep.push_unseparated(") ORDER BY period ASC, created_at ASC");
@@ -71,12 +71,12 @@ impl LocalStore {
         }
 
         let mut smap: HashMap<String, Value> = HashMap::new();
-        if !supplier_ids.is_empty() {
+        for chunk in supplier_ids.chunks(500) {
             let mut q: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
                 "SELECT id, name, contact_name, contact_phone FROM suppliers WHERE id IN (",
             );
             let mut sep = q.separated(", ");
-            for id in &supplier_ids {
+            for id in chunk {
                 sep.push_bind(id);
             }
             sep.push_unseparated(")");
@@ -96,12 +96,12 @@ impl LocalStore {
         }
 
         let mut cmap: HashMap<String, Value> = HashMap::new();
-        if !contract_ids.is_empty() {
+        for chunk in contract_ids.chunks(500) {
             let mut q: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
                 "SELECT id, COALESCE(code, contract_code) AS code, name FROM contracts WHERE id IN (",
             );
             let mut sep = q.separated(", ");
-            for id in &contract_ids {
+            for id in chunk {
                 sep.push_bind(id);
             }
             sep.push_unseparated(")");

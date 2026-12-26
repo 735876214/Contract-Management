@@ -60,7 +60,34 @@ pub fn json_to_string(v: &serde_json::Value) -> Option<String> {
 
 /// 分页参数解析（对齐 NestJS `paginate`）。
 pub fn paginate(q: &HashMap<String, String>) -> (i64, i64, i64) {
-    let page = q.get("page").and_then(|s| s.parse::<f64>().ok()).filter(|v| *v >= 1.0).map(|v| v.floor() as i64).unwrap_or(1);
-    let ps = q.get("pageSize").and_then(|s| s.parse::<f64>().ok()).filter(|v| *v > 0.0).map(|v| (v.floor() as i64).min(500)).unwrap_or(20);
-    (page, ps, (page - 1) * ps)
+    let page = q
+        .get("page")
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v >= 1.0)
+        .map(|v| (v.floor().min(1_000_000.0)) as i64)
+        .unwrap_or(1);
+    let ps = q
+        .get("pageSize")
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(|v| (v.floor().min(500.0) as i64).max(1))
+        .unwrap_or(20);
+    (page, ps, page.saturating_sub(1).saturating_mul(ps))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paginate_clamps_non_finite_and_zero_page_size() {
+        let mut q = HashMap::new();
+        q.insert("page".into(), "inf".into());
+        q.insert("pageSize".into(), "0.5".into());
+        assert_eq!(paginate(&q), (1, 1, 0));
+
+        q.insert("page".into(), "1e20".into());
+        q.insert("pageSize".into(), "9999".into());
+        assert_eq!(paginate(&q), (1_000_000, 500, 499_999_500));
+    }
 }

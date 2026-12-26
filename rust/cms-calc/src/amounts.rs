@@ -67,26 +67,23 @@ fn decimal_of(value: &str) -> Option<DecimalParts> {
     );
     let mut mantissa = BigInt::parse_bytes(digits_str.as_bytes(), 10)
         .unwrap_or_else(|| BigInt::zero());
-    let mut scale: i64 = frac_part.len() as i64 - exp;
-    if scale < 0 {
-        // mantissa *= 10^(-scale)
-        let pow = pow10((-scale) as u32);
-        mantissa *= pow;
-        scale = 0;
-    }
     if mantissa.is_zero() {
         return Some(DecimalParts { sign: 1, mantissa: BigInt::zero(), scale: 0 });
     }
-    Some(DecimalParts { sign, mantissa, scale })
-}
-
-fn pow10(n: u32) -> BigInt {
-    let mut r = BigInt::from(1);
-    let ten = BigInt::from(10);
-    for _ in 0..n {
-        r *= &ten;
+    if exp.abs() > 400 {
+        return None;
     }
-    r
+    let mut scale: i64 = (frac_part.len() as i64).saturating_sub(exp);
+    if scale.abs() > 400 {
+        return None;
+    }
+    if scale < 0 {
+        // mantissa *= 10^(-scale)
+        let pow = BigInt::from(10u8).pow((-scale) as u32);
+        mantissa *= pow;
+        scale = 0;
+    }
+    Some(DecimalParts { sign, mantissa, scale })
 }
 
 /// mulDecimal：精确乘积，返回 number（None = JS null）。
@@ -99,6 +96,9 @@ pub fn mul_decimal(a: &str, b: &str, digits: i32) -> Option<f64> {
     }
     let d = digits.max(0).min(10);
     let total_scale = aa.scale + bb.scale;
+    if total_scale.abs() > 800 {
+        return None;
+    }
     let mut s = product.to_string();
     if total_scale > 0 {
         let ts = total_scale as usize;
@@ -208,5 +208,13 @@ mod tests {
     fn sum_rounded_cases() {
         assert_eq!(sum_rounded(&[0.1, 0.2, 0.3], 2), 0.6);
         assert_eq!(sum_rounded(&[1.0, 0.0, 2.0], 2), 3.0);
+    }
+
+    #[test]
+    fn extreme_exponent_does_not_oom() {
+        assert_eq!(mul_decimal("1e1000000000", "2", 2), None);
+        assert_eq!(mul_decimal("1e-1000000000", "2", 2), None);
+        assert_eq!(mul_decimal("0e1000000000", "2", 2), Some(0.0));
+        assert_eq!(calc_amount("1e1000000000", "2", 2), 0.0);
     }
 }

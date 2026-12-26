@@ -167,9 +167,25 @@ async fn list_model_rows(
             }
         }
         if let Some(st) = query.get("status").filter(|s| !s.is_empty()) {
-            if has_column(&m, "status") {
+            if let Some(col) = m.columns.iter().find(|c| c.field == "status") {
                 qb.push(r#" AND t."status" = "#);
-                qb.push_bind(st.clone());
+                match col.ty.as_str() {
+                    "Int" => {
+                        let parsed = st.trim().parse::<i32>().map_err(|_| {
+                            ApiError::bad_request("status 参数须为整数", rid.clone())
+                        })?;
+                        qb.push_bind(parsed);
+                    }
+                    "BigInt" => {
+                        let parsed = st.trim().parse::<i64>().map_err(|_| {
+                            ApiError::bad_request("status 参数须为整数", rid.clone())
+                        })?;
+                        qb.push_bind(parsed);
+                    }
+                    _ => {
+                        qb.push_bind(st.clone());
+                    }
+                }
             }
         }
     }

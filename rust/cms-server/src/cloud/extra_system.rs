@@ -195,6 +195,7 @@ pub async fn update_user(
     assert_can_operate_user(pool, &user, &id, rid.clone()).await?;
 
     let new_status = body.get("status").and_then(|v| v.as_i64()).map(|n| n as i32);
+    let mut tx = pool.begin().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("开启事务失败: {}", e), rid.clone()))?;
     let updated = sqlx::query(
         r#"UPDATE "User" SET
               username = COALESCE(NULLIF(TRIM($2), ''), username),
@@ -212,19 +213,27 @@ pub async fn update_user(
     .bind(body.get("phone").and_then(|v| v.as_str()))
     .bind(body.get("email").and_then(|v| v.as_str()))
     .bind(new_status)
-    .fetch_optional(pool).await
+    .fetch_optional(&mut *tx).await
     .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("更新用户失败: {}", e), rid.clone()))?
     .ok_or_else(|| api_err(StatusCode::NOT_FOUND, 1404, "用户不存在", rid.clone()))?;
 
     if let Some(arr) = body.get("roleIds").and_then(|v| v.as_array()) {
         let role_ids: Vec<String> = arr.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect();
         assert_no_super_role_grant(pool, &role_ids, rid.clone()).await?;
-        sqlx::query(r#"DELETE FROM "UserRole" WHERE "userId"=$1"#).bind(&id).execute(pool).await.ok();
+        sqlx::query(r#"DELETE FROM "UserRole" WHERE "userId"=$1"#)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("更新用户角色失败: {}", e), rid.clone()))?;
         for r in &role_ids {
             sqlx::query(r#"INSERT INTO "UserRole" (id, "userId", "roleId") SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM "UserRole" WHERE "userId"=$2 AND "roleId"=$3)"#)
-                .bind(Uuid::new_v4().to_string()).bind(&id).bind(r).execute(pool).await.ok();
+                .bind(Uuid::new_v4().to_string()).bind(&id).bind(r)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("分配角色失败: {}", e), rid.clone()))?;
         }
     }
+    tx.commit().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("提交事务失败: {}", e), rid.clone()))?;
     write_operation_log(pool, Some(&user), "系统管理", "修改用户", "PUT", &format!("/api/system/users/{}", id), None, None, rid.clone(), true, None).await;
     Ok(ok(user_row_json(&updated), StatusCode::OK, rid))
 }
@@ -462,7 +471,11 @@ pub async fn save_params(
         if lower == "ai.apikey" || lower.contains("secret") || lower.contains("password") || lower.contains("apikey") {
             continue;
         } // 敏感参数不允许批量覆盖
-        let value = item.get("value").and_then(|v| v.as_str()).unwrap_or("");
+        let value = match item.get("value") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Null) | None => String::new(),
+            Some(other) => other.to_string(),
+        };
         sqlx::query(
             r#"INSERT INTO "SysParam" (id, key, value, "createdAt", "updatedAt") VALUES ($1, $2, $3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, "updatedAt" = CURRENT_TIMESTAMP"#,

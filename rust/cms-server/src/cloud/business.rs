@@ -215,8 +215,7 @@ pub async fn create_supplier(
     }
     let scope: String = sqlx::query_scalar(r#"SELECT value FROM "SysParam" WHERE key='supplier.share.scope'"#)
         .fetch_optional(pool).await.ok().flatten().unwrap_or_else(|| "GLOBAL".into());
-    let pid = headers.get("x-project-id").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
-    let owner_pid = if scope == "PROJECT" { pid } else { None };
+    let owner_pid = if scope == "PROJECT" { Some(_pid_ctx) } else { None };
 
     let id = uuid::Uuid::new_v4().to_string();
     let now = Utc::now().naive_utc();
@@ -365,12 +364,18 @@ pub async fn list_dict_items(
     let pool = state.pool.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, 1503, "数据库未初始化", rid.clone()))?;
     let (page, page_size, skip) = crate::cloud::schema::paginate(&query);
     let tc = query.get("typeCode").filter(|s| !s.is_empty());
-    let rows = if let Some(t) = tc {
-        sqlx::query(r#"SELECT * FROM "DictItem" WHERE "typeCode"=$1 ORDER BY "sortOrder" ASC, "createdAt" ASC LIMIT $2 OFFSET $3"#)
-            .bind(t).bind(page_size).bind(skip).fetch_all(pool).await.unwrap_or_default()
+    let (total, rows) = if let Some(t) = tc {
+        let total: i64 = sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "DictItem" WHERE "typeCode"=$1"#)
+            .bind(t).fetch_one(pool).await.unwrap_or(0);
+        let rows = sqlx::query(r#"SELECT * FROM "DictItem" WHERE "typeCode"=$1 ORDER BY "sortOrder" ASC, "createdAt" ASC LIMIT $2 OFFSET $3"#)
+            .bind(t).bind(page_size).bind(skip).fetch_all(pool).await.unwrap_or_default();
+        (total, rows)
     } else {
-        sqlx::query(r#"SELECT * FROM "DictItem" ORDER BY "sortOrder" ASC, "createdAt" ASC LIMIT $1 OFFSET $2"#)
-            .bind(page_size).bind(skip).fetch_all(pool).await.unwrap_or_default()
+        let total: i64 = sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "DictItem""#)
+            .fetch_one(pool).await.unwrap_or(0);
+        let rows = sqlx::query(r#"SELECT * FROM "DictItem" ORDER BY "sortOrder" ASC, "createdAt" ASC LIMIT $1 OFFSET $2"#)
+            .bind(page_size).bind(skip).fetch_all(pool).await.unwrap_or_default();
+        (total, rows)
     };
     let list: Vec<Value> = rows.iter().map(|r| json!({
         "id": r.get::<String, _>("id"),
@@ -385,7 +390,7 @@ pub async fn list_dict_items(
         "createdAt": ts(r.try_get("createdAt").ok()),
         "updatedAt": ts(r.try_get("updatedAt").ok()),
     })).collect();
-    Ok(envelope(StatusCode::OK, json!({ "list": list, "total": list.len(), "page": page, "pageSize": page_size }), rid))
+    Ok(envelope(StatusCode::OK, json!({ "list": list, "total": total, "page": page, "pageSize": page_size }), rid))
 }
 
 pub async fn list_contracts_cloud(

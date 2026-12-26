@@ -39,13 +39,13 @@ impl LocalStore {
             .into_iter()
             .collect();
         let mut cmap: HashMap<String, Value> = HashMap::new();
-        if !contract_ids.is_empty() {
+        for chunk in contract_ids.chunks(500) {
             let mut q: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
                 "SELECT c.id, COALESCE(c.code, c.contract_code) AS code, c.name, s.id AS sup_id, s.name AS sup_name, s.bank_name, s.bank_account
                  FROM contracts c LEFT JOIN suppliers s ON s.id = c.supplier_id WHERE c.id IN (",
             );
             let mut sep = q.separated(", ");
-            for id in &contract_ids {
+            for id in chunk {
                 sep.push_bind(id);
             }
             sep.push_unseparated(")");

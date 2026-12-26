@@ -183,12 +183,12 @@ impl LocalStore {
             }
         }
         let mut contracts: HashMap<String, Value> = HashMap::new();
-        if !cids.is_empty() {
+        for chunk in cids.chunks(500) {
             let mut qb = QueryBuilder::<Sqlite>::new(
                 "SELECT id, COALESCE(code, contract_code) AS code, name FROM contracts WHERE deleted = 0 AND id IN (",
             );
             let mut sep = qb.separated(", ");
-            for id in &cids {
+            for id in chunk {
                 sep.push_bind(id);
             }
             sep.push_unseparated(")");
@@ -206,12 +206,12 @@ impl LocalStore {
             }
         }
         let mut suppliers: HashMap<String, Value> = HashMap::new();
-        if !sids.is_empty() {
+        for chunk in sids.chunks(500) {
             let mut qb = QueryBuilder::<Sqlite>::new(
                 "SELECT id, name FROM suppliers WHERE deleted = 0 AND id IN (",
             );
             let mut sep = qb.separated(", ");
-            for id in &sids {
+            for id in chunk {
                 sep.push_bind(id);
             }
             sep.push_unseparated(")");

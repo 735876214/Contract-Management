@@ -242,6 +242,7 @@ function LaborAuthList() {
       const url = files?.[0]?.url;
       if (!url) throw new Error('上传失败');
       setter(url);
+      setDirty(true);
       message.success('上传成功');
     } catch {
       /* 错误已由拦截器提示 */
@@ -392,7 +393,7 @@ function LaborAuthList() {
               maxCount={1}
               fileList={toUploadList(idCardFront, '身份证正面')}
               beforeUpload={(file) => { upload(file as unknown as File, setIdCardFront, 'idCardFront'); return false; }}
-              onRemove={() => { setIdCardFront(null); return true; }}
+              onRemove={() => { setIdCardFront(null); setDirty(true); return true; }}
               showUploadList={{ showPreviewIcon: true, showRemoveIcon: true }}
             >
               {!idCardFront && (
@@ -407,7 +408,7 @@ function LaborAuthList() {
               maxCount={1}
               fileList={toUploadList(idCardBack, '身份证反面')}
               beforeUpload={(file) => { upload(file as unknown as File, setIdCardBack, 'idCardBack'); return false; }}
-              onRemove={() => { setIdCardBack(null); return true; }}
+              onRemove={() => { setIdCardBack(null); setDirty(true); return true; }}
             >
               {!idCardBack && (
                 <div><UploadOutlined /><div style={{ marginTop: 4 }}>{uploading === 'idCardBack' ? '上传中…' : '上传'}</div></div>
@@ -420,7 +421,7 @@ function LaborAuthList() {
               maxCount={1}
               fileList={toUploadList(signedAuthFile, '签字盖章版委托书')}
               beforeUpload={(file) => { upload(file as unknown as File, setSignedAuthFile, 'signedAuthFile'); return false; }}
-              onRemove={() => { setSignedAuthFile(null); return true; }}
+              onRemove={() => { setSignedAuthFile(null); setDirty(true); return true; }}
             >
               <Button icon={<UploadOutlined />} loading={uploading === 'signedAuthFile'}>上传文件</Button>
             </Upload>
@@ -432,7 +433,7 @@ function LaborAuthList() {
               maxCount={1}
               fileList={toUploadList(signatureScreenshot, '签字部分截图')}
               beforeUpload={(file) => { upload(file as unknown as File, setSignatureScreenshot, 'signatureScreenshot'); return false; }}
-              onRemove={() => { setSignatureScreenshot(null); return true; }}
+              onRemove={() => { setSignatureScreenshot(null); setDirty(true); return true; }}
             >
               {!signatureScreenshot && (
                 <div><UploadOutlined /><div style={{ marginTop: 4 }}>{uploading === 'signatureScreenshot' ? '上传中…' : '上传'}</div></div>

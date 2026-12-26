@@ -706,12 +706,17 @@ impl MetaDb {
                     let id: String = r.get("id");
                     let key: String = r.get("storage_key");
                     let expected_sz: i64 = r.get("size_bytes");
-                    if let Some(sz) = storage.size(&key).await? {
-                        // 必须核对文件大小与登记大小一致，防止把半截/旧文件误标为 committed
-                        if sz as i64 == expected_sz {
-                            self.mark_committed(&id).await?;
-                            fixed += 1;
+                    let actual_sz = match storage.size(&key).await {
+                        Ok(sz) => sz,
+                        Err(e) => {
+                            eprintln!("[reconcile_pending] size({}) failed: {}", key, e);
+                            continue;
                         }
+                    };
+                    if actual_sz == Some(expected_sz as u64) {
+                        // 必须核对文件大小与登记大小一致，防止把半截/旧文件误标为 committed
+                        self.mark_committed(&id).await?;
+                        fixed += 1;
                     } else {
                         let old: i64 = sqlx::query_scalar(r#"SELECT (EXTRACT(EPOCH FROM (now() - updated_at)) * 1000)::bigint FROM cms_attachment_blobs WHERE id=$1 AND status='pending'"#)
                             .bind(&id)
@@ -742,7 +747,14 @@ impl MetaDb {
                     let id: String = r.get("id");
                     let key: String = r.get("storage_key");
                     let updated: i64 = r.get("updated_at");
-                    if storage.size(&key).await? == Some(sqlx::Row::get::<i64, _>(&r, "size_bytes") as u64) {
+                    let actual_sz = match storage.size(&key).await {
+                        Ok(sz) => sz,
+                        Err(e) => {
+                            eprintln!("[reconcile_pending] size({}) failed: {}", key, e);
+                            continue;
+                        }
+                    };
+                    if actual_sz == Some(sqlx::Row::get::<i64, _>(&r, "size_bytes") as u64) {
                         self.mark_committed(&id).await?;
                         fixed += 1;
                     } else if updated < cutoff_ms {

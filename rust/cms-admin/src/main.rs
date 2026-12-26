@@ -138,8 +138,10 @@ async fn run() -> Result<bool, String> {
             CheckKind::TxBoundaries => {
                 let root = if std::path::Path::new("server/src").exists() {
                     std::path::Path::new("server/src")
-                } else {
+                } else if std::path::Path::new("reference/server/src").exists() {
                     std::path::Path::new("reference/server/src")
+                } else {
+                    return Err("未找到 server/src 或 reference/server/src，请在仓库根目录执行".into());
                 };
                 let v = checks::check_tx_boundaries(root)?;
                 for line in &v { eprintln!("{}", line); }
@@ -252,10 +254,20 @@ async fn run() -> Result<bool, String> {
                         if k.is_empty() || k.starts_with(".staging/") {
                             continue;
                         }
+                        let existing_status: Option<String> = sqlx::query_scalar(
+                            r#"SELECT status FROM cms_attachment_blobs WHERE storage_key=$1 LIMIT 1"#,
+                        )
+                        .bind(&k)
+                        .fetch_optional(&pool)
+                        .await
+                        .map_err(|e| format!("检查历史附件元数据失败 ({}): {}", k, e))?;
+                        if existing_status.is_some() {
+                            continue;
+                        }
                         let size = storage.size(&k).await?.unwrap_or(0);
                         let sha = storage.sha256_of(&k).await?.unwrap_or_default();
                         let pid = k.strip_prefix("p/").and_then(|r| r.split('/').next()).map(|s| s.to_string());
-                        if meta.insert_pending(
+                        meta.insert_pending(
                             &uuid_like_id(),
                             &k,
                             &k,
@@ -267,11 +279,10 @@ async fn run() -> Result<bool, String> {
                             None,
                             Some(&k),
                             None,
-                        ).await.is_ok()
-                            && meta.mark_committed_by_key(&k).await.is_ok()
-                        {
-                            imported += 1;
-                        }
+                        )
+                        .await?;
+                        meta.mark_committed_by_key(&k).await?;
+                        imported += 1;
                     }
                     println!("[scan-legacy] 新纳管 {} 个历史附件", imported);
                     Ok(true)

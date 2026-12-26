@@ -202,7 +202,7 @@ pub fn month_sequence(now_epoch_ms: f64, tz_offset_min: i32, count: i32) -> Vec<
     else {
         return Vec::new();
     };
-    let n = count.max(0);
+    let n = count.clamp(0, 12000);
     let mut out = Vec::with_capacity(n as usize);
     for i in (0..n).rev() {
         let total_months = base_y * 12 + (base_m - 1) - i;

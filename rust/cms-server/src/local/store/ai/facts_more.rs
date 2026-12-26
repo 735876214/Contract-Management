@@ -264,24 +264,25 @@ impl LocalStore {
             return Ok(Vec::new());
         }
         let cols = self.ai_table_columns("factoring_costs").await;
-        let mut qb = QueryBuilder::<Sqlite>::new(
-            "SELECT contract_id, financing_date, settlement_month, total_cost FROM factoring_costs WHERE contract_id IN (",
-        );
-        push_in_binds(&mut qb, contract_ids);
-        qb.push(")");
-        if cols.contains("deleted") {
-            qb.push(" AND deleted = 0");
-        }
-        let rows = qb.build().fetch_all(&self.pool).await.map_err(db_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|r| FactoringCostFactRow {
+        let mut out = Vec::new();
+        for chunk in contract_ids.chunks(500) {
+            let mut qb = QueryBuilder::<Sqlite>::new(
+                "SELECT contract_id, financing_date, settlement_month, total_cost FROM factoring_costs WHERE contract_id IN (",
+            );
+            push_in_binds(&mut qb, chunk);
+            qb.push(")");
+            if cols.contains("deleted") {
+                qb.push(" AND deleted = 0");
+            }
+            let rows = qb.build().fetch_all(&self.pool).await.map_err(db_err)?;
+            out.extend(rows.into_iter().map(|r| FactoringCostFactRow {
                 contract_id: r.try_get("contract_id").unwrap_or_default(),
                 financing_date: row_date_str(&r, "financing_date"),
                 settlement_month: row_str(&r, "settlement_month"),
                 total_cost: row_f64(&r, "total_cost"),
-            })
-            .collect())
+            }));
+        }
+        Ok(out)
     }
 
     pub async fn load_overdue_payables_for_contracts(
@@ -292,23 +293,24 @@ impl LocalStore {
             return Ok(Vec::new());
         }
         let cols = self.ai_table_columns("overdue_payables").await;
-        let mut qb = QueryBuilder::<Sqlite>::new(
-            "SELECT contract_id, settlement_month, overdue_interest FROM overdue_payables WHERE contract_id IN (",
-        );
-        push_in_binds(&mut qb, contract_ids);
-        qb.push(")");
-        if cols.contains("deleted") {
-            qb.push(" AND deleted = 0");
-        }
-        let rows = qb.build().fetch_all(&self.pool).await.map_err(db_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|r| OverduePayableFactRow {
+        let mut out = Vec::new();
+        for chunk in contract_ids.chunks(500) {
+            let mut qb = QueryBuilder::<Sqlite>::new(
+                "SELECT contract_id, settlement_month, overdue_interest FROM overdue_payables WHERE contract_id IN (",
+            );
+            push_in_binds(&mut qb, chunk);
+            qb.push(")");
+            if cols.contains("deleted") {
+                qb.push(" AND deleted = 0");
+            }
+            let rows = qb.build().fetch_all(&self.pool).await.map_err(db_err)?;
+            out.extend(rows.into_iter().map(|r| OverduePayableFactRow {
                 contract_id: r.try_get("contract_id").unwrap_or_default(),
                 settlement_month: row_str(&r, "settlement_month").unwrap_or_default(),
                 overdue_interest: row_f64(&r, "overdue_interest"),
-            })
-            .collect())
+            }));
+        }
+        Ok(out)
     }
 
     pub async fn load_asset_ledgers_for_projects(
@@ -444,15 +446,15 @@ impl LocalStore {
         if contract_ids.is_empty() || !self.table_exists("contract_change_logs").await {
             return Ok(Vec::new());
         }
-        let mut qb = QueryBuilder::<Sqlite>::new(
-            "SELECT contract_id, field, field_label, before_value, after_value, operator, created_at FROM contract_change_logs WHERE contract_id IN (",
-        );
-        push_in_binds(&mut qb, contract_ids);
-        qb.push(") ORDER BY created_at DESC");
-        let rows = qb.build().fetch_all(&self.pool).await.map_err(db_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|r| ContractChangeLogFactRow {
+        let mut out = Vec::new();
+        for chunk in contract_ids.chunks(500) {
+            let mut qb = QueryBuilder::<Sqlite>::new(
+                "SELECT contract_id, field, field_label, before_value, after_value, operator, created_at FROM contract_change_logs WHERE contract_id IN (",
+            );
+            push_in_binds(&mut qb, chunk);
+            qb.push(") ORDER BY created_at DESC");
+            let rows = qb.build().fetch_all(&self.pool).await.map_err(db_err)?;
+            out.extend(rows.into_iter().map(|r| ContractChangeLogFactRow {
                 contract_id: r.try_get("contract_id").unwrap_or_default(),
                 field: row_str(&r, "field").unwrap_or_default(),
                 field_label: row_str(&r, "field_label"),
@@ -460,8 +462,10 @@ impl LocalStore {
                 after_value: row_str(&r, "after_value"),
                 operator: row_str(&r, "operator"),
                 created_at: row_date_str(&r, "created_at"),
-            })
-            .collect())
+            }));
+        }
+        out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        Ok(out)
     }
 
     pub async fn load_material_bases_all(&self) -> DomainResult<Vec<MaterialBaseFactRow>> {
@@ -521,27 +525,27 @@ impl LocalStore {
                 format!("NULL AS {}", c)
             }
         };
-        let mut qb = QueryBuilder::<Sqlite>::new(format!(
-            "SELECT cm.contract_id, mb.name AS material_name, mb.spec AS spec, {}, {}, {}, {}, {}, {}
-             FROM contract_materials cm
-             LEFT JOIN material_bases mb ON mb.id = cm.material_base_id
-             WHERE cm.contract_id IN (",
-            opt("qty"),
-            opt("price_before_tax"),
-            opt("price_with_tax"),
-            opt("total_with_tax"),
-            opt("income_price"),
-            opt("std_price"),
-        ));
-        push_in_binds(&mut qb, contract_ids);
-        qb.push(")");
-        if cm_cols.contains("deleted") {
-            qb.push(" AND cm.deleted = 0");
-        }
-        let rows = qb.build().fetch_all(&self.pool).await.map_err(db_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|r| ContractMaterialFactRow {
+        let mut out = Vec::new();
+        for chunk in contract_ids.chunks(500) {
+            let mut qb = QueryBuilder::<Sqlite>::new(format!(
+                "SELECT cm.contract_id, mb.name AS material_name, mb.spec AS spec, {}, {}, {}, {}, {}, {}
+                 FROM contract_materials cm
+                 LEFT JOIN material_bases mb ON mb.id = cm.material_base_id
+                 WHERE cm.contract_id IN (",
+                opt("qty"),
+                opt("price_before_tax"),
+                opt("price_with_tax"),
+                opt("total_with_tax"),
+                opt("income_price"),
+                opt("std_price"),
+            ));
+            push_in_binds(&mut qb, chunk);
+            qb.push(")");
+            if cm_cols.contains("deleted") {
+                qb.push(" AND cm.deleted = 0");
+            }
+            let rows = qb.build().fetch_all(&self.pool).await.map_err(db_err)?;
+            out.extend(rows.into_iter().map(|r| ContractMaterialFactRow {
                 contract_id: r.try_get("contract_id").unwrap_or_default(),
                 material_name: row_str(&r, "material_name").unwrap_or_default(),
                 spec: row_str(&r, "spec").unwrap_or_default(),
@@ -551,8 +555,9 @@ impl LocalStore {
                 total_with_tax: row_f64(&r, "total_with_tax"),
                 income_price: row_f64(&r, "income_price"),
                 std_price: row_f64(&r, "std_price"),
-            })
-            .collect())
+            }));
+        }
+        Ok(out)
     }
 
     pub async fn load_labor_auths_for_projects(

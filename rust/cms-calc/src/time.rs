@@ -94,7 +94,7 @@ fn epoch_ms_to_local_civil(epoch_ms: f64, tz_offset_min: i32) -> Option<(i32, u3
     if !epoch_ms.is_finite() {
         return None;
     }
-    let local_ms = epoch_ms.trunc() as i64 - i64::from(tz_offset_min) * MS_PER_MIN;
+    let local_ms = (epoch_ms.trunc() as i64).saturating_sub(i64::from(tz_offset_min) * MS_PER_MIN);
     let days = local_ms.div_euclid(MS_PER_DAY);
     Some(civil_from_days(days))
 }

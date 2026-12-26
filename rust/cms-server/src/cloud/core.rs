@@ -183,15 +183,22 @@ fn login_attempts() -> &'static std::sync::Mutex<std::collections::HashMap<Strin
 
 fn client_ip_of(headers: &HeaderMap) -> String {
     headers
-        .get("x-forwarded-for")
+        .get("x-real-ip")
         .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .map(|s| s.trim().to_string())
+        .map(str::trim)
         .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            headers
+                .get("x-forwarded-for")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.split(',').rev().map(str::trim).find(|x| !x.is_empty()))
+                .map(str::to_string)
+        })
         .unwrap_or_else(|| "local".into())
 }
 
-fn check_login_throttle(key: &str, user_key: &str) -> bool {
+fn check_login_throttle(key: &str, ip_key: &str) -> bool {
     let now = Utc::now().timestamp();
     let window = 15 * 60;
     let mut guard = login_attempts().lock().unwrap_or_else(|e| e.into_inner());
@@ -201,17 +208,17 @@ fn check_login_throttle(key: &str, user_key: &str) -> bool {
             !ts.is_empty()
         });
     }
-    let ip_ok = {
+    let user_ip_ok = {
         let entry = guard.entry(key.to_owned()).or_default();
         entry.retain(|t| now - *t < window);
         entry.len() < 5
     };
-    let user_ok = {
-        let entry = guard.entry(user_key.to_owned()).or_default();
+    let ip_ok = {
+        let entry = guard.entry(ip_key.to_owned()).or_default();
         entry.retain(|t| now - *t < window);
-        entry.len() < 15
+        entry.len() < 30
     };
-    ip_ok && user_ok
+    user_ip_ok && ip_ok
 }
 
 fn record_login_fail(key: &str, user_key: &str) {
@@ -269,7 +276,7 @@ pub async fn login(
         return Err(api_err(StatusCode::BAD_REQUEST, 1001, "密码不能为空", rid));
     }
     let ip = client_ip_of(&headers);
-    let user_throttle_key = format!("user:{}", username.to_lowercase());
+    let user_throttle_key = format!("ip:{}", ip);
     let throttle_key = format!("{}|{}", username.to_lowercase(), ip);
     if !check_login_throttle(&throttle_key, &user_throttle_key) {
         if let Ok(pool) = require_pool(&state, rid.clone()).await {

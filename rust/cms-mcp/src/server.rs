@@ -162,7 +162,12 @@ impl McpServer {
             .fallback(|| async { (StatusCode::NOT_FOUND, axum::Json(json!({ "error": "not found, use /mcp" }))) })
             .with_state(state);
 
-        let addr: std::net::SocketAddr = format!("{}:{}", host, port)
+        let bind_host = match host {
+            "localhost" => "127.0.0.1",
+            "::1" => "[::1]",
+            other => other,
+        };
+        let addr: std::net::SocketAddr = format!("{}:{}", bind_host, port)
             .parse()
             .map_err(|e| format!("非法监听地址: {}", e))?;
         let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| format!("绑定 {} 失败: {}", addr, e))?;
@@ -272,11 +277,21 @@ async fn mcp_http_handler(
     // 处理批量 JSON-RPC 数组：必须先有合法会话（防无会话绕过）
     if let Some(arr) = body.as_array() {
         let now_ms = chrono::Utc::now().timestamp_millis();
-        let has_valid_session = sid.as_ref().map(|id| st.server.sessions.lock().map(|m| m.contains_key(id)).unwrap_or(false)).unwrap_or(false);
+        let has_valid_session = sid
+            .as_ref()
+            .map(|id| {
+                let mut sessions = st.server.sessions.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(s) = sessions.get_mut(id) {
+                    s.last_active_ms = now_ms;
+                    true
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(false);
         if !has_valid_session {
             return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "batch 请求需要有效的 Mcp-Session-Id（请先 initialize）" }))).into_response();
         }
-        let _ = now_ms;
         let mut out = Vec::new();
         for item in arr {
             if let Some(r) = st.server.handle_rpc(item).await {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useContractOptions } from '@/hooks/useContractOptions';
 import { formatMoney } from '@/utils/money';
+import { round2 } from '@/utils/calcWasm';
 import { withToken } from '../utils/download';
 import { Button, Card, Form, InputNumber, Select, Space, Table, Row, Col, Statistic } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
@@ -249,7 +250,7 @@ function FactoringEditor({
   const interest = Form.useWatch('financingInterest', form) as number | null | undefined;
   const fee = Form.useWatch('handlingFee', form) as number | null | undefined;
   const hasCost = interest != null || fee != null;
-  const totalCost = Math.round(((Number(interest) || 0) + (Number(fee) || 0)) * 100) / 100;
+  const totalCost = round2((Number(interest) || 0) + (Number(fee) || 0));
 
   useEffect(() => {
     form.resetFields();

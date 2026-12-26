@@ -43,11 +43,11 @@ pub fn off_judge(server_version: Option<f64>, base_version: Option<f64>, exists:
     }
     // f64 入参（wasm-bindgen 的 i32 会截断 1.5 → 1）；这里做 is_integer 校验与 TS 侧一致
     let b = match base_version {
-        Some(v) if v.is_finite() && v >= 0.0 && v.fract() == 0.0 => v as i64,
+        Some(v) if v.is_finite() && v >= 0.0 && v <= 9_007_199_254_740_991.0 && v.fract() == 0.0 => v as i64,
         _ => return JUDGE_INVALID,
     };
     let s = match server_version {
-        Some(v) if v.is_finite() && v >= 0.0 && v.fract() == 0.0 => v as i64,
+        Some(v) if v.is_finite() && v >= 0.0 && v <= 9_007_199_254_740_991.0 && v.fract() == 0.0 => v as i64,
         _ => return JUDGE_INVALID,
     };
     if s == b { JUDGE_OK } else { JUDGE_VERSION_CONFLICT }
@@ -103,7 +103,14 @@ pub fn off_clock_suspicious(
     received_at_ms: f64,
     tolerance_ms: f64,
 ) -> bool {
-    let tol = if tolerance_ms > 0.0 { tolerance_ms } else { CLOCK_TOLERANCE_MS };
+    if !client_at_ms.is_finite() || !offset_ms.is_finite() || !received_at_ms.is_finite() {
+        return true;
+    }
+    let tol = if tolerance_ms.is_finite() && tolerance_ms > 0.0 {
+        tolerance_ms
+    } else {
+        CLOCK_TOLERANCE_MS
+    };
     let adjusted = client_at_ms - offset_ms;
     let diff = (adjusted - received_at_ms).abs();
     diff > tol
@@ -169,7 +176,12 @@ pub const CLAIM_HELD: i32 = 2;
 /// 规则：无锁 / 过期 → CLAIM_FREE；自己持有 → CLAIM_OWNED；他人持有且未过期 → CLAIM_HELD。
 #[wasm_bindgen]
 pub fn off_claim_state(holder_user_id: &str, expires_at_ms: f64, now_ms: f64, user_id: &str) -> i32 {
-    if holder_user_id.is_empty() || expires_at_ms <= 0.0 || expires_at_ms <= now_ms {
+    if holder_user_id.is_empty()
+        || !expires_at_ms.is_finite()
+        || !now_ms.is_finite()
+        || expires_at_ms <= 0.0
+        || expires_at_ms <= now_ms
+    {
         return CLAIM_FREE;
     }
     if holder_user_id == user_id {
@@ -436,5 +448,14 @@ mod tests {
         assert_eq!(min_arr[0]["id"], "1");
         assert_eq!(min_arr[1]["id"], "2");
         assert_eq!(min_arr[1]["extra"], "keep");
+    }
+
+    #[test]
+    fn nan_and_huge_float_guards() {
+        assert!(off_clock_suspicious(f64::NAN, 0.0, 1000.0, 0.0));
+        assert!(off_clock_suspicious(1000.0, f64::NAN, 1000.0, 0.0));
+        assert_eq!(off_claim_state("u1", f64::NAN, 1000.0, "u1"), CLAIM_FREE);
+        assert_eq!(off_claim_state("u1", 2000.0, f64::NAN, "u2"), CLAIM_FREE);
+        assert_eq!(off_judge(Some(1e20), Some(1e20 + 1.0), true), JUDGE_INVALID);
     }
 }

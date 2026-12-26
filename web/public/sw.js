@@ -16,10 +16,11 @@ const STATIC_CACHE = `${VERSION}-static`;
 const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest'];
 
 const isStaticPath = (pathname) =>
-  pathname.startsWith('/assets/') ||
-  pathname.startsWith('/fonts/') ||
-  pathname.startsWith('/icons/') ||
-  /\.(?:js|mjs|css|png|jpg|jpeg|gif|svg|webp|ico|woff2?|ttf|otf|webmanifest)$/i.test(pathname);
+  !pathname.startsWith('/calc-wasm/') &&
+  (pathname.startsWith('/assets/') ||
+    pathname.startsWith('/fonts/') ||
+    pathname.startsWith('/icons/') ||
+    /\.(?:js|mjs|css|png|jpg|jpeg|gif|svg|webp|ico|woff2?|ttf|otf|webmanifest)$/i.test(pathname));
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -128,7 +128,7 @@ pub fn read_zip_entries(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> 
     loop {
         if bytes.get(pos..pos + 4) == Some(&[0x50, 0x4b, 0x05, 0x06]) {
             let comment_len = get_u16(bytes, pos + 20)? as usize;
-            if pos + 22 + comment_len <= bytes.len() {
+            if pos + 22 + comment_len == bytes.len() {
                 eocd_pos = Some(pos);
                 break;
             }
@@ -873,17 +873,20 @@ fn parse_sheet_cells(sheet_name: &str, sheet_xml: &str, shared: &[String]) -> Ve
 
 pub fn read_xlsx_workbook(bytes: &[u8]) -> Result<(Vec<String>, Vec<XlsxCell>), String> {
     let entries = read_zip_entries(bytes)?;
-    let map: HashMap<String, Vec<u8>> = entries.into_iter().collect();
-    let shared = map
-        .get("xl/sharedStrings.xml")
+    let map_ci: HashMap<String, Vec<u8>> = entries
+        .into_iter()
+        .map(|(p, b)| (p.to_ascii_lowercase(), b))
+        .collect();
+    let shared = map_ci
+        .get("xl/sharedstrings.xml")
         .map(|b| parse_shared_strings(&String::from_utf8_lossy(b)))
         .unwrap_or_default();
 
-    let wb_xml = map
+    let wb_xml = map_ci
         .get("xl/workbook.xml")
         .map(|b| String::from_utf8_lossy(b).to_string())
         .ok_or_else(|| "工作簿缺少 xl/workbook.xml".to_string())?;
-    let rels_xml = map
+    let rels_xml = map_ci
         .get("xl/_rels/workbook.xml.rels")
         .map(|b| String::from_utf8_lossy(b).to_string());
 
@@ -892,7 +895,7 @@ pub fn read_xlsx_workbook(bytes: &[u8]) -> Result<(Vec<String>, Vec<XlsxCell>), 
     let mut cells = Vec::new();
     for (name, path) in sheet_defs {
         sheet_names.push(name.clone());
-        if let Some(raw) = map.get(&path) {
+        if let Some(raw) = map_ci.get(&path.to_ascii_lowercase()) {
             let xml = String::from_utf8_lossy(raw);
             cells.extend(parse_sheet_cells(&name, &xml, &shared));
         }
@@ -1172,16 +1175,22 @@ pub fn fill_xlsx_cells(
     updates: &[(String, String, XlsxValue)],
 ) -> Result<(Vec<u8>, usize, Vec<String>), String> {
     let entries = read_zip_entries(bytes)?;
-    let map: HashMap<String, Vec<u8>> = entries.iter().cloned().collect();
-    let wb_xml = map
+    let map_ci: HashMap<String, Vec<u8>> = entries
+        .iter()
+        .map(|(p, b)| (p.to_ascii_lowercase(), b.clone()))
+        .collect();
+    let wb_xml = map_ci
         .get("xl/workbook.xml")
         .map(|b| String::from_utf8_lossy(b).to_string())
         .ok_or_else(|| "工作簿缺少 xl/workbook.xml".to_string())?;
-    let rels_xml = map
+    let rels_xml = map_ci
         .get("xl/_rels/workbook.xml.rels")
         .map(|b| String::from_utf8_lossy(b).to_string());
     let sheet_defs = parse_workbook_sheets(&wb_xml, rels_xml.as_deref());
-    let sheet_path_map: HashMap<String, String> = sheet_defs.into_iter().collect();
+    let sheet_path_map: HashMap<String, String> = sheet_defs
+        .into_iter()
+        .map(|(n, p)| (n, p.to_ascii_lowercase()))
+        .collect();
 
     let mut by_path: HashMap<String, HashMap<(usize, usize), XlsxValue>> = HashMap::new();
     let mut skipped = Vec::new();
@@ -1206,7 +1215,7 @@ pub fn fill_xlsx_cells(
     let mut out_entries = Vec::with_capacity(entries.len());
     let mut blocked_count = 0usize;
     for (path, data) in entries {
-        if let Some(cell_updates) = by_path.get(&path) {
+        if let Some(cell_updates) = by_path.get(&path.to_ascii_lowercase()) {
             let xml = String::from_utf8_lossy(&data);
             let (patched, blocked) = patch_sheet_xml(&xml, cell_updates)?;
             for (r, c) in &blocked {
@@ -1234,19 +1243,22 @@ pub fn fill_xlsx_table(
     rows: &[Vec<(usize, XlsxValue)>],
 ) -> Result<(Vec<u8>, usize, usize), String> {
     let entries = read_zip_entries(bytes)?;
-    let map: HashMap<String, Vec<u8>> = entries.iter().cloned().collect();
-    let wb_xml = map
+    let map_ci: HashMap<String, Vec<u8>> = entries
+        .iter()
+        .map(|(p, b)| (p.to_ascii_lowercase(), b.clone()))
+        .collect();
+    let wb_xml = map_ci
         .get("xl/workbook.xml")
         .map(|b| String::from_utf8_lossy(b).to_string())
         .ok_or_else(|| "工作簿缺少 xl/workbook.xml".to_string())?;
-    let rels_xml = map
+    let rels_xml = map_ci
         .get("xl/_rels/workbook.xml.rels")
         .map(|b| String::from_utf8_lossy(b).to_string());
     let sheet_defs = parse_workbook_sheets(&wb_xml, rels_xml.as_deref());
     let target_path = sheet_defs
         .into_iter()
         .find(|(n, _)| n == sheet_name)
-        .map(|(_, p)| p)
+        .map(|(_, p)| p.to_ascii_lowercase())
         .ok_or_else(|| format!("工作表不存在：{}", sheet_name))?;
 
     let mut updates: HashMap<(usize, usize), XlsxValue> = HashMap::new();
@@ -1260,7 +1272,7 @@ pub fn fill_xlsx_table(
     let mut out_entries = Vec::with_capacity(entries.len());
     let mut blocked_count = 0usize;
     for (path, data) in entries {
-        if path == target_path {
+        if path.to_ascii_lowercase() == target_path {
             let xml = String::from_utf8_lossy(&data);
             let (patched, blocked) = patch_sheet_xml(&xml, &updates)?;
             blocked_count = blocked.len();
@@ -1637,7 +1649,7 @@ pub fn render_xlsx_template(
     let entries = read_zip_entries(template_bytes)?;
     if !entries
         .iter()
-        .any(|(p, _)| p.to_ascii_lowercase().starts_with("xl/worksheets/"))
+        .any(|(p, _)| p.eq_ignore_ascii_case("xl/workbook.xml") || p.to_ascii_lowercase().starts_with("xl/worksheets/"))
     {
         return Err("无效的 Excel 工作簿模板".to_string());
     }

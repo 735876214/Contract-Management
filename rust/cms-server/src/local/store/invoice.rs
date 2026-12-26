@@ -65,12 +65,12 @@ impl LocalStore {
         let self_ids: Vec<String> = list.iter().map(|i| i.id.clone()).collect();
 
         let mut contract_map: HashMap<String, Value> = HashMap::new();
-        if !contract_ids.is_empty() {
+        for chunk in contract_ids.chunks(500) {
             let mut q: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
                 "SELECT c.id, COALESCE(c.code, c.contract_code) AS code, c.name, c.supplier_id, c.project_id, s.name AS supplier_name FROM contracts c LEFT JOIN suppliers s ON s.id = c.supplier_id WHERE c.id IN (",
             );
             let mut sep = q.separated(", ");
-            for id in &contract_ids {
+            for id in chunk {
                 sep.push_bind(id);
             }
             sep.push_unseparated(")");
@@ -103,12 +103,12 @@ impl LocalStore {
         }
 
         let mut settle_map: HashMap<String, Value> = HashMap::new();
-        if !settlement_ids.is_empty() {
+        for chunk in settlement_ids.chunks(500) {
             let mut q: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
                 "SELECT id, code, settle_date FROM settlements WHERE deleted = 0 AND id IN (",
             );
             let mut sep = q.separated(", ");
-            for id in &settlement_ids {
+            for id in chunk {
                 sep.push_bind(id);
             }
             sep.push_unseparated(")");
@@ -127,12 +127,12 @@ impl LocalStore {
         }
 
         let mut red_of_map: HashMap<String, Value> = HashMap::new();
-        if !red_of_ids.is_empty() {
+        for chunk in red_of_ids.chunks(500) {
             let mut q: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
                 "SELECT id, invoice_no, status_code FROM invoices WHERE deleted = 0 AND id IN (",
             );
             let mut sep = q.separated(", ");
-            for id in &red_of_ids {
+            for id in chunk {
                 sep.push_bind(id);
             }
             sep.push_unseparated(")");
@@ -151,12 +151,12 @@ impl LocalStore {
         }
 
         let mut red_children_map: HashMap<String, Vec<Value>> = HashMap::new();
-        if !self_ids.is_empty() {
+        for chunk in self_ids.chunks(500) {
             let mut q: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
                 "SELECT id, invoice_no, status_code, red_of_invoice_id FROM invoices WHERE deleted = 0 AND red_of_invoice_id IN (",
             );
             let mut sep = q.separated(", ");
-            for id in &self_ids {
+            for id in chunk {
                 sep.push_bind(id);
             }
             sep.push_unseparated(")");

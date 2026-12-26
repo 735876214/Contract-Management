@@ -325,12 +325,12 @@ impl LocalStore {
 
         // 日报最早进场日期（合规性过滤需要）
         let mut entry_map: HashMap<String, Vec<String>> = HashMap::new();
-        if !all_cids.is_empty() {
+        for chunk in all_cids.chunks(500) {
             let mut dq: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
                 "SELECT contract_id, entry_date FROM daily_reports WHERE deleted = 0 AND entry_date IS NOT NULL AND contract_id IN (",
             );
             let mut sep = dq.separated(", ");
-            for id in &all_cids {
+            for id in chunk {
                 sep.push_bind(id);
             }
             sep.push_unseparated(")");
@@ -403,14 +403,14 @@ impl LocalStore {
         let mut pay_map: HashMap<String, Vec<(Option<String>, Option<f64>)>> = HashMap::new();
         let mut final_map: HashMap<String, f64> = HashMap::new();
 
-        if !page_cids.is_empty() {
+        for chunk in page_cids.chunks(500) {
             // contract_materials
             {
                 let mut mq: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
                     "SELECT cm.contract_id, mb.name FROM contract_materials cm LEFT JOIN material_bases mb ON mb.id = cm.material_base_id WHERE cm.deleted = 0 AND cm.contract_id IN (",
                 );
                 let mut sep = mq.separated(", ");
-                for id in &page_cids {
+                for id in chunk {
                     sep.push_bind(id);
                 }
                 sep.push_unseparated(")");
@@ -432,7 +432,7 @@ impl LocalStore {
                     "SELECT contract_id, settle_month, month_settle_amount FROM settlement_ledgers WHERE deleted = 0 AND contract_id IN (",
                 );
                 let mut sep = sq.separated(", ");
-                for id in &page_cids {
+                for id in chunk {
                     sep.push_bind(id);
                 }
                 sep.push_unseparated(")");
@@ -450,7 +450,7 @@ impl LocalStore {
                     "SELECT contract_id, actual_amount, amount FROM settlements WHERE deleted = 0 AND (status_code IS NULL OR status_code <> 'DRAFT') AND contract_id IN (",
                 );
                 let mut sep = sq.separated(", ");
-                for id in &page_cids {
+                for id in chunk {
                     sep.push_bind(id);
                 }
                 sep.push_unseparated(")");
@@ -468,7 +468,7 @@ impl LocalStore {
                     "SELECT contract_id, amount_before_tax, amount_with_tax, tax_rate_pct FROM invoices WHERE deleted = 0 AND (status_code IS NULL OR status_code NOT IN ('CANCELLED', 'RED')) AND contract_id IN (",
                 );
                 let mut sep = iq.separated(", ");
-                for id in &page_cids {
+                for id in chunk {
                     sep.push_bind(id);
                 }
                 sep.push_unseparated(")");
@@ -487,7 +487,7 @@ impl LocalStore {
                     "SELECT contract_id, pay_month, amount FROM payment_records WHERE deleted = 0 AND (status_code IS NULL OR status_code NOT IN ('FAILED', 'REFUNDED')) AND contract_id IN (",
                 );
                 let mut sep = pq.separated(", ");
-                for id in &page_cids {
+                for id in chunk {
                     sep.push_bind(id);
                 }
                 sep.push_unseparated(")");
@@ -505,7 +505,7 @@ impl LocalStore {
                     "SELECT contract_id, total_amount FROM final_settlements WHERE deleted = 0 AND status_code = 'SETTLED' AND contract_id IN (",
                 );
                 let mut sep = fq.separated(", ");
-                for id in &page_cids {
+                for id in chunk {
                     sep.push_bind(id);
                 }
                 sep.push_unseparated(")");

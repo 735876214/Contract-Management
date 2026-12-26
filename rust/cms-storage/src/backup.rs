@@ -127,7 +127,7 @@ pub async fn backup_all(
             return Err(format!("附件在备份过程中消失: {}", key));
         };
         let sha = storage.sha256_of(&key).await?.unwrap_or_default();
-        let dst = files_dir.join(&key);
+        let dst = crate::attachment::safe_join(&files_dir, &key)?;
         if let Some(parent) = dst.parent() {
             tokio::fs::create_dir_all(parent).await.map_err(|e| format!("创建附件备份目录失败: {}", e))?;
         }
@@ -278,9 +278,14 @@ pub async fn restore_db_from_snapshot(pool: &PgPool, backup_dir: &Path) -> Resul
             if !target_tables.contains(tname) || table_rows.is_empty() {
                 continue;
             }
-            // 获取表列顺序，逐行按列参数化写入（按 JSON 类型与列类型匹配绑定）
+            // 获取表列顺序，逐行按列参数化写入（使用 format_type 兼容 enum / array 等自定义类型）
             let cols: Vec<(String, String)> = sqlx::query_as(
-                r#"SELECT column_name, data_type FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position"#,
+                r#"SELECT a.attname::text AS column_name, pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type
+                   FROM pg_catalog.pg_attribute a
+                   JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+                   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                   WHERE n.nspname = 'public' AND c.relname = $1 AND a.attnum > 0 AND NOT a.attisdropped
+                   ORDER BY a.attnum"#,
             )
             .bind(tname)
             .fetch_all(&mut *conn)

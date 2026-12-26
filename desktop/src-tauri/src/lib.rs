@@ -100,7 +100,12 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                     Err(e) => eprintln!("切换开机自启失败: {}", e),
                 }
             }
-            "tray_quit" => app.exit(0),
+            "tray_quit" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.close();
+                }
+                app.exit(0);
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -174,6 +179,9 @@ fn open_outbox(app: &tauri::App, platform: &dyn PlatformAdapter) -> Result<Outbo
     if let Ok(p) = std::env::var("CMS_OUTBOX_PATH") {
         let p = p.trim();
         if !p.is_empty() {
+            if let Some(parent) = std::path::Path::new(p).parent().filter(|d| !d.as_os_str().is_empty()) {
+                let _ = std::fs::create_dir_all(parent);
+            }
             return Outbox::open(p)
                 .map_err(|e| io_err(format!("无法打开 CMS_OUTBOX_PATH 指定的离线队列库: {}", e)));
         }

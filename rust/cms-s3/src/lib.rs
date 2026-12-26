@@ -60,9 +60,6 @@ impl S3Config {
         self.access_key = self.access_key.trim().to_string();
         self.secret_key = self.secret_key.trim().to_string();
         self.prefix = self.prefix.trim().trim_matches('/').to_string();
-        if self.prefix.is_empty() {
-            self.prefix = default_prefix();
-        }
         self
     }
 
@@ -715,7 +712,8 @@ impl S3Client {
     pub async fn list_objects(&self, prefix: &str) -> Result<Vec<S3Object>, String> {
         let mut out = Vec::new();
         let mut token: Option<String> = None;
-        for _ in 0..100 {
+        let mut completed = false;
+        for _ in 0..10_000 {
             let mut query: Vec<(String, String)> = vec![
                 ("list-type".into(), "2".into()),
                 ("prefix".into(), prefix.to_string()),
@@ -750,14 +748,22 @@ impl S3Client {
             if let Some(n) = next.filter(|s| !s.is_empty()) {
                 token = Some(n);
             } else {
+                completed = true;
                 break;
             }
+        }
+        if !completed {
+            return Err(format!("S3 LIST {} 分页超过上限（10000 页），已中止以防静默截断", prefix));
         }
         Ok(out)
     }
 
     pub async fn test_connection(&self) -> Result<usize, String> {
-        let prefix = format!("{}/", self.cfg.prefix);
+        let prefix = if self.cfg.prefix.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", self.cfg.prefix)
+        };
         let objs = self.list_objects(&prefix).await?;
         Ok(objs.len())
     }

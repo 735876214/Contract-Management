@@ -9,7 +9,7 @@
  *
  * 仅支持已发布（published=true）的模块文档；未发布时抛错由调用方提示。
  */
-import dayjs from 'dayjs';
+import { formatDayOrNull } from '@/utils/date';
 import { procurementTaskApi } from '@/api/modules';
 import { projectApi } from '@/api/business';
 import { useAuthStore } from '@/store/auth';
@@ -90,7 +90,7 @@ async function loadProjectCtx(): Promise<ProjectRow> {
   }
 }
 
-const fmtDate = (v: unknown): string | null => (v ? dayjs(String(v)).format('YYYY-MM-DD') : null);
+const fmtDate = (v: unknown): string | null => formatDayOrNull(v);
 
 /**
  * 按 taskId + moduleType 构建模块文档导出入参（docHtml 为含占位符的模块内置文档，

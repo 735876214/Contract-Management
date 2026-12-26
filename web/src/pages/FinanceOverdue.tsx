@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useContractOptions } from '@/hooks/useContractOptions';
 import { formatMoney } from '@/utils/money';
+import { round2 } from '@/utils/calcWasm';
 import { withToken } from '../utils/download';
 import { Button, Card, Form, Input, InputNumber, Select, Space, Modal, Statistic, Switch, Alert, Table, Tag, Row, Col, Empty } from 'antd';
 import { message, modal } from '@/utils/antdStatic';
@@ -23,8 +24,6 @@ const dateStr = (v: any) => (formatDayText(v));
 /** 比例 0-1 小数 → 百分数展示（80% / 66.67%，去掉多余的 .00） */
 const pct = (v: any) =>
   v === null || v === undefined || v === '' ? '-' : `${(Number(v) * 100).toFixed(2).replace(/\.?0+$/, '')}%`;
-
-const round2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
 
 /**
  * 逾期利息台账（业务口径 2026-10-16 由「资金费用台账」拆出的独立模块）。
