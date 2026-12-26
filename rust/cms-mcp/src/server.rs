@@ -329,8 +329,24 @@ async fn mcp_http_handler(
     }
 
     if method == axum::http::Method::POST && is_initialize(&body) {
+        const MAX_MCP_SESSIONS: usize = 256;
+        const SESSION_TTL_MS: i64 = 30 * 60 * 1000;
+        let now_ms = chrono::Utc::now().timestamp_millis();
         let new_sid = uuid::Uuid::new_v4().to_string();
-        st.server.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(new_sid.clone(), SessionState { last_active_ms: chrono::Utc::now().timestamp_millis() });
+        {
+            let mut sessions = st.server.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            sessions.retain(|_, s| now_ms - s.last_active_ms < SESSION_TTL_MS);
+            if sessions.len() >= MAX_MCP_SESSIONS {
+                if let Some(oldest_key) = sessions
+                    .iter()
+                    .min_by_key(|(_, s)| s.last_active_ms)
+                    .map(|(k, _)| k.clone())
+                {
+                    sessions.remove(&oldest_key);
+                }
+            }
+            sessions.insert(new_sid.clone(), SessionState { last_active_ms: now_ms });
+        }
         let resp = st.server.handle_rpc(&body).await.unwrap_or_else(|| json!({}));
         let mut r = (StatusCode::OK, axum::Json(resp)).into_response();
         if let Ok(hv) = HeaderValue::from_str(&new_sid) {

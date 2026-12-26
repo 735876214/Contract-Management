@@ -332,7 +332,6 @@ function LaborAuthList() {
         setEditingId(saved?.id || null);
       }
       message.success('保存成功');
-      editorTab.closeEditor();
     } finally {
       setSaving(false);
     }

@@ -104,6 +104,7 @@ export function LocalSync() {
   };
 
   const onSave = async () => {
+    await form.validateFields();
     setSaving(true);
     try {
       await http.put('/local/s3/config', collectForm());

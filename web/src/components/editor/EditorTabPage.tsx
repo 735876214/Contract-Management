@@ -78,7 +78,8 @@ export function EditorTabPage({
   const handleSave = async () => {
     if (!onSave) return;
     try {
-      await onSave();
+      const res = await onSave();
+      if (res === false) return;
     } catch {
       // 具体错误已由调用方或 axios 拦截器提示（CLAUDE.md 铁律 2）；这里只负责"不关标签"
       return;

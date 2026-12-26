@@ -175,6 +175,7 @@ export function ResultReport() {
   const isChecked = (index: number) => candidates.some((c) => c.supplierIndex === index);
 
   const toggleCandidate = (row: RankedSupplier, checked: boolean) => {
+    setDirty(true);
     setCandidates((list) => {
       if (checked) {
         if (list.some((c) => c.supplierIndex === row.index)) return list;
@@ -193,8 +194,10 @@ export function ResultReport() {
     });
   };
 
-  const patchCandidate = (index: number, patch: Partial<ResultCandidate>) =>
+  const patchCandidate = (index: number, patch: Partial<ResultCandidate>) => {
+    setDirty(true);
     setCandidates((list) => list.map((c, i) => (i === index ? { ...c, ...patch } : c)));
+  };
 
   /** 任务 7：成交报告「退回 → 重发」（纯状态回退；若下游合同已签章则禁止） */
   const handleRejectResultReport = async () => {

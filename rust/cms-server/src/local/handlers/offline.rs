@@ -191,6 +191,22 @@ pub async fn heartbeat_claim(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| ApiError::bad_request("entityId 不能为空", rid.clone()))?;
+    if let Some(claim) = state
+        .store
+        .get_claim_state(et, eid)
+        .await
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?
+    {
+        if !auth.is_super_admin
+            && !state
+                .store
+                .is_project_member(&claim.project_id, &auth.user_id)
+                .await
+                .map_err(|e| ApiError::from_domain(e, rid.clone()))?
+        {
+            return Err(ApiError::forbidden("无权操作该项目的编辑锁", rid));
+        }
+    }
     let ttl = body.get("ttlMs").and_then(|v| v.as_i64());
     let res = state
         .store
@@ -219,6 +235,22 @@ pub async fn release_claim(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| ApiError::bad_request("entityId 不能为空", rid.clone()))?;
+    if let Some(claim) = state
+        .store
+        .get_claim_state(et, eid)
+        .await
+        .map_err(|e| ApiError::from_domain(e, rid.clone()))?
+    {
+        if !auth.is_super_admin
+            && !state
+                .store
+                .is_project_member(&claim.project_id, &auth.user_id)
+                .await
+                .map_err(|e| ApiError::from_domain(e, rid.clone()))?
+        {
+            return Err(ApiError::forbidden("无权操作该项目的编辑锁", rid));
+        }
+    }
     let reason = body.get("reason").and_then(|v| v.as_str());
     let res = state
         .store

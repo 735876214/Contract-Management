@@ -72,17 +72,20 @@ pub async fn backup_all(
         }
         all_rows.push((tname, json_rows));
     }
-    tx.commit().await.map_err(|e| format!("提交只读快照失败: {}", e))?;
-
-    // 若本机存在 pg_dump，额外保留一份 custom 格式物理备份；找不到 pg_dump 时返回明确告警（JSON 快照依然可完整恢复）。
+    // 若本机存在 pg_dump，在同一个 REPEATABLE READ 事务仍打开时通过 pg_export_snapshot() 导出一致性物理备份
     let mut extra_note = String::from("-- PostgreSQL logical snapshot: db-snapshot.json (由 cms-admin restore --restore-db 单事务恢复)\n");
     match (which_pg_dump(), std::env::var("DATABASE_URL")) {
         (Some(pg_dump), Ok(db_url)) => {
+            let snap_id: String = sqlx::query_scalar("SELECT pg_export_snapshot()")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|e| format!("导出 PostgreSQL 事务快照失败: {}", e))?;
             let (safe_url, pg_pw) = split_pg_url_password(&db_url);
             let mut cmd = tokio::process::Command::new(&pg_dump);
             cmd.arg("--format=custom")
                 .arg("--no-owner")
                 .arg("--no-privileges")
+                .arg(format!("--snapshot={}", snap_id))
                 .arg("-f")
                 .arg(out_dir.join("db.pgdump"))
                 .arg(&safe_url);
@@ -96,13 +99,14 @@ pub async fn backup_all(
             if !out.status.success() {
                 return Err(format!("pg_dump 执行失败: {}", String::from_utf8_lossy(&out.stderr)));
             }
-            extra_note.push_str("-- 同时已生成物理备份 db.pgdump\n");
+            extra_note.push_str("-- 同时已生成同快照点物理备份 db.pgdump\n");
         }
         (None, _) => {
             extra_note.push_str("-- WARN: 当前环境未安装 pg_dump，仅生成 db-snapshot.json 逻辑快照（可通过纯 Rust 事务恢复）\n");
         }
         _ => {}
     }
+    tx.commit().await.map_err(|e| format!("提交只读快照失败: {}", e))?;
     tokio::fs::write(out_dir.join(db_file_name), extra_note.as_bytes())
         .await
         .map_err(|e| format!("写入 db-dump.sql 失败: {}", e))?;
@@ -186,18 +190,47 @@ pub async fn restore_attachments(
     }
 
     let attachments_root = backup_dir.join("attachments");
+    let mut restored_items: Vec<(String, String)> = Vec::new();
     for entry in &manifest.attachments {
-        let src = crate::attachment::safe_join(&attachments_root, &entry.storage_key)?;
+        let src = match crate::attachment::safe_join(&attachments_root, &entry.storage_key) {
+            Ok(p) => p,
+            Err(e) => {
+                rollback_restored_attachments(storage, meta, &restored_items).await;
+                return Err(e);
+            }
+        };
         if !tokio::fs::try_exists(&src).await.unwrap_or(false) {
+            rollback_restored_attachments(storage, meta, &restored_items).await;
             return Err(format!("备份包缺失附件文件: {}", entry.storage_key));
         }
-        let (size, sha) = hash_local_file(&src).await?;
+        let (size, sha) = match hash_local_file(&src).await {
+            Ok(v) => v,
+            Err(e) => {
+                rollback_restored_attachments(storage, meta, &restored_items).await;
+                return Err(e);
+            }
+        };
         if size != entry.size_bytes || (!entry.sha256.is_empty() && sha != entry.sha256) {
+            rollback_restored_attachments(storage, meta, &restored_items).await;
             return Err(format!("备份包内附件 checksum 不匹配: {}", entry.storage_key));
+        }
+        match meta.has_committed_storage_key(&entry.storage_key).await {
+            Ok(true) => {
+                rollback_restored_attachments(storage, meta, &restored_items).await;
+                return Err(format!("目标存储中已存在同 key 的已提交附件，拒绝覆盖: {}", entry.storage_key));
+            }
+            Ok(false) => {}
+            Err(e) => {
+                rollback_restored_attachments(storage, meta, &restored_items).await;
+                return Err(e);
+            }
         }
         let staging = format!(".staging/restore-{}", uuid::Uuid::new_v4().simple());
         let final_sha = if entry.sha256.is_empty() { sha.as_str() } else { entry.sha256.as_str() };
-        storage.stage_from_file(&staging, &src).await?;
+        if let Err(e) = storage.stage_from_file(&staging, &src).await {
+            rollback_restored_attachments(storage, meta, &restored_items).await;
+            return Err(e);
+        }
         let row_id = uuid::Uuid::new_v4().to_string();
         if let Err(e) = meta
             .insert_pending(
@@ -216,18 +249,39 @@ pub async fn restore_attachments(
             .await
         {
             let _ = storage.delete(&staging).await;
+            rollback_restored_attachments(storage, meta, &restored_items).await;
             return Err(e);
         }
         if let Err(e) = storage.promote(&staging, &entry.storage_key).await {
             let _ = meta.mark_orphan_or_delete_row(&row_id).await;
             let _ = storage.delete(&staging).await;
+            rollback_restored_attachments(storage, meta, &restored_items).await;
             return Err(e);
         }
-        meta.mark_restored_committed(&entry.storage_key, entry.size_bytes, final_sha)
-            .await?;
+        if let Err(e) = meta
+            .mark_restored_committed(&entry.storage_key, entry.size_bytes, final_sha)
+            .await
+        {
+            let _ = storage.delete(&entry.storage_key).await;
+            let _ = meta.mark_orphan_or_delete_row(&row_id).await;
+            rollback_restored_attachments(storage, meta, &restored_items).await;
+            return Err(e);
+        }
+        restored_items.push((row_id, entry.storage_key.clone()));
     }
 
     meta.verify(storage, true).await
+}
+
+async fn rollback_restored_attachments(
+    storage: &dyn AttachmentStorage,
+    meta: &MetaDb,
+    items: &[(String, String)],
+) {
+    for (row_id, key) in items.iter().rev() {
+        let _ = storage.delete(key).await;
+        let _ = meta.delete_restored_row_by_id(row_id).await;
+    }
 }
 
 /// 使用备份包内的 `db-snapshot.json`（经 `db_sha256` 强校验）在单事务内原子恢复业务数据库。
@@ -277,7 +331,12 @@ pub async fn restore_db_from_snapshot(pool: &PgPool, backup_dir: &Path) -> Resul
             .join(", ");
         sqlx::query(&format!("TRUNCATE TABLE {} RESTART IDENTITY CASCADE", list_sql))
             .execute(&mut *conn).await.map_err(|e| format!("TRUNCATE 目标表失败: {}", e))?;
-        let _ = sqlx::query("DELETE FROM cms_attachment_blobs").execute(&mut *conn).await;
+        if valid_tables.iter().any(|t| t == "cms_attachment_blobs") {
+            sqlx::query("DELETE FROM cms_attachment_blobs")
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("清空附件元数据表失败: {}", e))?;
+        }
 
         let mut total_inserted = 0usize;
         for (tname, table_rows) in &rows {

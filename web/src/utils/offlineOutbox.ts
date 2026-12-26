@@ -85,6 +85,9 @@ export function makeIdempotencyKey(deviceId: string, entityType: string, entityI
 
 /** 草稿 → LocalIntent（纯函数；id 默认「deviceId-entityType-entityId-nonce」；非法 op 抛错） */
 export function toEnqueueIntent(draft: OutboxDraft, generatedId?: string): LocalOutboxIntent {
+  if (!Number.isFinite(draft.clientAt)) {
+    throw new Error('非法 clientAt');
+  }
   const w = getWasmOffline();
   if (w) {
     const r = w.off_to_enqueue_intent_json(JSON.stringify(draft), generatedId);
@@ -102,10 +105,10 @@ export function toEnqueueIntent(draft: OutboxDraft, generatedId?: string): Local
     entityType: draft.entityType,
     entityId: draft.entityId,
     op,
-    baseVersion: draft.baseVersion ?? null,
+    baseVersion: Number.isFinite(draft.baseVersion) ? (draft.baseVersion as number) : null,
     payload: JSON.stringify(draft.payload ?? {}),
     clientAt: draft.clientAt,
-    clockOffsetMs: draft.clockOffsetMs ?? 0,
+    clockOffsetMs: Number.isFinite(draft.clockOffsetMs) ? (draft.clockOffsetMs as number) : 0,
     clockSkewKnown: draft.clockSkewKnown ?? false,
     idempotencyKey,
     status: 'PENDING',

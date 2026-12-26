@@ -356,7 +356,7 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
     const v = await form.validateFields();
     if (noStatus === 'error') {
       message.error('发票号码已存在，请修改');
-      return;
+      return false;
     }
     // 详情回填带出的关系对象不进 PUT（后端有 pickFields 兜底，这里从源头去掉）
     for (const k of ['redOf', 'redInvoices', 'contract', 'settlement']) delete (v as any)[k];
@@ -503,7 +503,7 @@ function InvoiceEditor({ contractOptions, seed }: { contractOptions: any[]; seed
           </Col>
           <Col xs={24}>
             <Form.Item label="发票影像">
-              <Uploader value={images} onChange={setImages} />
+              <Uploader value={images} onChange={(next) => { setImages(next); setDirty(true); }} />
             </Form.Item>
           </Col>
         </Row>

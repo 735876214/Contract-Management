@@ -269,7 +269,7 @@ pub async fn authenticate(
                JOIN "Role" r ON r."id" = ur."roleId"
                JOIN "RolePermission" rp ON rp."roleId" = r."id"
                JOIN "Permission" p ON p."id" = rp."permissionId"
-               WHERE ur."userId" = $1"#,
+               WHERE ur."userId" = $1 AND r."status" = 1"#,
         )
         .bind(&claims.sub)
         .fetch_all(pool)

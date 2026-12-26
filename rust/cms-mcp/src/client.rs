@@ -34,7 +34,7 @@ struct ClientInner {
     pub config: CmsConfig,
     pub http: reqwest::Client,
     pub token: Mutex<Option<String>>,
-    pub scope_cache: Mutex<Option<(String, UserScope)>>,
+    pub scope_cache: Mutex<Option<(String, UserScope, std::time::Instant)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -205,9 +205,10 @@ impl CmsClient {
     }
 
     pub async fn scope(&self, tool: &str) -> Result<UserScope, CmsApiError> {
+        const SCOPE_CACHE_TTL: Duration = Duration::from_secs(60);
         let token = self.ensure_token(tool).await?;
-        if let Some((cached_tok, scope)) = self.inner.scope_cache.lock().await.as_ref() {
-            if cached_tok == &token {
+        if let Some((cached_tok, scope, fetched_at)) = self.inner.scope_cache.lock().await.as_ref() {
+            if cached_tok == &token && fetched_at.elapsed() < SCOPE_CACHE_TTL {
                 return Ok(scope.clone());
             }
         }
@@ -218,7 +219,7 @@ impl CmsClient {
                 arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()
             }).unwrap_or_default(),
         };
-        *self.inner.scope_cache.lock().await = Some((token, scope.clone()));
+        *self.inner.scope_cache.lock().await = Some((token, scope.clone(), std::time::Instant::now()));
         Ok(scope)
     }
 

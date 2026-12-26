@@ -27,11 +27,21 @@ export interface SyncOutboxResult {
   failed: number;
 }
 
+let inflightSync: Promise<SyncOutboxResult | null> | null = null;
+
 /**
- * 执行一次 outbox 同步（只在 Tauri 内）。
+ * 执行一次 outbox 同步（只在 Tauri 内；并发调用复用同一次同步）。
  * @returns 同步计数；非 Tauri 环境返回 null（不报错）
  */
 export async function syncOutbox(): Promise<SyncOutboxResult | null> {
+  if (inflightSync) return inflightSync;
+  inflightSync = runSyncOutbox().finally(() => {
+    inflightSync = null;
+  });
+  return inflightSync;
+}
+
+async function runSyncOutbox(): Promise<SyncOutboxResult | null> {
   if (!isTauriRuntime()) return null;
   const pending = (await tauriInvoke<LocalOutboxIntent[]>('outbox_pending')) ?? [];
   if (pending.length === 0) return { sent: 0, ok: 0, failed: 0 };

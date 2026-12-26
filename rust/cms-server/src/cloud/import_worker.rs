@@ -104,6 +104,11 @@ impl ImportQueue {
     ) -> Result<Value, String> {
         let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
         if let Some(dk) = dedupe_key {
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+                .bind(dk)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| e.to_string())?;
             let existing = sqlx::query(
                 r#"SELECT * FROM "ImportTask" WHERE "dedupeKey" = $1 AND status IN ('PENDING', 'RUNNING') ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE"#,
             )
@@ -125,7 +130,7 @@ impl ImportQueue {
         let payload_file = stage_dir.join(format!("import-{}.json", id));
         tokio::fs::write(&payload_file, serde_json::to_vec(&rows_payload).unwrap_or_default()).await.map_err(|e| e.to_string())?;
 
-        let r = sqlx::query(
+        let insert_res = sqlx::query(
             r#"INSERT INTO "ImportTask" (id, module, "moduleName", "fileName", "totalRows", status, "projectId", "userId", username, "dedupeKey", "createdAt", "updatedAt")
                VALUES ($1,$2,$3,$4,$5,'PENDING',$6,$7,$8,$9,$10,$10) RETURNING *"#,
         )
@@ -140,9 +145,18 @@ impl ImportQueue {
         .bind(dedupe_key)
         .bind(now)
         .fetch_one(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?;
-        tx.commit().await.map_err(|e| e.to_string())?;
+        .await;
+        let r = match insert_res {
+            Ok(r) => r,
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&payload_file).await;
+                return Err(e.to_string());
+            }
+        };
+        if let Err(e) = tx.commit().await {
+            let _ = tokio::fs::remove_file(&payload_file).await;
+            return Err(e.to_string());
+        }
         Ok(row_to_task(&r))
     }
 
@@ -217,6 +231,14 @@ impl ImportQueue {
             .await;
             if let Ok(r) = res {
                 reaped += r.rows_affected();
+                if r.rows_affected() > 0 {
+                    let stage_file = std::env::var("UPLOAD_DIR")
+                        .map(std::path::PathBuf::from)
+                        .unwrap_or_else(|_| std::path::PathBuf::from("./uploads"))
+                        .join(".staging")
+                        .join(format!("import-{}.json", id));
+                    let _ = tokio::fs::remove_file(&stage_file).await;
+                }
             }
         }
         Ok(reaped)

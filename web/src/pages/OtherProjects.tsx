@@ -135,7 +135,6 @@ function OtherProjectEditor({ seed }: { seed: unknown }) {
       if (editing) await otherProjectApi.update(editing.id, { ...values, version: editing.version });
       else await otherProjectApi.create(values);
       message.success('保存成功');
-      editorTab.closeEditor();
     } finally {
       setSaving(false);
     }

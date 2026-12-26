@@ -746,7 +746,10 @@ function OverdueEditor({
           version: editing.version,
         });
       } else {
-        if (!tranches.length) throw new Error('请至少保留一期');
+        if (!tranches.length) {
+          message.warning('请至少保留一期');
+          return false;
+        }
         await financeApi.createOverdue({
           contractId: values.contractId,
           settlementMonth: formatMonthText(values.settlementMonth),

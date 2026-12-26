@@ -12,6 +12,7 @@ import { TaskViewModal } from '@/components/procurement/TaskViewModal';
 import { ModuleListPage, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import { EditorTabPage } from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
+import { useTabsStore } from '@/store/tabs';
 import { usePermission } from '@/hooks/usePermission';
 import {
   BASIC_EDITABLE_STATUSES,
@@ -196,8 +197,10 @@ export function Initiate() {
         message.success('基本信息已保存，请继续编制总采购清单');
         setCreateStep(1);
       } else if (createdTask) {
-        // 已创建过（从第二步返回第一步再前进）：不重复创建，仅同步采购品类
+        // 已创建过（从第二步返回第一步再前进）：同步采购品类与内容/用途
         const saved: any = await procurementTaskApi.update(createdTask.id, {
+          content: values.content,
+          purpose: values.purpose,
           procurementCategory: values.procurementCategory || null,
           version: createdTask.version,
         });
@@ -205,6 +208,7 @@ export function Initiate() {
         if (typeof savedVersion === 'number') {
           setCreatedTask((prev) => (prev ? { ...prev, version: savedVersion } : prev));
         }
+        useTabsStore.getState().bumpRefresh(LIST_PATH);
         setCreateStep(1);
       } else {
         // 第一步：创建任务后进入第二步（编制总采购清单）
@@ -227,6 +231,7 @@ export function Initiate() {
         setCreateStep(1);
         // 任务已落库，让列表标签也能看到
         refreshList();
+        useTabsStore.getState().bumpRefresh(LIST_PATH);
       }
       setDirty(false);
     } finally {

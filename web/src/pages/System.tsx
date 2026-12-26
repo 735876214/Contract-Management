@@ -313,13 +313,34 @@ const PARAM_REMARK: Record<string, string> = {
 
 /** JSON 映射表编辑器（名称 ↔ 编码段，支持增删改） */
 function MappingEditor({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  let entries: [string, string][] = [];
-  try {
-    entries = Object.entries(JSON.parse(value || '{}'));
-  } catch {
-    /* JSON 损坏时视为空，保存后修复 */
-  }
+  const parseEntries = (raw: string): [string, string][] => {
+    try {
+      return Object.entries(JSON.parse(raw || '{}')).map(([k, v]) => [String(k), String(v ?? '')]);
+    } catch {
+      return [];
+    }
+  };
+  const [entries, setEntries] = useState<[string, string][]>(() => parseEntries(value));
+  useEffect(() => {
+    setEntries((prev) => {
+      const parsed = parseEntries(value);
+      const serializedPrev: Record<string, string> = {};
+      prev.forEach(([k, v]) => {
+        if (k.trim()) serializedPrev[k.trim()] = v.trim();
+      });
+      const serializedNext: Record<string, string> = {};
+      parsed.forEach(([k, v]) => {
+        if (k.trim()) serializedNext[k.trim()] = v.trim();
+      });
+      if (JSON.stringify(serializedPrev) === JSON.stringify(serializedNext)) {
+        return prev;
+      }
+      return parsed;
+    });
+  }, [value]);
+
   const update = (list: [string, string][]) => {
+    setEntries(list);
     const out: Record<string, string> = {};
     list.forEach(([k, v]) => {
       if (k.trim()) out[k.trim()] = v.trim();
@@ -353,7 +374,7 @@ function MappingEditor({ value, onChange }: { value: string; onChange: (v: strin
           <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => update(entries.filter((_, j) => j !== i))} />
         </Space.Compact>
       ))}
-      <Button size="small" icon={<PlusOutlined />} onClick={() => update([...entries, ['', '']] as [string, string][])}>
+      <Button size="small" icon={<PlusOutlined />} onClick={() => setEntries((prev) => [...prev, ['', '']])}>
         添加映射
       </Button>
     </div>

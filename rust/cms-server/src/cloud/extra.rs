@@ -206,12 +206,16 @@ pub async fn delete_dict_type(State(state): State<AppState>, headers: HeaderMap,
     check_dict_perm(&user, true, rid.clone())?;
     let pool = state.pool.as_ref().ok_or_else(|| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, "数据库未配置", rid.clone()))?;
     let exists_items: bool = sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM "DictItem" WHERE "typeCode" = (SELECT code FROM "DictType" WHERE id=$1))"#)
-        .bind(&id).fetch_one(pool).await.unwrap_or(false);
+        .bind(&id).fetch_one(pool).await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("检查字典项失败: {}", e), rid.clone()))?;
     if exists_items {
         return Err(api_err(StatusCode::BAD_REQUEST, 1001, "字典类型下存在字典项，不可删除", rid));
     }
-    sqlx::query(r#"DELETE FROM "DictType" WHERE id=$1"#).bind(&id).execute(pool).await
+    let res = sqlx::query(r#"DELETE FROM "DictType" WHERE id=$1"#).bind(&id).execute(pool).await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("删除字典类型失败: {}", e), rid.clone()))?;
+    if res.rows_affected() == 0 {
+        return Err(api_err(StatusCode::NOT_FOUND, 1404, "字典类型不存在", rid));
+    }
     Ok(ok(json!(true), StatusCode::OK, rid))
 }
 
@@ -220,8 +224,11 @@ pub async fn delete_dict_item(State(state): State<AppState>, headers: HeaderMap,
     let user = authenticate(state.pool.as_ref(), state.jwt_secret.as_deref(), &headers, &Method::DELETE).await?;
     check_dict_perm(&user, true, rid.clone())?;
     let pool = state.pool.as_ref().ok_or_else(|| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, "数据库未配置", rid.clone()))?;
-    sqlx::query(r#"DELETE FROM "DictItem" WHERE id=$1"#).bind(&id).execute(pool).await
+    let res = sqlx::query(r#"DELETE FROM "DictItem" WHERE id=$1"#).bind(&id).execute(pool).await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("删除字典项失败: {}", e), rid.clone()))?;
+    if res.rows_affected() == 0 {
+        return Err(api_err(StatusCode::NOT_FOUND, 1404, "字典项不存在", rid));
+    }
     Ok(ok(json!(true), StatusCode::OK, rid))
 }
 
@@ -308,7 +315,8 @@ pub async fn change_password(
     let new_pw = body.get("newPassword").and_then(|v| v.as_str()).unwrap_or("");
 
     let hash: Option<String> = sqlx::query_scalar(r#"SELECT password FROM "User" WHERE id=$1"#)
-        .bind(&user.user_id).fetch_optional(pool).await.unwrap_or(None);
+        .bind(&user.user_id).fetch_optional(pool).await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询用户信息失败: {}", e), rid.clone()))?;
     let Some(hash) = hash else {
         return Err(api_err(StatusCode::NOT_FOUND, 1404, "用户不存在", rid));
     };

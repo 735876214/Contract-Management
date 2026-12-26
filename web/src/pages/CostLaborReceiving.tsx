@@ -8,6 +8,7 @@ import { LABOR_RECEIVING_DOC_STATUS as DOC_STATUS } from '@/constants/laborRecei
 import { ModuleListPage, type ModuleListFilterField, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import { EditorTabPage } from '@/components/editor/EditorTabPage';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
+import { useTabsStore } from '@/store/tabs';
 import { usePermission } from '@/hooks/usePermission';
 import { withToken } from '@/utils/download';
 import { DateField } from '@/components/controls';
@@ -239,6 +240,7 @@ function DocEditor({ id }: { id: string }) {
       onOk: async () => {
         await costApi.laborReceiving.updateDoc(id, { status: DOC_STATUS.COMPLETED, version: doc?.version });
         message.success('已标记完成');
+        useTabsStore.getState().bumpRefresh(LIST_PATH);
         load();
       },
     });

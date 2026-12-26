@@ -99,6 +99,14 @@ async fn assert_member(state: &AppState, user_id: &str, is_super: bool, pid: &st
     Ok(())
 }
 
+async fn get_supplier_share_scope(pool: &sqlx::PgPool, rid: Option<String>) -> Result<String, ApiError> {
+    let val: Option<String> = sqlx::query_scalar(r#"SELECT value FROM "SysParam" WHERE key='supplier.share.scope'"#)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询供应商共享范围失败: {}", e), rid))?;
+    Ok(val.unwrap_or_else(|| "GLOBAL".into()))
+}
+
 pub async fn list_suppliers(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -114,12 +122,7 @@ pub async fn list_suppliers(
     let pool = state.pool.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, 1503, "数据库未初始化", rid.clone()))?;
     let (page, page_size, skip) = crate::cloud::schema::paginate(&query);
 
-    let scope: String = sqlx::query_scalar(r#"SELECT value FROM "SysParam" WHERE key='supplier.share.scope'"#)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "GLOBAL".into());
+    let scope = get_supplier_share_scope(pool, rid.clone()).await?;
 
     let mut cq: QueryBuilder<Postgres> = QueryBuilder::new(r#"SELECT COUNT(*)::bigint FROM "Supplier" WHERE 1=1"#);
     let mut lq: QueryBuilder<Postgres> = QueryBuilder::new(r#"SELECT * FROM "Supplier" WHERE 1=1"#);
@@ -137,10 +140,10 @@ pub async fn list_suppliers(
             qb.push(")");
         }
         if let Some(st) = query.get("status").filter(|s| !s.is_empty()) {
-            if let Ok(n) = st.parse::<i32>() {
-                qb.push(" AND status = ");
-                qb.push_bind(n);
-            }
+            let n = st.parse::<i32>()
+                .map_err(|_| err(StatusCode::BAD_REQUEST, 1001, "status 参数必须为整数", rid.clone()))?;
+            qb.push(" AND status = ");
+            qb.push_bind(n);
         }
     }
     let total: i64 = cq.build_query_scalar::<i64>().fetch_one(pool).await
@@ -174,8 +177,7 @@ pub async fn get_supplier(
         .ok_or_else(|| err(StatusCode::NOT_FOUND, 1404, "供应商不存在", rid.clone()))?;
     // 项目级供应商隔离：当 supplier.share.scope=PROJECT 且非超管时，仅允许查看本项目或全局共享（projectId 为空）供应商
     if !user.is_super_admin {
-        let scope: String = sqlx::query_scalar(r#"SELECT value FROM "SysParam" WHERE key='supplier.share.scope'"#)
-            .fetch_optional(pool).await.ok().flatten().unwrap_or_else(|| "GLOBAL".into());
+        let scope = get_supplier_share_scope(pool, rid.clone()).await?;
         if scope == "PROJECT" {
             let owner_pid: Option<String> = row.try_get("projectId").ok().flatten();
             if let Some(op) = owner_pid.filter(|s| !s.trim().is_empty()) {
@@ -208,12 +210,11 @@ pub async fn create_supplier(
         .bind(&name)
         .fetch_one(pool)
         .await
-        .unwrap_or(false);
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("检查供应商名称失败: {}", e), rid.clone()))?;
     if exists {
         return Err(err(StatusCode::BAD_REQUEST, 1001, "供应商名称已存在（系统内唯一）", rid));
     }
-    let scope: String = sqlx::query_scalar(r#"SELECT value FROM "SysParam" WHERE key='supplier.share.scope'"#)
-        .fetch_optional(pool).await.ok().flatten().unwrap_or_else(|| "GLOBAL".into());
+    let scope = get_supplier_share_scope(pool, rid.clone()).await?;
     let owner_pid = if scope == "PROJECT" { Some(_pid_ctx) } else { None };
 
     let id = uuid::Uuid::new_v4().to_string();
@@ -221,16 +222,22 @@ pub async fn create_supplier(
     let s = |k: &str| body.get(k).and_then(|v| v.as_str()).map(|x| x.to_string());
     let status = body.get("status").and_then(|v| v.as_i64()).map(|v| v as i32).or(Some(1));
     sqlx::query(
-        r#"INSERT INTO "Supplier" (id, name, "legalPerson", "contactName", "contactPhone", "contactEmail", address, remark, status, "projectId", "createdAt", "updatedAt")
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)"#,
+        r#"INSERT INTO "Supplier" (id, name, "legalPerson", "legalPhone", "contactName", "contactPhone", "contactEmail", "contractAuthPerson", "contractAuthPhone", "contractAuthIdNo", address, "bankName", "bankAccount", remark, status, "projectId", "createdAt", "updatedAt")
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$17)"#,
     )
     .bind(&id)
     .bind(&name)
     .bind(s("legalPerson"))
+    .bind(s("legalPhone"))
     .bind(s("contactName"))
     .bind(s("contactPhone"))
     .bind(s("contactEmail"))
+    .bind(s("contractAuthPerson"))
+    .bind(s("contractAuthPhone"))
+    .bind(s("contractAuthIdNo"))
     .bind(s("address"))
+    .bind(s("bankName"))
+    .bind(s("bankAccount"))
     .bind(s("remark"))
     .bind(status)
     .bind(owner_pid)

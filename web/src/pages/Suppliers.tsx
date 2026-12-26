@@ -169,7 +169,6 @@ function SupplierEditor({ seed }: { seed: unknown }) {
       if (editing) await supplierApi.update(editing.id, { ...values, version: (editing as any).version });
       else await supplierApi.create(values);
       message.success('保存成功');
-      editorTab.closeEditor();
     } finally {
       setSaving(false);
     }

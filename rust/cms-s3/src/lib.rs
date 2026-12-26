@@ -493,9 +493,9 @@ impl S3Client {
                 .and_then(|s| s.rsplit('/').next())
                 .and_then(|s| s.parse::<u64>().ok())
         } else {
-            None
+            resp.content_length()
         };
-        Ok(Some((total.or_else(|| resp.content_length()), resp)))
+        Ok(Some((total, resp)))
     }
 
     pub async fn delete_object(&self, key: &str) -> Result<(), String> {

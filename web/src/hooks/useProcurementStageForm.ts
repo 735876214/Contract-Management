@@ -7,6 +7,7 @@ import { useAuthStore } from '@/store/auth';
 import { useModuleDelete, moduleStatusOf, type ModuleListRow } from '@/components/procurement/ModuleListPage';
 import { exportTaskModuleWord } from '@/utils/procurementTaskDocs';
 import { useEditorTab, useTabRefresh } from '@/hooks/useTabs';
+import { useTabsStore } from '@/store/tabs';
 import { editorTabKey } from '@/utils/tabs';
 
 /**
@@ -193,7 +194,11 @@ export function useProcurementStageForm<TDetail extends StageFormDetailBase, TFo
   };
 
   const handleSave = async () => {
-    if (!taskId) return;
+    if (!taskId || saving) return false;
+    if (detailLoading) {
+      message.warning('详情正在加载中，请稍后再试');
+      return false;
+    }
     setSaving(true);
     try {
       await save(taskId, withVersion(buildSavePayload(form)));

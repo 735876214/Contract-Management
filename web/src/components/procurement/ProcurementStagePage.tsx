@@ -249,43 +249,45 @@ export function ProcurementStagePage<TDetail extends StageFormDetailBase, TForm>
 
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
-      {/* 标准列表页：筛选区 + 工具栏 + 数据表格 */}
-      <ModuleListPage
-        moduleKey={moduleKey}
-        baseParams={listBaseParams}
-        extraFilters={extraFilters}
-        extraColumns={extraColumns}
-        toolbarLeft={
-          listToolbarText ? (
-            <span style={{ color: 'var(--cms-muted-soft)', fontSize: 13 }}>{listToolbarText}</span>
-          ) : undefined
-        }
-        refreshKey={listRefresh + tabRefresh}
-        editPermission="procurement:edit"
-        emptyText={listEmptyText}
-        onView={handleViewRow}
-        onEdit={editRow}
-        onDelete={handleDeleteModule}
-        rowMenuItems={(row, { canEdit }) => {
-          const published = moduleStatusOf(row).value === 'PUBLISHED';
-          return published
-            ? [
-                {
-                  key: 'exportWord',
-                  label: (
-                    <span>
-                      <FileWordOutlined /> 导出Word
-                    </span>
-                  ),
-                  onClick: () => handleRowExport(row),
-                },
-                ...(canEdit
-                  ? [{ key: 'reEdit', label: '重新编辑', onClick: () => editRow(row, true) }]
-                  : []),
-              ]
-            : [];
-        }}
-      />
+      {/* 标准列表页：仅非编辑页签渲染，避免编辑页上方混入完整列表 */}
+      {!taskId && (
+        <ModuleListPage
+          moduleKey={moduleKey}
+          baseParams={listBaseParams}
+          extraFilters={extraFilters}
+          extraColumns={extraColumns}
+          toolbarLeft={
+            listToolbarText ? (
+              <span style={{ color: 'var(--cms-muted-soft)', fontSize: 13 }}>{listToolbarText}</span>
+            ) : undefined
+          }
+          refreshKey={listRefresh + tabRefresh}
+          editPermission="procurement:edit"
+          emptyText={listEmptyText}
+          onView={handleViewRow}
+          onEdit={editRow}
+          onDelete={handleDeleteModule}
+          rowMenuItems={(row, { canEdit }) => {
+            const published = moduleStatusOf(row).value === 'PUBLISHED';
+            return published
+              ? [
+                  {
+                    key: 'exportWord',
+                    label: (
+                      <span>
+                        <FileWordOutlined /> 导出Word
+                      </span>
+                    ),
+                    onClick: () => handleRowExport(row),
+                  },
+                  ...(canEdit
+                    ? [{ key: 'reEdit', label: '重新编辑', onClick: () => editRow(row, true) }]
+                    : []),
+                ]
+              : [];
+          }}
+        />
+      )}
 
       {/* 任务查看弹窗：已完成行「查看」→ 居中弹窗 */}
       <TaskViewModal task={viewRow} open={!!viewRow} onClose={() => setViewRow(null)} />

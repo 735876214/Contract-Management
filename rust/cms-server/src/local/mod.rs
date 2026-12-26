@@ -11,12 +11,36 @@ pub mod sync;
 #[cfg(feature = "embed-web")]
 pub mod web;
 
+use std::sync::{Arc, Mutex};
 use store::LocalStore;
 
 #[derive(Debug, Clone)]
 pub struct LocalServerHandle {
     pub port: u16,
     pub base_url: String,
+    shutdown_tx: Arc<Mutex<Option<tokio::sync::watch::Sender<bool>>>>,
+    join_handle: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
+    pool: sqlx::SqlitePool,
+}
+
+impl LocalServerHandle {
+    /// 优雅关闭内嵌 Axum 服务并执行 SQLite WAL checkpoint。
+    pub fn shutdown(&self) {
+        if let Some(tx) = self.shutdown_tx.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = tx.send(true);
+        }
+        if let Some(jh) = self.join_handle.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = jh.join();
+        }
+        if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            let _ = rt.block_on(async {
+                let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+                    .execute(&self.pool)
+                    .await;
+                self.pool.close().await;
+            });
+        }
+    }
 }
 
 /// 在独立线程内启动内嵌本地 Axum 服务（绑定 127.0.0.1 随机端口），供 Tauri 桌面壳加载。
@@ -29,8 +53,10 @@ pub fn spawn_local_server(store: LocalStore) -> Result<LocalServerHandle, String
         .local_addr()
         .map_err(|e| format!("读取本地端口失败: {}", e))?
         .port();
+    let pool = store.pool.clone();
     let router = crate::build_local_router(store);
-    std::thread::Builder::new()
+    let (tx, mut rx) = tokio::sync::watch::channel(false);
+    let jh = std::thread::Builder::new()
         .name("cms-local-server".into())
         .spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
@@ -48,7 +74,16 @@ pub fn spawn_local_server(store: LocalStore) -> Result<LocalServerHandle, String
                         return;
                     }
                 };
-                if let Err(e) = axum::serve(listener, router).await {
+                if let Err(e) = axum::serve(listener, router)
+                    .with_graceful_shutdown(async move {
+                        while !*rx.borrow() {
+                            if rx.changed().await.is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .await
+                {
                     tracing::error!("本地内嵌服务异常退出: {}", e);
                 }
             });
@@ -57,6 +92,9 @@ pub fn spawn_local_server(store: LocalStore) -> Result<LocalServerHandle, String
     Ok(LocalServerHandle {
         port,
         base_url: format!("http://127.0.0.1:{}", port),
+        shutdown_tx: Arc::new(Mutex::new(Some(tx))),
+        join_handle: Arc::new(Mutex::new(Some(jh))),
+        pool,
     })
 }
 

@@ -229,7 +229,6 @@ function ProjectEditor({ seed }: { seed: unknown }) {
       message.success('保存成功');
       // 新建/改名后刷新顶部项目下拉（store.projects 是登录快照，不刷则新项目选不到）
       useAuthStore.getState().refreshProjects().catch(() => undefined);
-      editorTab.closeEditor();
     } finally {
       setSaving(false);
     }

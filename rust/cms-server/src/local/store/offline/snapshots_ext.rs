@@ -45,6 +45,44 @@ fn check_rows_affected(res: sqlx::sqlite::SqliteQueryResult) -> DomainResult<()>
     Ok(())
 }
 
+async fn assert_contract_in_project(
+    conn: &mut SqliteConnection,
+    contract_id: &str,
+    project_id: &str,
+) -> DomainResult<()> {
+    let exists: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM contracts WHERE id = ? AND project_id = ? AND deleted = 0 LIMIT 1",
+    )
+    .bind(contract_id)
+    .bind(project_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db_err)?;
+    if exists.is_none() {
+        return Err(DomainError::Forbidden("关联合同不存在或不属于当前项目".into()));
+    }
+    Ok(())
+}
+
+async fn assert_settlement_in_project(
+    conn: &mut SqliteConnection,
+    settlement_id: &str,
+    project_id: &str,
+) -> DomainResult<()> {
+    let exists: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM settlements WHERE id = ? AND project_id = ? AND deleted = 0 LIMIT 1",
+    )
+    .bind(settlement_id)
+    .bind(project_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db_err)?;
+    if exists.is_none() {
+        return Err(DomainError::Forbidden("关联结算单不存在或不属于当前项目".into()));
+    }
+    Ok(())
+}
+
 impl LocalStore {
     pub(super) async fn apply_offline_ext_mutation_conn(
         &self,
@@ -63,6 +101,7 @@ impl LocalStore {
                 "CREATE" => {
                     let sid = opt_str(payload, &["settlementId"])
                         .ok_or_else(|| DomainError::BadRequest("settlementId 不能为空".into()))?;
+                    assert_settlement_in_project(&mut *conn, &sid, project_id).await?;
                     let mid = opt_str(payload, &["materialBaseId"])
                         .ok_or_else(|| DomainError::BadRequest("materialBaseId 不能为空".into()))?;
                     sqlx::query(
@@ -181,6 +220,7 @@ impl LocalStore {
                 "CREATE" => {
                     let cid = opt_str(payload, &["contractId"])
                         .ok_or_else(|| DomainError::BadRequest("contractId 不能为空".into()))?;
+                    assert_contract_in_project(&mut *conn, &cid, project_id).await?;
                     sqlx::query(
                         r#"INSERT INTO factoring_costs (
                             id, contract_id, seq_no, financing_date, financing_amount, actual_receipt,
@@ -248,6 +288,7 @@ impl LocalStore {
                 "CREATE" => {
                     let cid = opt_str(payload, &["contractId"])
                         .ok_or_else(|| DomainError::BadRequest("contractId 不能为空".into()))?;
+                    assert_contract_in_project(&mut *conn, &cid, project_id).await?;
                     let sm = opt_str(payload, &["settlementMonth"]).unwrap_or_default();
                     sqlx::query(
                         r#"INSERT INTO overdue_payables (
@@ -308,6 +349,7 @@ impl LocalStore {
                 "CREATE" => {
                     let cid = opt_str(payload, &["contractId"])
                         .ok_or_else(|| DomainError::BadRequest("contractId 不能为空".into()))?;
+                    assert_contract_in_project(&mut *conn, &cid, project_id).await?;
                     let pay_date = parse_date_ms(payload.get("payDate"))?.unwrap_or(now);
                     let amt = num_from_val(payload.get("amount")).unwrap_or(0.0);
                     sqlx::query(
@@ -360,6 +402,7 @@ impl LocalStore {
                 "CREATE" => {
                     let cid = opt_str(payload, &["contractId"])
                         .ok_or_else(|| DomainError::BadRequest("contractId 不能为空".into()))?;
+                    assert_contract_in_project(&mut *conn, &cid, project_id).await?;
                     let title = opt_str(payload, &["title"]).unwrap_or_else(|| "履约节点".into());
                     sqlx::query(
                         r#"INSERT INTO contract_fulfillments (
@@ -420,6 +463,7 @@ impl LocalStore {
                 "CREATE" => {
                     let cid = opt_str(payload, &["contractId"])
                         .ok_or_else(|| DomainError::BadRequest("contractId 不能为空".into()))?;
+                    assert_contract_in_project(&mut *conn, &cid, project_id).await?;
                     let mbid = opt_str(payload, &["materialBaseId"])
                         .ok_or_else(|| DomainError::BadRequest("materialBaseId 不能为空".into()))?;
                     let unit = opt_str(payload, &["unit"]).unwrap_or_default();
@@ -680,6 +724,11 @@ impl LocalStore {
             },
             "contracttemplate" | "contract_template" | "contract_templates" => match op {
                 "CREATE" => {
+                    if let Some(req_pid) = opt_str(payload, &["projectId"]) {
+                        if req_pid != project_id {
+                            return Err(DomainError::Forbidden("无权跨项目创建合同模板".into()));
+                        }
+                    }
                     let name = opt_str(payload, &["name"])
                         .ok_or_else(|| DomainError::BadRequest("模板名称不能为空".into()))?;
                     sqlx::query(
@@ -694,7 +743,7 @@ impl LocalStore {
                     .bind(json_str_val(payload.get("tags")))
                     .bind(int_val(payload.get("status")))
                     .bind(opt_str(payload, &["content"]))
-                    .bind(opt_str(payload, &["projectId"]))
+                    .bind(project_id)
                     .bind(user_id)
                     .bind(now)
                     .bind(now)

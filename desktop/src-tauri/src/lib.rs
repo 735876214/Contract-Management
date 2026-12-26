@@ -32,6 +32,7 @@ pub struct AppState {
     pub local_api_url: String,
     pub local_db_path: String,
     pub local_files_dir: String,
+    pub server_handle: cms_server::local::LocalServerHandle,
 }
 
 #[tauri::command]
@@ -102,7 +103,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             }
             "tray_quit" => {
                 if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.close();
+                    let _ = w.destroy();
                 }
                 app.exit(0);
             }
@@ -126,7 +127,19 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 #[tauri::command]
-fn outbox_enqueue(state: State<'_, AppState>, intent: LocalIntent) -> Result<bool, String> {
+fn outbox_enqueue(state: State<'_, AppState>, mut intent: LocalIntent) -> Result<bool, String> {
+    let op = cms_outbox::normalize_op(&intent.op)
+        .ok_or_else(|| format!("非法操作类型 op: {}", intent.op))?;
+    if intent.id.trim().is_empty()
+        || intent.device_id.trim().is_empty()
+        || intent.entity_type.trim().is_empty()
+        || intent.entity_id.trim().is_empty()
+        || intent.idempotency_key.trim().is_empty()
+    {
+        return Err("离线队列参数缺失（id/deviceId/entityType/entityId/idempotencyKey 不能为空）".into());
+    }
+    intent.op = op.to_string();
+    intent.status = cms_outbox::ST_PENDING.to_string();
     let ob = state.outbox.lock().map_err(|e| e.to_string())?;
     ob.enqueue(&intent).map_err(|e| e.to_string())
 }
@@ -180,7 +193,8 @@ fn open_outbox(app: &tauri::App, platform: &dyn PlatformAdapter) -> Result<Outbo
         let p = p.trim();
         if !p.is_empty() {
             if let Some(parent) = std::path::Path::new(p).parent().filter(|d| !d.as_os_str().is_empty()) {
-                let _ = std::fs::create_dir_all(parent);
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| io_err(format!("创建离线队列目录 {} 失败: {}", parent.display(), e)))?;
             }
             return Outbox::open(p)
                 .map_err(|e| io_err(format!("无法打开 CMS_OUTBOX_PATH 指定的离线队列库: {}", e)));
@@ -189,8 +203,9 @@ fn open_outbox(app: &tauri::App, platform: &dyn PlatformAdapter) -> Result<Outbo
     let dir = app
         .path()
         .app_data_dir()
-        .unwrap_or_else(|_| std::path::PathBuf::from("."));
-    let _ = std::fs::create_dir_all(&dir);
+        .map_err(|e| io_err(format!("无法定位应用数据目录（请检查系统权限或设置 CMS_OUTBOX_PATH）: {}", e)))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| io_err(format!("创建应用数据目录 {} 失败: {}", dir.display(), e)))?;
     let path = dir.join(platform.outbox_db_name());
     Outbox::open(path.to_string_lossy().as_ref())
         .map_err(|e| io_err(format!("无法打开本地离线队列库: {}", e)))
@@ -225,18 +240,25 @@ pub fn run() {
             let data_dir: PathBuf = app
                 .path()
                 .app_data_dir()
-                .unwrap_or_else(|_| PathBuf::from("."));
-            let _ = std::fs::create_dir_all(&data_dir);
+                .map_err(|e| io_err(format!("无法定位应用数据目录: {}", e)))?;
+            std::fs::create_dir_all(&data_dir)
+                .map_err(|e| io_err(format!("创建应用数据目录失败: {}", e)))?;
             let db_path = std::env::var("CMS_LOCAL_DB")
                 .ok()
                 .filter(|s| !s.trim().is_empty())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| data_dir.join("cms-local.db"));
+            if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| io_err(format!("创建本地数据库目录 {} 失败: {}", parent.display(), e)))?;
+            }
             let files_dir = std::env::var("CMS_LOCAL_FILES_DIR")
                 .ok()
                 .filter(|s| !s.trim().is_empty())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| data_dir.join("files"));
+            std::fs::create_dir_all(&files_dir)
+                .map_err(|e| io_err(format!("创建本地附件目录 {} 失败: {}", files_dir.display(), e)))?;
 
             let store = tauri::async_runtime::block_on(LocalStore::open(
                 &db_path,
@@ -248,6 +270,7 @@ pub fn run() {
             let url: tauri::Url = format!("{}/", server.base_url)
                 .parse()
                 .map_err(|e| io_err(format!("非法本地服务地址: {}", e)))?;
+            let allowed_origin = url.origin();
 
             let local_db_path = db_path.to_string_lossy().to_string();
             let local_files_dir = files_dir.to_string_lossy().to_string();
@@ -260,15 +283,18 @@ pub fn run() {
                 local_api_url,
                 local_db_path,
                 local_files_dir,
+                server_handle: server,
             });
 
-            // 创建主窗口加载本地内嵌服务（同源 /api + 嵌入的 web/dist）
+            // 创建主窗口加载本地内嵌服务（同源 /api + 嵌入的 web/dist），锁定仅允许导航到同源本地服务
             let main_window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
                 .title("CMS 合同管理（本地端）")
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(1024.0, 700.0)
                 .resizable(true)
                 .center()
+                .on_navigation(move |nav_url| nav_url.origin() == allowed_origin)
+                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
                 .build()?;
             // Windows 桌面习惯：点关闭按钮隐藏到系统托盘，托盘菜单「退出」才真正退出
             let win_for_close = main_window.clone();
@@ -291,6 +317,18 @@ pub fn run() {
             outbox_mark_failed,
             outbox_retry
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running CMS desktop");
+        .build(tauri::generate_context!())
+        .unwrap_or_else(|e| {
+            let msg = format!("CMS 桌面端启动失败: {}", e);
+            eprintln!("{}", msg);
+            let _ = std::fs::write(std::env::temp_dir().join("cms-desktop-startup-error.log"), &msg);
+            std::process::exit(1);
+        })
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    state.server_handle.shutdown();
+                }
+            }
+        });
 }

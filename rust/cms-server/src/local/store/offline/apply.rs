@@ -709,8 +709,25 @@ impl LocalStore {
         }
 
         let mut tx = self.pool.begin().await.map_err(db_err)?;
+        let now = now_ms();
+        let upd = sqlx::query(
+            "UPDATE conflict_chains SET status = 'RESOLVED', resolved_by = ?, resolved_at = ?, resolution = ?, updated_at = ? WHERE id = ? AND project_id = ? AND status = 'OPEN'",
+        )
+        .bind(user_id)
+        .bind(now)
+        .bind(&res_upper)
+        .bind(now)
+        .bind(id)
+        .bind(project_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        if upd.rows_affected() == 0 {
+            return Err(DomainError::BadRequest("该冲突已解决，不可重复裁决".into()));
+        }
+
         if res_upper == "TAKE_MINE" {
-            if let Some(latest_entry) = chain.entries.first() {
+            if let Some(latest_entry) = chain.entries.last() {
                 let snap = Self::fetch_offline_entity_snapshot_conn(
                     &mut tx,
                     &chain.entity_type,
@@ -746,19 +763,6 @@ impl LocalStore {
             }
         }
 
-        let now = now_ms();
-        sqlx::query(
-            "UPDATE conflict_chains SET status = 'RESOLVED', resolved_by = ?, resolved_at = ?, resolution = ?, updated_at = ? WHERE id = ? AND project_id = ?",
-        )
-        .bind(user_id)
-        .bind(now)
-        .bind(&res_upper)
-        .bind(now)
-        .bind(id)
-        .bind(project_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
         tx.commit().await.map_err(db_err)?;
 
         self.get_conflict(project_id, id)

@@ -135,6 +135,7 @@ export function ContractDraft() {
       message.success('草稿已创建，请完善清单后发布');
       createForm.resetFields();
       refreshList();
+      useTabsStore.getState().bumpRefresh(LIST_PATH);
       // 换成本草稿的编辑器标签（关掉 "new" 标签，但**不要**导航回列表——否则会闪一下列表）
       const newId = created?.id || created?.data?.id;
       useTabsStore.getState().closeTab(editorTab.tabKey);
@@ -214,6 +215,9 @@ export function ContractDraft() {
       // 需求修正3：基础信息变更后需重新预览确认，发布按钮重新禁用
       setPreviewed(false);
       setDirty(false);
+      if (silent) {
+        useTabsStore.getState().bumpRefresh(LIST_PATH);
+      }
       return true;
     } finally {
       setSaving(false);

@@ -96,6 +96,7 @@ export function ReceiptOrders() {
   const [details, setDetails] = useState<any[]>(() => seed?.details ?? []);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [loadingDetails, setLoadingDetails] = useState(false);
 
   // 下拉数据源
@@ -374,6 +375,7 @@ export function ReceiptOrders() {
 
   /** 明细单元格改动：重算综合单价与综合总价（前端实时预览，服务端保存时二次计算） */
   const patchDetail = useCallback((key: React.Key, field: string, value: any) => {
+    setDirty(true);
     setDetails((prev) =>
       prev.map((r) => {
         if (r.key !== key) return r;
@@ -388,6 +390,7 @@ export function ReceiptOrders() {
 
   const removeSelected = () => {
     if (!selectedRowKeys.length) return message.warning('请先勾选要删除的明细行');
+    setDirty(true);
     setDetails((prev) => prev.filter((r) => !selectedRowKeys.includes(r.key)));
     setSelectedRowKeys([]);
     message.success('已删除所选明细行');
@@ -407,6 +410,7 @@ export function ReceiptOrders() {
         scanUrl: arr?.[0]?.key || toStorageKey(arr?.[0]?.url),
         scanFileName: arr?.[0]?.fileName,
       });
+      setDirty(true);
       message.success(`「${arr?.[0]?.fileName}」上传成功`);
       options.onSuccess?.(arr?.[0]);
     } catch (e) {
@@ -418,9 +422,15 @@ export function ReceiptOrders() {
 
   const submit = async () => {
     const values = await headerForm.validateFields();
-    if (!details.length) return message.warning('请先带出物资明细');
+    if (!details.length) {
+      message.warning('请先带出物资明细');
+      return false;
+    }
     const invalid = details.find((d) => d.receivedQty == null || d.receivedQty === '');
-    if (invalid) return message.warning(`物资「${invalid.materialName || '-'}」请填写实收数量`);
+    if (invalid) {
+      message.warning(`物资「${invalid.materialName || '-'}」请填写实收数量`);
+      return false;
+    }
 
     const payload: any = {
       ...values,
@@ -473,8 +483,6 @@ export function ReceiptOrders() {
       } else {
         message.success('保存成功');
       }
-      // 保存成功 → 关掉编辑器标签并让列表标签重新取数（closeEditor 内部会 bump）
-      editorTab.closeEditor();
     } finally {
       setSaving(false);
     }
@@ -677,12 +685,13 @@ export function ReceiptOrders() {
       listPath={LIST_PATH}
       title={editingId ? '编辑收领单' : '新增收领单'}
       saving={saving}
+      dirty={dirty}
       onSave={submit}
       saveText="保存并推送总日报"
     >
       {/* ==================== 基本信息（动态表单 + 互锁） ==================== */}
       <Card size="small" title="基本信息" style={{ marginBottom: 12 }}>
-        <Form form={headerForm} layout="vertical">
+        <Form form={headerForm} layout="vertical" onValuesChange={() => setDirty(true)}>
           {/*
             隐藏字段：useWatch 只能监听已注册的字段。
             supplierType / receivingUnitType 由弹窗选择时写入，用于驱动条件渲染与互锁。

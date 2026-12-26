@@ -91,9 +91,10 @@ async fn get_permissions(pool: &sqlx::postgres::PgPool, user_id: &str, is_super:
     }
     sqlx::query(
         r#"SELECT DISTINCT p.code FROM "UserRole" ur
-           JOIN "RolePermission" rp ON rp."roleId" = ur."roleId"
+           JOIN "Role" r ON r."id" = ur."roleId"
+           JOIN "RolePermission" rp ON rp."roleId" = r."id"
            JOIN "Permission" p ON p.id = rp."permissionId"
-           WHERE ur."userId" = $1"#,
+           WHERE ur."userId" = $1 AND r."status" = 1"#,
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -528,12 +529,14 @@ pub async fn list_projects_cloud(
             qb.push_bind(st.clone());
         }
     }
-    let total: i64 = cq.build_query_scalar::<i64>().fetch_one(pool).await.unwrap_or(0);
+    let total: i64 = cq.build_query_scalar::<i64>().fetch_one(pool).await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询项目总数失败: {}", e), rid.clone()))?;
     lq.push(r#" ORDER BY "createdAt" DESC, id DESC LIMIT "#);
     lq.push_bind(page_size);
     lq.push(" OFFSET ");
     lq.push_bind(skip);
-    let rows = lq.build().fetch_all(pool).await.unwrap_or_default();
+    let rows = lq.build().fetch_all(pool).await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询项目列表失败: {}", e), rid.clone()))?;
     let mut list: Vec<Value> = rows.iter().map(row_to_project_full).collect();
     if !list.is_empty() {
         let ids: Vec<String> = list.iter().filter_map(|p| p.get("id").and_then(|v| v.as_str()).map(|s| s.to_string())).collect();
@@ -546,7 +549,7 @@ pub async fn list_projects_cloud(
         .bind(&ids[..])
         .fetch_all(pool)
         .await
-        .unwrap_or_default();
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询项目成员失败: {}", e), rid.clone()))?;
         for p in &mut list {
             let pid = p.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let members: Vec<Value> = mrows.iter().filter(|m| m.try_get::<String, _>("projectId").unwrap_or_default() == pid).map(|m| json!({

@@ -23,6 +23,13 @@ fn val_to_str(v: &Value) -> String {
     }
 }
 
+fn val_to_num_str(v: &Value) -> String {
+    match v {
+        Value::Bool(b) => if *b { "1".to_string() } else { "0".to_string() },
+        _ => val_to_str(v),
+    }
+}
+
 /// 采购任务类型判定（精确匹配 `FRAMEWORK` / `SINGLE` / `EMERGENCY`）。
 pub fn is_procurement_task_type(v: &str) -> bool {
     matches!(v, "FRAMEWORK" | "SINGLE" | "EMERGENCY")
@@ -106,7 +113,7 @@ pub fn lowest_price_suppliers_json(rows_json: &str) -> String {
             if unit.is_empty() {
                 return None;
             }
-            let price_str = val_to_str(&r.total_price);
+            let price_str = val_to_num_str(&r.total_price);
             let amount = num(&price_str)?;
             Some(LowestPriceSupplier {
                 supplier: unit,
@@ -164,7 +171,7 @@ pub fn derive_cost_row_json(row_json: &str) -> String {
         income: Value::Null,
         cost: Value::Null,
     });
-    let derived = derive_cost_row(&val_to_str(&row.income), &val_to_str(&row.cost));
+    let derived = derive_cost_row(&val_to_num_str(&row.income), &val_to_num_str(&row.cost));
     serde_json::to_string(&derived)
         .unwrap_or_else(|_| r#"{"income":0.0,"cost":0.0,"benefit":0.0,"rate":0.0}"#.to_string())
 }
@@ -176,7 +183,7 @@ pub fn summarize_cost_json(rows_json: &str) -> String {
     let mut cost = 0.0_f64;
     let mut benefit = 0.0_f64;
     for r in rows.into_iter().flatten() {
-        let d = derive_cost_row(&val_to_str(&r.income), &val_to_str(&r.cost));
+        let d = derive_cost_row(&val_to_num_str(&r.income), &val_to_num_str(&r.cost));
         income = round2(Some(income + d.income));
         cost = round2(Some(cost + d.cost));
         benefit = round2(Some(benefit + d.benefit));
@@ -226,12 +233,12 @@ pub fn cost_rows_from_total_list_json(items_json: &str) -> String {
         .into_iter()
         .flatten()
         .map(|i| {
-            let qty = val_to_str(&i.qty);
+            let qty = val_to_num_str(&i.qty);
             CostRowFromTotal {
                 material_name: val_to_str(&i.material_name),
                 spec: val_to_str(&i.spec),
-                income: calc_income_wan(&val_to_str(&i.income_price), &qty),
-                cost: calc_cost_wan(&val_to_str(&i.plan_price), &qty),
+                income: calc_income_wan(&val_to_num_str(&i.income_price), &qty),
+                cost: calc_cost_wan(&val_to_num_str(&i.plan_price), &qty),
             }
         })
         .collect();

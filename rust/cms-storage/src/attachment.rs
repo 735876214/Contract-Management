@@ -623,6 +623,51 @@ impl MetaDb {
         Ok(())
     }
 
+    pub async fn has_committed_storage_key(&self, storage_key: &str) -> Result<bool, String> {
+        let exists: bool = match self {
+            MetaDb::Postgres(pool) => {
+                sqlx::query_scalar(
+                    r#"SELECT EXISTS(SELECT 1 FROM cms_attachment_blobs WHERE storage_key=$1 AND status='committed')"#,
+                )
+                .bind(storage_key)
+                .fetch_one(pool)
+                .await
+                .map_err(|e| format!("检查已提交附件 key 失败: {}", e))?
+            }
+            MetaDb::Sqlite(pool) => {
+                let n: i64 = sqlx::query_scalar(
+                    r#"SELECT EXISTS(SELECT 1 FROM cms_attachment_blobs WHERE storage_key=?1 AND status='committed')"#,
+                )
+                .bind(storage_key)
+                .fetch_one(pool)
+                .await
+                .map_err(|e| format!("检查已提交附件 key 失败: {}", e))?;
+                n != 0
+            }
+        };
+        Ok(exists)
+    }
+
+    pub async fn delete_restored_row_by_id(&self, id: &str) -> Result<(), String> {
+        match self {
+            MetaDb::Postgres(pool) => {
+                sqlx::query(r#"DELETE FROM cms_attachment_blobs WHERE id=$1"#)
+                    .bind(id)
+                    .execute(pool)
+                    .await
+                    .map_err(|e| format!("回滚恢复附件记录失败: {}", e))?;
+            }
+            MetaDb::Sqlite(pool) => {
+                sqlx::query(r#"DELETE FROM cms_attachment_blobs WHERE id=?1"#)
+                    .bind(id)
+                    .execute(pool)
+                    .await
+                    .map_err(|e| format!("回滚恢复附件记录失败: {}", e))?;
+            }
+        }
+        Ok(())
+    }
+
     /// 执行两阶段提交（stage 文件已写入暂存区后调用）：
     /// 1. 幂等键命中 `committed` 直接返回既有正式键并清理新暂存文件；
     /// 2. DB 事务外写 `pending`（或事务内关联后 commit）；

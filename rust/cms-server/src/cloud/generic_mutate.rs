@@ -459,9 +459,16 @@ async fn update_model_row(model_name: &str, edit_perm: &str, state: AppState, he
     let mut qb: sqlx::QueryBuilder<Postgres> = sqlx::QueryBuilder::new(format!("UPDATE \"{}\" SET ", m.name));
     let mut pushed = 0usize;
     for c in &updatable {
+        let val = obj.get(&c.field).cloned().unwrap_or(Value::Null);
+        if c.field == "name" {
+            if let Some(s) = val.as_str() {
+                if s.trim().is_empty() {
+                    return api_err(StatusCode::BAD_REQUEST, 1001, "名称不能为空", rid).into_response();
+                }
+            }
+        }
         if pushed > 0 { qb.push(", "); }
         qb.push(format!("\"{}\" = ", c.field));
-        let val = obj.get(&c.field).cloned().unwrap_or(Value::Null);
         qb = match bind_value(qb, c, &val) {
             Ok(q) => q,
             Err(msg) => return api_err(StatusCode::BAD_REQUEST, 1001, msg, rid).into_response(),
@@ -476,6 +483,10 @@ async fn update_model_row(model_name: &str, edit_perm: &str, state: AppState, he
     if has_column(&m, "updatedAt") {
         if pushed > 0 { qb.push(", "); }
         qb.push(r#""updatedAt" = CURRENT_TIMESTAMP"#);
+        pushed += 1;
+    }
+    if pushed == 0 {
+        return api_err(StatusCode::BAD_REQUEST, 1001, "无可更新字段", rid).into_response();
     }
     qb.push(" WHERE id = ");
     qb.push_bind(id.clone());
@@ -652,12 +663,27 @@ async fn delete_model_row(model_name: &str, edit_perm: &str, state: AppState, he
     };
     let payload = row_json(&r, &m);
 
-    // 防止误删子数据导致外键级联污染：Contract 若有结算/发票关联则拦截（对齐 NestJS 合同删除守卫）
+    // 防止误删子数据导致外键级联污染：Contract 若有结算/发票/付款/总结算/合同物资关联则拦截
     if model_name == "Contract" {
-        let ref_cnt: i64 = sqlx::query_scalar(r#"SELECT (SELECT COUNT(*) FROM "Settlement" WHERE "contractId"=$1) + (SELECT COUNT(*) FROM "Invoice" WHERE "contractId"=$1)"#)
-            .bind(&id).fetch_one(pool).await.unwrap_or(0);
+        let ref_cnt: i64 = match sqlx::query_scalar(
+            r#"SELECT (SELECT COUNT(*) FROM "Settlement" WHERE "contractId"=$1)
+                    + (SELECT COUNT(*) FROM "Invoice" WHERE "contractId"=$1)
+                    + (SELECT COUNT(*) FROM "PaymentRecord" WHERE "contractId"=$1)
+                    + (SELECT COUNT(*) FROM "FinalSettlement" WHERE "contractId"=$1)
+                    + (SELECT COUNT(*) FROM "ContractMaterial" WHERE "contractId"=$1)"#,
+        )
+        .bind(&id)
+        .fetch_one(pool)
+        .await
+        {
+            Ok(n) => n,
+            Err(e) => {
+                tracing::warn!("check contract references failed for {}: {}", id, e);
+                return api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, "校验合同关联数据失败", rid).into_response();
+            }
+        };
         if ref_cnt > 0 {
-            return api_err(StatusCode::BAD_REQUEST, 1001, "合同已关联结算单或发票，不可直接删除，请归档或变更状态", rid).into_response();
+            return api_err(StatusCode::BAD_REQUEST, 1001, "合同已关联结算单、发票、付款记录或合同物资，不可直接删除，请归档或变更状态", rid).into_response();
         }
     }
 
@@ -720,8 +746,12 @@ pub async fn update_project_safe(
                 } else {
                     return api_err(StatusCode::BAD_REQUEST, 1001, format!("字段 {} 日期时间格式非法", field), rid).into_response();
                 }
+            } else if v.is_null() {
+                qb.push_bind(None::<String>);
+            } else if let Some(s) = v.as_str() {
+                qb.push_bind(Some(s.to_owned()));
             } else {
-                qb.push_bind(v.as_str().map(str::to_owned));
+                return api_err(StatusCode::BAD_REQUEST, 1001, format!("字段 {} 必须为字符串", field), rid).into_response();
             }
             pushed += 1;
         }

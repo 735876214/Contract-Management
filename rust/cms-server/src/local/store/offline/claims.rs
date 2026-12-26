@@ -30,92 +30,109 @@ impl LocalStore {
         let ttl_ms = Self::normalize_ttl_ms(input.get("ttlMs").and_then(|v| v.as_i64()));
         let now = now_ms();
 
-        let existing = sqlx::query(
-            "SELECT * FROM edit_claims WHERE entity_type = ? AND entity_id = ?",
-        )
-        .bind(&entity_type)
-        .bind(&entity_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(db_err)?;
+        let mut conn = self.pool.acquire().await.map_err(db_err)?;
+        sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await.map_err(db_err)?;
 
-        let (holder_uid, expires_ms) = match &existing {
-            Some(r) => (
-                r.try_get::<String, _>("holder_user_id").unwrap_or_default(),
-                r.try_get::<i64, _>("expires_at").unwrap_or(0),
-            ),
-            None => (String::new(), 0),
-        };
+        let work: DomainResult<Value> = async {
+            let existing = sqlx::query(
+                "SELECT * FROM edit_claims WHERE entity_type = ? AND entity_id = ?",
+            )
+            .bind(&entity_type)
+            .bind(&entity_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db_err)?;
 
-        let state = off_claim_state(&holder_uid, expires_ms as f64, now as f64, user_id);
-        if state == CLAIM_HELD {
-            let holder_name = existing
-                .as_ref()
-                .and_then(|r| r.try_get::<Option<String>, _>("holder_username").ok().flatten())
-                .unwrap_or(holder_uid);
-            return Err(DomainError::Conflict(format!(
-                "该记录已被 {} 占用（到期 {}）",
-                holder_name,
-                fmt_ms(expires_ms)
-            )));
-        }
-
-        let new_expires = off_claim_renew_expires_at(now as f64, ttl_ms as f64) as i64;
-        let action = if let Some(r) = existing {
-            let id: String = r.try_get("id").unwrap_or_default();
-            let claimed_at: i64 = if state == CLAIM_OWNED {
-                r.try_get("claimed_at").unwrap_or(now)
-            } else {
-                now
+            let (holder_uid, expires_ms) = match &existing {
+                Some(r) => (
+                    r.try_get::<String, _>("holder_user_id").unwrap_or_default(),
+                    r.try_get::<i64, _>("expires_at").unwrap_or(0),
+                ),
+                None => (String::new(), 0),
             };
-            sqlx::query(
-                "UPDATE edit_claims SET project_id = ?, holder_user_id = ?, holder_username = ?, holder_device_id = ?, claimed_at = ?, last_heartbeat_at = ?, expires_at = ?, release_reason = NULL WHERE id = ?",
-            )
-            .bind(project_id)
-            .bind(user_id)
-            .bind(username)
-            .bind(&device_id)
-            .bind(claimed_at)
-            .bind(now)
-            .bind(new_expires)
-            .bind(&id)
-            .execute(&self.pool)
-            .await
-            .map_err(db_err)?;
-            if state == CLAIM_OWNED { "RENEWED" } else { "TAKEN_OVER" }
-        } else {
-            let id = Uuid::new_v4().simple().to_string();
-            sqlx::query(
-                "INSERT INTO edit_claims (id, project_id, entity_type, entity_id, holder_user_id, holder_username, holder_device_id, claimed_at, last_heartbeat_at, expires_at, release_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-            )
-            .bind(&id)
-            .bind(project_id)
-            .bind(&entity_type)
-            .bind(&entity_id)
-            .bind(user_id)
-            .bind(username)
-            .bind(&device_id)
-            .bind(now)
-            .bind(now)
-            .bind(new_expires)
-            .execute(&self.pool)
-            .await
-            .map_err(db_err)?;
-            "CLAIMED"
-        };
 
-        let row = sqlx::query("SELECT * FROM edit_claims WHERE entity_type = ? AND entity_id = ?")
-            .bind(&entity_type)
-            .bind(&entity_id)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(db_err)?;
-        let claim = row_to_claim(&row);
-        let mut val = serde_json::to_value(claim).map_err(|e| DomainError::Internal(e.to_string()))?;
-        if let Some(obj) = val.as_object_mut() {
-            obj.insert("action".into(), json!(action));
+            let state = off_claim_state(&holder_uid, expires_ms as f64, now as f64, user_id);
+            if state == CLAIM_HELD {
+                let holder_name = existing
+                    .as_ref()
+                    .and_then(|r| r.try_get::<Option<String>, _>("holder_username").ok().flatten())
+                    .unwrap_or(holder_uid);
+                return Err(DomainError::Conflict(format!(
+                    "该记录已被 {} 占用（到期 {}）",
+                    holder_name,
+                    fmt_ms(expires_ms)
+                )));
+            }
+
+            let new_expires = off_claim_renew_expires_at(now as f64, ttl_ms as f64) as i64;
+            let action = if let Some(r) = existing {
+                let id: String = r.try_get("id").unwrap_or_default();
+                let claimed_at: i64 = if state == CLAIM_OWNED {
+                    r.try_get("claimed_at").unwrap_or(now)
+                } else {
+                    now
+                };
+                sqlx::query(
+                    "UPDATE edit_claims SET project_id = ?, holder_user_id = ?, holder_username = ?, holder_device_id = ?, claimed_at = ?, last_heartbeat_at = ?, expires_at = ?, release_reason = NULL WHERE id = ?",
+                )
+                .bind(project_id)
+                .bind(user_id)
+                .bind(username)
+                .bind(&device_id)
+                .bind(claimed_at)
+                .bind(now)
+                .bind(new_expires)
+                .bind(&id)
+                .execute(&mut *conn)
+                .await
+                .map_err(db_err)?;
+                if state == CLAIM_OWNED { "RENEWED" } else { "TAKEN_OVER" }
+            } else {
+                let id = Uuid::new_v4().simple().to_string();
+                sqlx::query(
+                    "INSERT INTO edit_claims (id, project_id, entity_type, entity_id, holder_user_id, holder_username, holder_device_id, claimed_at, last_heartbeat_at, expires_at, release_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                )
+                .bind(&id)
+                .bind(project_id)
+                .bind(&entity_type)
+                .bind(&entity_id)
+                .bind(user_id)
+                .bind(username)
+                .bind(&device_id)
+                .bind(now)
+                .bind(now)
+                .bind(new_expires)
+                .execute(&mut *conn)
+                .await
+                .map_err(db_err)?;
+                "CLAIMED"
+            };
+
+            let row = sqlx::query("SELECT * FROM edit_claims WHERE entity_type = ? AND entity_id = ?")
+                .bind(&entity_type)
+                .bind(&entity_id)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(db_err)?;
+            let claim = row_to_claim(&row);
+            let mut val = serde_json::to_value(claim).map_err(|e| DomainError::Internal(e.to_string()))?;
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("action".into(), json!(action));
+            }
+            Ok(val)
         }
-        Ok(val)
+        .await;
+
+        match work {
+            Ok(val) => {
+                sqlx::query("COMMIT").execute(&mut *conn).await.map_err(db_err)?;
+                Ok(val)
+            }
+            Err(e) => {
+                let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+                Err(e)
+            }
+        }
     }
 
     pub async fn heartbeat_claim(

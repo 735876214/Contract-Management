@@ -74,6 +74,9 @@ pub const PICK_THEIRS: i32 = 2;
 /// 注：调用方应先过 `off_clock_suspicious`，可疑时不调用本函数（直接人工）。
 #[wasm_bindgen]
 pub fn off_pick_default(mine_client_at_ms: f64, theirs_client_at_ms: f64) -> i32 {
+    if !mine_client_at_ms.is_finite() || !theirs_client_at_ms.is_finite() {
+        return PICK_MANUAL;
+    }
     if mine_client_at_ms > theirs_client_at_ms {
         PICK_MINE
     } else if mine_client_at_ms < theirs_client_at_ms {
@@ -134,7 +137,7 @@ pub fn off_clock_offset(server_now_ms: f64, local_now_ms: f64) -> f64 {
 /// 冲突链下一轮 = 当前最大 round + 1（起初无冲突时 round=1）。
 #[wasm_bindgen]
 pub fn off_next_round(current_max_round: i32) -> i32 {
-    if current_max_round < 0 { 1 } else { current_max_round + 1 }
+    if current_max_round < 0 { 1 } else { current_max_round.saturating_add(1) }
 }
 
 /// 解决冲突时「以最后一次为准」→ 取链上最大 round 的那一条。
@@ -200,7 +203,7 @@ pub fn off_claim_alive(expires_at_ms: f64, now_ms: f64) -> bool {
 /// 心跳续期：新的到期时刻 = now + ttl（ttl 至少 1 分钟，防 0/负）。
 #[wasm_bindgen]
 pub fn off_claim_renew_expires_at(now_ms: f64, ttl_ms: f64) -> f64 {
-    let ttl = if ttl_ms > 60_000.0 { ttl_ms } else { 60_000.0 };
+    let ttl = if ttl_ms.is_finite() && ttl_ms > 60_000.0 { ttl_ms } else { 60_000.0 };
     now_ms + ttl
 }
 
@@ -316,6 +319,9 @@ pub fn off_to_enqueue_intent_json(
     generated_id: Option<String>,
 ) -> Option<String> {
     let draft: OutboxDraftInput = serde_json::from_str(draft_json).ok()?;
+    if !draft.client_at.is_finite() {
+        return None;
+    }
     let op = off_normalize_op(&draft.op)?;
     let nonce = draft
         .nonce
@@ -337,10 +343,10 @@ pub fn off_to_enqueue_intent_json(
         entity_type: draft.entity_type,
         entity_id: draft.entity_id,
         op,
-        base_version: draft.base_version,
+        base_version: draft.base_version.filter(|v| v.is_finite()),
         payload,
         client_at: draft.client_at,
-        clock_offset_ms: draft.clock_offset_ms.unwrap_or(0.0),
+        clock_offset_ms: draft.clock_offset_ms.filter(|v| v.is_finite()).unwrap_or(0.0),
         clock_skew_known: draft.clock_skew_known.unwrap_or(false),
         idempotency_key,
         status: "PENDING".to_string(),

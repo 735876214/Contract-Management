@@ -289,6 +289,8 @@ fn col_letters(col_0based: usize) -> String {
     col_letter(col_0based + 1)
 }
 
+const MAX_XLSX_COLS: usize = 16_384;
+
 fn parse_col_ref(r: &str) -> Option<usize> {
     let mut idx = 0usize;
     let mut has = false;
@@ -296,7 +298,10 @@ fn parse_col_ref(r: &str) -> Option<usize> {
         if b.is_ascii_alphabetic() {
             has = true;
             let v = (b.to_ascii_uppercase() - b'A') as usize + 1;
-            idx = idx * 26 + v;
+            idx = idx.checked_mul(26)?.checked_add(v)?;
+            if idx > MAX_XLSX_COLS {
+                return None;
+            }
         } else {
             break;
         }
@@ -320,7 +325,10 @@ pub fn parse_cell_ref(cell_ref: &str) -> Option<(usize, usize)> {
         if !b.is_ascii_uppercase() {
             return None;
         }
-        col = col * 26 + ((b - b'A') as usize + 1);
+        col = col.checked_mul(26)?.checked_add((b - b'A') as usize + 1)?;
+        if col > MAX_XLSX_COLS {
+            return None;
+        }
     }
     let row = row_part.parse::<usize>().ok()?;
     if row == 0 || col == 0 {
@@ -540,7 +548,7 @@ fn build_worksheet_xml(headers: &[&str], rows: &[Vec<String>]) -> Vec<u8> {
             xml.push_str(&format!(
                 "<c r=\"{}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>",
                 cell_ref,
-                xml_escape(val)
+                xml_escape(&sanitize_spreadsheet_cell_text(val))
             ));
         }
         xml.push_str("</row>");
@@ -935,10 +943,32 @@ fn parse_worksheet_rows(xml: &str, shared: &[String]) -> Vec<Vec<String>> {
             }
             let Some(c_gt) = c_after.find('>') else { break };
             let attrs = &c_after[..c_gt];
-            let col_idx = extract_attr(attrs, "r")
-                .as_deref()
-                .and_then(parse_col_ref)
-                .unwrap_or(seq_col);
+            let col_idx = match extract_attr(attrs, "r") {
+                Some(r) => match parse_col_ref(&r) {
+                    Some(idx) => idx,
+                    None => {
+                        if attrs.ends_with('/') {
+                            c_rest = &c_after[c_gt + 1..];
+                        } else if let Some(c_end) = c_after[c_gt + 1..].find("</c>") {
+                            c_rest = &c_after[c_gt + 1 + c_end + 4..];
+                        } else {
+                            break;
+                        }
+                        continue;
+                    }
+                },
+                None => seq_col,
+            };
+            if col_idx >= MAX_XLSX_COLS {
+                if attrs.ends_with('/') {
+                    c_rest = &c_after[c_gt + 1..];
+                } else if let Some(c_end) = c_after[c_gt + 1..].find("</c>") {
+                    c_rest = &c_after[c_gt + 1 + c_end + 4..];
+                } else {
+                    break;
+                }
+                continue;
+            }
             seq_col = col_idx + 1;
             max_col = max_col.max(col_idx);
 
@@ -1805,5 +1835,20 @@ mod tests {
         let sheets = parse_workbook_sheets(wb, Some(rels));
         assert_eq!(sheets[0], ("S1".to_string(), "xl/worksheets/sheet1.xml".to_string()));
         assert_eq!(sheets[1], ("S2".to_string(), "XL/worksheets/sheet2.xml".to_string()));
+    }
+
+    #[test]
+    fn parse_col_ref_and_worksheet_rows_reject_excessive_column_indices() {
+        assert_eq!(parse_col_ref("A1"), Some(0));
+        assert_eq!(parse_col_ref("XFD1"), Some(16_383));
+        assert_eq!(parse_col_ref("XFE1"), None);
+        assert_eq!(parse_col_ref("ZZZZZZ1"), None);
+        assert_eq!(parse_cell_ref("XFD1"), Some((1, 16_384)));
+        assert_eq!(parse_cell_ref("XFE1"), None);
+        assert_eq!(parse_cell_ref("ZZZZZZZZZZZZZZ1"), None);
+
+        let xml = r#"<worksheet><sheetData><row><c r="A1" t="inlineStr"><is><t>ok</t></is></c><c r="ZZZZZZ1" t="inlineStr"><is><t>oom</t></is></c></row></sheetData></worksheet>"#;
+        let rows = parse_worksheet_rows(xml, &[]);
+        assert_eq!(rows, vec![vec!["ok".to_string()]]);
     }
 }

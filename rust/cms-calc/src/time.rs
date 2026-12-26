@@ -91,7 +91,7 @@ fn parse_date_only(s: &str) -> Option<(i32, u32, u32)> {
 
 #[inline]
 fn epoch_ms_to_local_civil(epoch_ms: f64, tz_offset_min: i32) -> Option<(i32, u32, u32)> {
-    if !epoch_ms.is_finite() {
+    if !epoch_ms.is_finite() || epoch_ms.abs() > 8.64e15 {
         return None;
     }
     let local_ms = (epoch_ms.trunc() as i64).saturating_sub(i64::from(tz_offset_min) * MS_PER_MIN);

@@ -15,6 +15,37 @@ pub struct MonthAmountRow {
     pub amount: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MonthAmountInput {
+    pub month_str: Option<String>,
+    pub month_ms: Option<f64>,
+    #[serde(default)]
+    pub amount: serde_json::Value,
+}
+
+fn json_val_to_opt_str(v: serde_json::Value) -> Option<String> {
+    match v {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(s) => Some(s),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        serde_json::Value::Bool(b) => Some(if b { "1".into() } else { "0".into() }),
+        _ => None,
+    }
+}
+
+fn parse_month_amount_rows(rows_json: &str) -> Vec<MonthAmountRow> {
+    let raw: Vec<Option<MonthAmountInput>> = serde_json::from_str(rows_json).unwrap_or_default();
+    raw.into_iter()
+        .flatten()
+        .map(|r| MonthAmountRow {
+            month_str: r.month_str,
+            month_ms: r.month_ms,
+            amount: json_val_to_opt_str(r.amount),
+        })
+        .collect()
+}
+
 /// 任意来源 → 规范月份键 `YYYY-MM`。
 pub fn canonical_month_key(
     value: Option<&str>,
@@ -198,7 +229,10 @@ pub fn month_sequence(now_epoch_ms: f64, tz_offset_min: i32, count: i32) -> Vec<
     let Some(ym) = time::month_key(Some(now_epoch_ms), tz_offset_min) else {
         return Vec::new();
     };
-    let (Some(base_y), Some(base_m)) = (ym[0..4].parse::<i32>().ok(), ym[5..7].parse::<i32>().ok())
+    let (Some(base_y), Some(base_m)) = ym
+        .rsplit_once('-')
+        .map(|(y_s, m_s)| (y_s.parse::<i32>().ok(), m_s.parse::<i32>().ok()))
+        .unwrap_or((None, None))
     else {
         return Vec::new();
     };
@@ -259,7 +293,7 @@ pub fn group_sum_by_month_json(
     digits: i32,
     tz_offset_min: i32,
 ) -> String {
-    let rows: Vec<MonthAmountRow> = serde_json::from_str(rows_json).unwrap_or_default();
+    let rows = parse_month_amount_rows(rows_json);
     let pairs = group_sum_by_month_tz(&rows, keep_unknown, unknown_first, digits, tz_offset_min);
     ordered_pairs_to_json(&pairs)
 }
@@ -289,7 +323,7 @@ pub fn cumulative_sum_by_month_json(
 }
 
 pub fn group_sum_by_year_json(rows_json: &str, digits: i32, tz_offset_min: i32) -> String {
-    let rows: Vec<MonthAmountRow> = serde_json::from_str(rows_json).unwrap_or_default();
+    let rows = parse_month_amount_rows(rows_json);
     let pairs = group_sum_by_year(&rows, digits, tz_offset_min);
     ordered_pairs_to_json(&pairs)
 }
@@ -385,5 +419,23 @@ mod tests {
         assert_eq!(audited_amount_of(Some(""), Some("120")), None);
         assert_eq!(submitted_amount_of(Some("100.5"), Some("120")), Some(120.0));
         assert_eq!(sum_amounts_json(r#"["10.125","20.125",null]"#, 2), 30.25);
+        assert_eq!(
+            group_sum_by_month_json(
+                r#"[null,{"monthStr":"2026-01","amount":10.5},{"monthStr":"2026-01","amount":"2.25"}]"#,
+                false,
+                false,
+                2,
+                -480
+            ),
+            r#"{"2026-01":12.75}"#
+        );
+        assert_eq!(
+            group_sum_by_year_json(
+                r#"[null,{"monthStr":"2026-02","amount":100},{"monthStr":"2026-03","amount":"50.5"}]"#,
+                2,
+                -480
+            ),
+            r#"{"2026":150.5}"#
+        );
     }
 }

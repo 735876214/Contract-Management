@@ -123,29 +123,35 @@ async fn assert_project_access(
     Ok(())
 }
 
+enum LegacyOwner {
+    Project(String),
+    Global,
+    UserOnly(String),
+}
+
 /// 历史键（无 `p/<projectId>/` 前缀）反查业务表归属。
 async fn resolve_legacy_owner(
     pool: &sqlx::postgres::PgPool,
     key: &str,
-) -> Result<Option<Option<String>>, ApiError> {
+) -> Result<Option<LegacyOwner>, ApiError> {
     let vals = [key.to_string(), format!("/api/files/{}", key)];
     let queries: &[(&str, &str)] = &[
-        (r#"SELECT "projectId" AS pid FROM "Contract" WHERE "signedFilePath" = ANY($1) LIMIT 1"#, "p"),
+        (r#"SELECT "projectId" AS pid, NULL::text AS uid FROM "Contract" WHERE "signedFilePath" = ANY($1) LIMIT 1"#, "p"),
         (
-            r#"SELECT c."projectId" AS pid FROM "ContractAttachment" a JOIN "Contract" c ON c.id = a."contractId" WHERE a.url = ANY($1) LIMIT 1"#,
+            r#"SELECT c."projectId" AS pid, NULL::text AS uid FROM "ContractAttachment" a JOIN "Contract" c ON c.id = a."contractId" WHERE a.url = ANY($1) LIMIT 1"#,
             "p",
         ),
-        (r#"SELECT "projectId" AS pid FROM "ReceiptOrder" WHERE "scanUrl" = ANY($1) LIMIT 1"#, "p"),
-        (r#"SELECT "projectId" AS pid FROM "Invoice" WHERE "imageUrl" = ANY($1) LIMIT 1"#, "p"),
-        (r#"SELECT "projectId" AS pid FROM "PaymentRecord" WHERE "receiptUrl" = ANY($1) LIMIT 1"#, "p"),
-        (r#"SELECT "projectId" AS pid FROM "FinalSettlement" WHERE "attachmentUrl" = ANY($1) LIMIT 1"#, "p"),
-        (r#"SELECT "projectId" AS pid FROM "ProcurementBidder" WHERE "bidFileUrl" = ANY($1) LIMIT 1"#, "p"),
+        (r#"SELECT "projectId" AS pid, NULL::text AS uid FROM "ReceiptOrder" WHERE "scanUrl" = ANY($1) LIMIT 1"#, "p"),
+        (r#"SELECT "projectId" AS pid, NULL::text AS uid FROM "Invoice" WHERE "imageUrl" = ANY($1) LIMIT 1"#, "p"),
+        (r#"SELECT "projectId" AS pid, NULL::text AS uid FROM "PaymentRecord" WHERE "receiptUrl" = ANY($1) LIMIT 1"#, "p"),
+        (r#"SELECT "projectId" AS pid, NULL::text AS uid FROM "FinalSettlement" WHERE "attachmentUrl" = ANY($1) LIMIT 1"#, "p"),
+        (r#"SELECT "projectId" AS pid, NULL::text AS uid FROM "ProcurementBidder" WHERE "bidFileUrl" = ANY($1) LIMIT 1"#, "p"),
         (
-            r#"SELECT "projectId" AS pid FROM "LaborAuthLedger" WHERE "idCardFront" = ANY($1) OR "idCardBack" = ANY($1) OR "signatureScreenshot" = ANY($1) OR "signedAuthFile" = ANY($1) LIMIT 1"#,
+            r#"SELECT "projectId" AS pid, NULL::text AS uid FROM "LaborAuthLedger" WHERE "idCardFront" = ANY($1) OR "idCardBack" = ANY($1) OR "signatureScreenshot" = ANY($1) OR "signedAuthFile" = ANY($1) LIMIT 1"#,
             "p",
         ),
-        (r#"SELECT NULL::text AS pid FROM "ContractTemplate" WHERE "fileUrl" = ANY($1) LIMIT 1"#, "global"),
-        (r#"SELECT "projectId" AS pid FROM "ImportTask" WHERE "errorFileUrl" = ANY($1) LIMIT 1"#, "import"),
+        (r#"SELECT NULL::text AS pid, NULL::text AS uid FROM "ContractTemplate" WHERE "fileUrl" = ANY($1) LIMIT 1"#, "global"),
+        (r#"SELECT "projectId" AS pid, "userId" AS uid FROM "ImportTask" WHERE "errorFileUrl" = ANY($1) LIMIT 1"#, "import"),
     ];
     for (sql, kind) in queries {
         let row = sqlx::query(sql)
@@ -154,10 +160,19 @@ async fn resolve_legacy_owner(
             .await;
         if let Ok(Some(r)) = row {
             let pid: Option<String> = r.try_get("pid").unwrap_or(None);
-            if *kind == "import" && pid.is_none() {
-                return Ok(Some(None));
+            let uid: Option<String> = r.try_get("uid").unwrap_or(None);
+            if *kind == "global" {
+                return Ok(Some(LegacyOwner::Global));
             }
-            return Ok(Some(pid));
+            if *kind == "import" && pid.is_none() {
+                if let Some(u) = uid.filter(|s| !s.trim().is_empty()) {
+                    return Ok(Some(LegacyOwner::UserOnly(u)));
+                }
+                continue;
+            }
+            if let Some(p) = pid.filter(|s| !s.trim().is_empty()) {
+                return Ok(Some(LegacyOwner::Project(p)));
+            }
         }
     }
     Ok(None)
@@ -169,20 +184,46 @@ async fn assert_file_ownership(
     key: &str,
     rid: Option<String>,
 ) -> Result<(), ApiError> {
+    if user.is_super_admin {
+        return Ok(());
+    }
     if let Some(pid) = project_id_of_storage_key(key) {
         return assert_project_access(pool, user, &pid, rid).await;
     }
-    let owner = resolve_legacy_owner(pool, key).await?.ok_or_else(|| {
-        forbidden(
-            1403,
-            "该文件为历史文件（键内无项目归属），无法确认访问权限；请联系管理员执行迁移后再访问",
-            rid.clone(),
-        )
-    })?;
-    if let Some(pid) = owner {
-        assert_project_access(pool, user, &pid, rid).await?;
+    if let Some(owner) = resolve_legacy_owner(pool, key).await? {
+        return match owner {
+            LegacyOwner::Global => Ok(()),
+            LegacyOwner::Project(pid) => assert_project_access(pool, user, &pid, rid).await,
+            LegacyOwner::UserOnly(uid) => {
+                if uid == user.user_id {
+                    Ok(())
+                } else {
+                    Err(forbidden(1403, "无权访问他人导入错误文件", rid))
+                }
+            }
+        };
     }
-    Ok(())
+    if let Ok(Some(blob)) = sqlx::query(
+        r#"SELECT project_id, uploader_id FROM cms_attachment_blobs WHERE storage_key = $1 AND status <> 'DELETED' LIMIT 1"#,
+    )
+    .bind(key)
+    .fetch_optional(pool)
+    .await
+    {
+        let pid: Option<String> = blob.try_get("project_id").ok().flatten();
+        if let Some(p) = pid.filter(|s| !s.trim().is_empty()) {
+            return assert_project_access(pool, user, &p, rid).await;
+        }
+        let uploader: Option<String> = blob.try_get("uploader_id").ok().flatten();
+        if uploader.as_deref() == Some(user.user_id.as_str()) {
+            return Ok(());
+        }
+    }
+    Err(forbidden(
+        1403,
+        "该文件为历史文件（键内无项目归属），无法确认访问权限；请联系管理员执行迁移后再访问",
+        rid,
+    ))
 }
 
 fn get_storage(state: &AppState) -> Option<Arc<dyn AttachmentStorage>> {
