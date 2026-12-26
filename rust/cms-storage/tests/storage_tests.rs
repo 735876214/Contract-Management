@@ -217,3 +217,55 @@ async fn reconcile_pending_deletes_staging_file_in_sqlite() {
 
     let _ = tokio::fs::remove_dir_all(&dir).await;
 }
+
+#[tokio::test]
+async fn mark_restored_committed_updates_size_and_sha_on_existing_committed_row() {
+    let dir = std::env::temp_dir().join(format!("cms-restore-upd-{}", uuid::Uuid::new_v4()));
+    let storage = LocalFsStorage::new(&dir);
+    storage.ensure_ready().await.unwrap();
+
+    let src = dir.join("new.bin");
+    tokio::fs::write(&src, b"new-content-12345").await.unwrap();
+    let staged = storage.stage_from_file(".staging/r1.bin", &src).await.unwrap();
+    storage.promote(&staged.staging_key, "p/1/a.bin").await.unwrap();
+
+    let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+    sqlx::query(
+        r#"CREATE TABLE cms_attachment_blobs (
+            id TEXT PRIMARY KEY,
+            storage_key TEXT UNIQUE NOT NULL,
+            staging_key TEXT,
+            driver TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            status TEXT NOT NULL,
+            project_id TEXT,
+            uploader_id TEXT,
+            idempotency_key TEXT,
+            original_name TEXT,
+            mime_declared TEXT,
+            committed_at INTEGER,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        )"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let meta = MetaDb::Sqlite(pool);
+    meta.insert_pending("old-id", "p/1/a.bin", ".staging/old.bin", "local", 3, "oldsha", None, None, None, None, None)
+        .await
+        .unwrap();
+    meta.mark_committed("old-id").await.unwrap();
+    meta.mark_restored_committed("p/1/a.bin", staged.size, &staged.sha256)
+        .await
+        .unwrap();
+
+    let report = meta.verify(&storage, true).await.unwrap();
+    assert!(report.missing.is_empty());
+    assert!(report.size_mismatch.is_empty());
+    assert!(report.checksum_mismatch.is_empty());
+
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}

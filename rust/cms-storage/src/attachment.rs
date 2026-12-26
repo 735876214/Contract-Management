@@ -326,7 +326,18 @@ impl AttachmentStorage for S3Storage {
     }
 
     async fn list_keys(&self) -> Result<Vec<String>, String> {
-        Ok(self.client.list_objects("").await?.into_iter().map(|o| o.key).collect())
+        let prefix = if self.client.cfg().prefix.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", self.client.cfg().prefix)
+        };
+        Ok(self
+            .client
+            .list_objects(&prefix)
+            .await?
+            .into_iter()
+            .map(|o| self.client.strip_prefix(&o.key).to_string())
+            .collect())
     }
 
     async fn ensure_ready(&self) -> Result<(), String> {
@@ -532,6 +543,45 @@ impl MetaDb {
                     .execute(pool)
                     .await
                     .map_err(|e| format!("更新附件 committed 状态失败: {}", e))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn mark_restored_committed(
+        &self,
+        storage_key: &str,
+        size_bytes: u64,
+        sha256: &str,
+    ) -> Result<(), String> {
+        match self {
+            MetaDb::Postgres(pool) => {
+                sqlx::query(
+                    r#"UPDATE cms_attachment_blobs
+                       SET status='committed', size_bytes=$2, sha256=$3, committed_at=COALESCE(committed_at, now()), updated_at=now()
+                       WHERE storage_key=$1"#,
+                )
+                .bind(storage_key)
+                .bind(size_bytes as i64)
+                .bind(sha256)
+                .execute(pool)
+                .await
+                .map_err(|e| format!("更新恢复附件 committed 状态失败: {}", e))?;
+            }
+            MetaDb::Sqlite(pool) => {
+                let now = Utc::now().timestamp_millis();
+                sqlx::query(
+                    r#"UPDATE cms_attachment_blobs
+                       SET status='committed', size_bytes=?2, sha256=?3, committed_at=COALESCE(committed_at, ?4), updated_at=?4
+                       WHERE storage_key=?1"#,
+                )
+                .bind(storage_key)
+                .bind(size_bytes as i64)
+                .bind(sha256)
+                .bind(now)
+                .execute(pool)
+                .await
+                .map_err(|e| format!("更新恢复附件 committed 状态失败: {}", e))?;
             }
         }
         Ok(())

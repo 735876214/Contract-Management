@@ -111,7 +111,7 @@ pub async fn list_suppliers(
     }
     let pid = require_pid(&headers, &query, rid.clone())?;
     assert_member(&state, &user.user_id, user.is_super_admin, &pid, rid.clone()).await?;
-    let pool = state.pool.as_ref().unwrap();
+    let pool = state.pool.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, 1503, "数据库未初始化", rid.clone()))?;
     let (page, page_size, skip) = crate::cloud::schema::paginate(&query);
 
     let scope: String = sqlx::query_scalar(r#"SELECT value FROM "SysParam" WHERE key='supplier.share.scope'"#)
@@ -163,7 +163,7 @@ pub async fn get_supplier(
     if !user.has_permission("supplier:view") {
         return Err(err(StatusCode::FORBIDDEN, 1403, "无权限：supplier:view", rid));
     }
-    let pool = state.pool.as_ref().unwrap();
+    let pool = state.pool.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, 1503, "数据库未初始化", rid.clone()))?;
     let row = sqlx::query(r#"SELECT * FROM "Supplier" WHERE id=$1"#)
         .bind(&id)
         .fetch_optional(pool)
@@ -200,7 +200,7 @@ pub async fn create_supplier(
     let empty_q = HashMap::new();
     let _pid_ctx = require_pid(&headers, &empty_q, rid.clone())?;
     assert_member(&state, &user.user_id, user.is_super_admin, &_pid_ctx, rid.clone()).await?;
-    let pool = state.pool.as_ref().unwrap();
+    let pool = state.pool.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, 1503, "数据库未初始化", rid.clone()))?;
     let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     if name.is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, 1001, "供应商名称不能为空", rid));
@@ -241,7 +241,11 @@ pub async fn create_supplier(
     .await
     .map_err(|e| err(StatusCode::BAD_REQUEST, 1001, format!("创建供应商失败: {}", e), rid.clone()))?;
 
-    let row = sqlx::query(r#"SELECT * FROM "Supplier" WHERE id=$1"#).bind(&id).fetch_one(pool).await.unwrap();
+    let row = sqlx::query(r#"SELECT * FROM "Supplier" WHERE id=$1"#)
+        .bind(&id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询新建供应商失败: {}", e), rid.clone()))?;
     Ok(envelope(StatusCode::CREATED, supplier_to_json(&row), rid))
 }
 
@@ -252,7 +256,7 @@ pub async fn list_import_tasks(
 ) -> Result<Response, ApiError> {
     let rid = request_id_from_headers(&headers);
     let user = authenticate(state.pool.as_ref(), state.jwt_secret.as_deref(), &headers, &Method::GET).await?;
-    let pool = state.pool.as_ref().unwrap();
+    let pool = state.pool.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, 1503, "数据库未初始化", rid.clone()))?;
     let (page, page_size, skip) = crate::cloud::schema::paginate(&query);
 
     let mut cq: QueryBuilder<Postgres> = QueryBuilder::new(r#"SELECT COUNT(*)::bigint FROM "ImportTask" WHERE 1=1"#);
@@ -289,7 +293,7 @@ pub async fn get_import_task(
 ) -> Result<Response, ApiError> {
     let rid = request_id_from_headers(&headers);
     let user = authenticate(state.pool.as_ref(), state.jwt_secret.as_deref(), &headers, &Method::GET).await?;
-    let pool = state.pool.as_ref().unwrap();
+    let pool = state.pool.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, 1503, "数据库未初始化", rid.clone()))?;
     let row = sqlx::query(r#"SELECT * FROM "ImportTask" WHERE id=$1"#)
         .bind(&id)
         .fetch_optional(pool)
@@ -317,7 +321,7 @@ pub async fn list_dict_types(
     if !(user.has_permission("dict:view") || user.has_permission("system:config")) {
         return Err(err(StatusCode::FORBIDDEN, 1403, "无权限：dict:view", rid));
     }
-    let pool = state.pool.as_ref().unwrap();
+    let pool = state.pool.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, 1503, "数据库未初始化", rid.clone()))?;
     let (page, page_size, skip) = crate::cloud::schema::paginate(&query);
     let kw = query.get("keyword").filter(|s| !s.is_empty());
     let total: i64 = if let Some(k) = kw {
@@ -358,7 +362,7 @@ pub async fn list_dict_items(
     if !(user.has_permission("dict:view") || user.has_permission("system:config")) {
         return Err(err(StatusCode::FORBIDDEN, 1403, "无权限：dict:view", rid));
     }
-    let pool = state.pool.as_ref().unwrap();
+    let pool = state.pool.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, 1503, "数据库未初始化", rid.clone()))?;
     let (page, page_size, skip) = crate::cloud::schema::paginate(&query);
     let tc = query.get("typeCode").filter(|s| !s.is_empty());
     let rows = if let Some(t) = tc {
@@ -394,7 +398,7 @@ pub async fn list_contracts_cloud(
     if !user.has_permission("contract:view") {
         return Err(err(StatusCode::FORBIDDEN, 1403, "无权限：contract:view", rid));
     }
-    let pool = state.pool.as_ref().unwrap();
+    let pool = state.pool.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, 1503, "数据库未初始化", rid.clone()))?;
     let pid = project_id_from_req(&headers, &query);
     if let Some(p) = &pid {
         assert_member(&state, &user.user_id, user.is_super_admin, p, rid.clone()).await?;
@@ -467,7 +471,7 @@ pub async fn get_contract_cloud(
     if !user.has_permission("contract:view") {
         return Err(err(StatusCode::FORBIDDEN, 1403, "无权限：contract:view", rid));
     }
-    let pool = state.pool.as_ref().unwrap();
+    let pool = state.pool.as_ref().ok_or_else(|| err(StatusCode::SERVICE_UNAVAILABLE, 1503, "数据库未初始化", rid.clone()))?;
     let row = sqlx::query(r#"SELECT id, "projectId", code, name, "amount"::float8 AS amount, status, "createdAt", "updatedAt" FROM "Contract" WHERE id=$1"#)
         .bind(&id)
         .fetch_optional(pool)

@@ -865,43 +865,6 @@ export const receiptOrderApi = {
 };
 
 /**
- * 分包商库（基础信息管理 → 分包商库）
- * 数据来源：分包材料员授权委托书；导出 PDF 后落库为「编辑中」，
- * 上传签字盖章版 + 签字截图后流转为「已完成」。
- */
-export const subcontractorApi = {
-  list: (params?: SubcontractorListParams) =>
-    http.get<SubcontractorListResponse, SubcontractorListResponse>('/subcontractors', { params }),
-  options: (keyword?: string) =>
-    http.get<SubcontractorOption[], SubcontractorOption[]>('/subcontractors/options', { params: { keyword } }),
-  detail: (id: string) => http.get<SubcontractorRow, SubcontractorRow>(`/subcontractors/${id}`),
-  create: (data: Record<string, unknown>) => http.post<SubcontractorRow, SubcontractorRow>('/subcontractors', data),
-  update: (id: string, data: Record<string, unknown>) =>
-    http.put<SubcontractorRow, SubcontractorRow>(`/subcontractors/${id}`, data),
-  remove: (id: string) => http.delete<boolean, boolean>(`/subcontractors/${id}`),
-  /** 导出 PDF 后落库（编辑中），同分包商 + 同授权人去重 */
-  exportMark: (data: Record<string, unknown>) =>
-    http.post<SubcontractorRow, SubcontractorRow>('/subcontractors/export-mark', data),
-  /** 上传签字盖章版委托书 + 签字截图 → 已完成 */
-  complete: (id: string, data: Record<string, unknown>) =>
-    http.post<SubcontractorRow, SubcontractorRow>(`/subcontractors/${id}/complete`, data),
-  /** 授权委托书正文 HTML（打印就绪），用于预览与导出 PDF */
-  letterHtml: (id: string) =>
-    http.get<string, string>(`/subcontractors/${id}/letter`, {
-      responseType: 'text',
-      headers: { 'x-raw-response': '1' },
-      transformResponse: [(d: any) => d],
-    } as any),
-  /** 按表单值实时渲染委托书 HTML（未落库前预览） */
-  previewHtml: (data: Record<string, unknown>) =>
-    http.post<string, string>('/subcontractors/preview', data, {
-      responseType: 'text',
-      headers: { 'x-raw-response': '1' },
-      transformResponse: [(d: any) => d],
-    } as any),
-};
-
-/**
  * AI 助手（2026-10-19）。
  *
  * 两个动作都是「上传文件 → 拿结果」，**不落库**：

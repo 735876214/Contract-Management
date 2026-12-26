@@ -217,7 +217,8 @@ pub async fn restore_attachments(
             let _ = storage.delete(&staging).await;
             return Err(e);
         }
-        meta.mark_committed_by_key(&entry.storage_key).await?;
+        meta.mark_restored_committed(&entry.storage_key, entry.size_bytes, &entry.sha256)
+            .await?;
     }
 
     meta.verify(storage, true).await

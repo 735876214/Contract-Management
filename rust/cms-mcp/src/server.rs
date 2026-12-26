@@ -180,6 +180,20 @@ fn is_initialize(val: &Value) -> bool {
     val.get("method").and_then(|m| m.as_str()) == Some("initialize")
 }
 
+fn is_allowed_loopback_origin(origin: &str) -> bool {
+    let o = origin.trim();
+    if o.to_ascii_lowercase().starts_with("app://") {
+        return true;
+    }
+    let Ok(parsed) = url::Url::parse(o) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+}
+
 async fn mcp_http_handler(
     State(st): State<Arc<HttpState>>,
     req: Request,
@@ -189,13 +203,7 @@ async fn mcp_http_handler(
     // 防浏览器 CSRF / DNS Rebinding：若请求携带 Origin（浏览器跨站简单请求），必须是本机回环来源；
     // 非浏览器 MCP 客户端（curl / Claude Desktop / stdio bridge）默认不带 Origin，不受影响。
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
-        let o = origin.trim().to_lowercase();
-        let is_loopback_origin = o.starts_with("http://127.0.0.1")
-            || o.starts_with("https://127.0.0.1")
-            || o.starts_with("http://localhost")
-            || o.starts_with("https://localhost")
-            || o.starts_with("app://");
-        if !is_loopback_origin {
+        if !is_allowed_loopback_origin(origin) {
             return (
                 StatusCode::FORBIDDEN,
                 axum::Json(json!({ "error": "forbidden: 拒绝非本机来源 Origin 的跨站 MCP 请求" })),
@@ -321,4 +329,20 @@ async fn mcp_http_handler(
     }
 
     (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "bad request: 缺少 Mcp-Session-Id（先发送 initialize 请求）" }))).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_allowed_loopback_origin;
+
+    #[test]
+    fn loopback_origin_rejects_prefix_spoofing() {
+        assert!(is_allowed_loopback_origin("http://localhost:5173"));
+        assert!(is_allowed_loopback_origin("https://127.0.0.1:8080"));
+        assert!(is_allowed_loopback_origin("http://[::1]:3000"));
+        assert!(is_allowed_loopback_origin("app://localhost"));
+        assert!(!is_allowed_loopback_origin("http://localhost.evil.com"));
+        assert!(!is_allowed_loopback_origin("http://127.0.0.1.evil.com"));
+        assert!(!is_allowed_loopback_origin("https://evil.com"));
+    }
 }

@@ -170,11 +170,11 @@ fn outbox_retry(state: State<'_, AppState>, id: String) -> Result<(), String> {
 }
 
 /// 打开 outbox：优先环境变量 CMS_OUTBOX_PATH（测试/便携），否则 app data 目录下 cms-outbox.db。
-fn open_outbox(app: &tauri::App, platform: &dyn PlatformAdapter) -> Outbox {
+fn open_outbox(app: &tauri::App, platform: &dyn PlatformAdapter) -> Result<Outbox, io::Error> {
     if let Ok(p) = std::env::var("CMS_OUTBOX_PATH") {
         if !p.trim().is_empty() {
             if let Ok(ob) = Outbox::open(&p) {
-                return ob;
+                return Ok(ob);
             }
         }
     }
@@ -184,7 +184,8 @@ fn open_outbox(app: &tauri::App, platform: &dyn PlatformAdapter) -> Outbox {
         .unwrap_or_else(|_| std::path::PathBuf::from("."));
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join(platform.outbox_db_name());
-    Outbox::open(path.to_string_lossy().as_ref()).expect("无法打开本地离线队列库")
+    Outbox::open(path.to_string_lossy().as_ref())
+        .map_err(|e| io_err(format!("无法打开本地离线队列库: {}", e)))
 }
 
 /// 读取服务端地址：环境变量 `CMS_SERVER_URL` 优先，否则读 app data 下 `cms-desktop.json`。
@@ -209,7 +210,7 @@ pub fn run() {
         }))
         .setup(|app| {
             let platform = create_platform_adapter();
-            let outbox = open_outbox(app, platform.as_ref());
+            let outbox = open_outbox(app, platform.as_ref())?;
             let device_id = platform.resolve_device_id();
             let server_url = load_server_url(app, platform.as_ref());
 

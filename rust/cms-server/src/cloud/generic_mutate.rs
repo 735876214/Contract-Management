@@ -102,12 +102,29 @@ fn field_writable_by_client(model: &str, c: &ColumnMeta) -> bool {
     }
 }
 
+fn parse_datetime_value(s: &str) -> Option<NaiveDateTime> {
+    let s = s.trim();
+    if s.is_empty() {
+        return None;
+    }
+    chrono::DateTime::parse_from_rfc3339(s)
+        .map(|d| d.naive_utc())
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S"))
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S"))
+        .or_else(|_| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").map(|d| d.and_hms_opt(0, 0, 0).unwrap()))
+        .ok()
+}
+
 fn bind_value<'q>(
     mut qb: sqlx::QueryBuilder<'q, Postgres>,
     c: &ColumnMeta,
     val: &Value,
 ) -> Result<sqlx::QueryBuilder<'q, Postgres>, String> {
-    if val.is_null() {
+    let empty_optional = c.optional
+        && c.ty != "String"
+        && c.ty != "Json"
+        && val.as_str().map(|s| s.trim().is_empty()).unwrap_or(false);
+    if val.is_null() || empty_optional {
         match c.ty.as_str() {
             "Int" => { qb.push_bind(None::<i32>); }
             "BigInt" => { qb.push_bind(None::<i64>); }
@@ -121,12 +138,18 @@ fn bind_value<'q>(
     }
     match c.ty.as_str() {
         "Int" => {
-            let n = val.as_i64().ok_or_else(|| format!("字段 {} 需为整数", c.field))?;
+            let n = val
+                .as_i64()
+                .or_else(|| val.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+                .ok_or_else(|| format!("字段 {} 需为整数", c.field))?;
             let i = i32::try_from(n).map_err(|_| format!("字段 {} 超出整数范围", c.field))?;
             qb.push_bind(Some(i));
         }
         "BigInt" => {
-            let n = val.as_i64().ok_or_else(|| format!("字段 {} 需为整数", c.field))?;
+            let n = val
+                .as_i64()
+                .or_else(|| val.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+                .ok_or_else(|| format!("字段 {} 需为整数", c.field))?;
             qb.push_bind(Some(n));
         }
         "Float" | "Decimal" => {
@@ -144,10 +167,8 @@ fn bind_value<'q>(
         "DateTime" => {
             let s = val.as_str().map(str::trim).filter(|s| !s.is_empty())
                 .ok_or_else(|| format!("字段 {} 需为有效日期时间", c.field))?;
-            let dt = chrono::DateTime::parse_from_rfc3339(s)
-                .map(|d| d.naive_utc())
-                .or_else(|_| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").map(|d| d.and_hms_opt(0, 0, 0).unwrap()))
-                .map_err(|_| format!("字段 {} 日期时间格式非法", c.field))?;
+            let dt = parse_datetime_value(s)
+                .ok_or_else(|| format!("字段 {} 日期时间格式非法", c.field))?;
             qb.push_bind(Some(dt));
         }
         "Json" => { qb.push_bind(val.clone()); }
@@ -668,12 +689,18 @@ pub async fn update_project_safe(
     let allowed = ["name", "nameAbbr", "codeAbbr", "branchCompany", "branchCompanyAbbr", "undertaker", "packageLeader", "projectManager", "industryType", "provinceCity", "siteLocation", "projectAddress", "materialOrigin", "status", "description", "managerId", "settlementStartDate", "startDate", "endDate"];
     let mut qb: sqlx::QueryBuilder<Postgres> = sqlx::QueryBuilder::new("UPDATE \"Project\" SET ");
     let mut pushed = 0usize;
-    for (idx, field) in allowed.iter().enumerate() {
-        if let Some(v) = body.get(*field) {
+    for field in allowed {
+        if let Some(v) = body.get(field) {
             if pushed > 0 { qb.push(", "); }
             qb.push(format!("\"{}\" = ", field));
-            if idx == 2 || *field == "name" || *field == "code" {
-                qb.push_bind(v.as_str().map(str::to_owned));
+            if matches!(field, "settlementStartDate" | "startDate" | "endDate") {
+                if v.is_null() || v.as_str().map(|s| s.trim().is_empty()).unwrap_or(false) {
+                    qb.push_bind(None::<NaiveDateTime>);
+                } else if let Some(dt) = v.as_str().and_then(parse_datetime_value) {
+                    qb.push_bind(Some(dt));
+                } else {
+                    return api_err(StatusCode::BAD_REQUEST, 1001, format!("字段 {} 日期时间格式非法", field), rid).into_response();
+                }
             } else {
                 qb.push_bind(v.as_str().map(str::to_owned));
             }
@@ -701,5 +728,26 @@ pub async fn update_project_safe(
             ok_resp(StatusCode::OK, json!({"id": id}), rid)
         }
         _ => api_err(StatusCode::CONFLICT, 40900, "数据已被其他用户修改，请刷新后重试", rid).into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_datetime_and_bind_value_handles_strings_and_empty_optional() {
+        assert!(parse_datetime_value("2026-12-26T10:00:00Z").is_some());
+        assert!(parse_datetime_value("2026-12-26 10:00:00").is_some());
+        assert!(parse_datetime_value("2026-12-26T10:00:00").is_some());
+        assert!(parse_datetime_value("2026-12-26").is_some());
+        assert!(parse_datetime_value("not-a-date").is_none());
+
+        let opt_int = ColumnMeta { field: "age".into(), ty: "Int".into(), optional: true, id: false, updated_at: false, has_default: false };
+        let req_int = ColumnMeta { field: "age".into(), ty: "Int".into(), optional: false, id: false, updated_at: false, has_default: false };
+        assert!(bind_value(sqlx::QueryBuilder::new("SELECT "), &opt_int, &json!("")).is_ok());
+        assert!(bind_value(sqlx::QueryBuilder::new("SELECT "), &opt_int, &json!("42")).is_ok());
+        assert!(bind_value(sqlx::QueryBuilder::new("SELECT "), &req_int, &json!("")).is_err());
+        assert!(bind_value(sqlx::QueryBuilder::new("SELECT "), &opt_int, &json!("abc")).is_err());
     }
 }

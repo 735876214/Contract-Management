@@ -412,7 +412,7 @@ function extractMonthAmountRows<T>(
   const extracted = rows.map((row) => {
     const m = monthOf(row);
     const a = amountOf(row);
-    const amount = a === null || a === undefined ? null : String(a);
+    const amount = a === null || a === undefined ? null : numToStr(a);
     if (m instanceof Date) {
       if (Number.isNaN(m.getTime())) {
         return { monthStr: null, monthMs: null, amount };
@@ -489,7 +489,7 @@ export function sumAmounts<T>(rows: readonly T[], amountOf: (row: T) => unknown,
   if (onWasm()) {
     const arr = rows.map((row) => {
       const v = amountOf(row);
-      return v === null || v === undefined ? null : String(v);
+      return v === null || v === undefined ? null : numToStr(v);
     });
     return _wasmCalc.calc_sum_amounts_json(JSON.stringify(arr), digits);
   }

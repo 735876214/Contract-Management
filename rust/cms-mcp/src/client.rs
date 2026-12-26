@@ -285,7 +285,7 @@ impl CmsClient {
             let filename = header_filename.unwrap_or_else(|| filename_hint.to_string());
             tokio::fs::create_dir_all(&self.inner.config.export_dir).await.map_err(|e| CmsApiError { code: 1500, message: format!("创建导出目录失败：{}", e) })?;
             let target = unique_path(&self.inner.config.export_dir, &filename).await;
-            let tmp_target = target.with_extension("part");
+            let tmp_target = std::path::PathBuf::from(format!("{}.part", target.to_string_lossy()));
 
             let mut file = tokio::fs::File::create(&tmp_target).await.map_err(|e| CmsApiError { code: 1500, message: format!("写入临时文件失败：{}", e) })?;
             let mut stream = res.bytes_stream();

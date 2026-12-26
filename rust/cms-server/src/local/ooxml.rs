@@ -710,11 +710,14 @@ fn parse_workbook_sheets(wb_xml: &str, rels_xml: Option<&str>) -> Vec<(String, S
             let Some(end) = rels[abs..].find('>') else { break };
             let tag = &rels[abs..abs + end + 1];
             if let (Some(id), Some(target)) = (extract_attr(tag, "Id"), extract_attr(tag, "Target")) {
-                let norm = target.trim_start_matches('/');
-                let full = if norm.starts_with("xl/") {
+                let mut norm = target.trim().trim_start_matches('/');
+                while let Some(rest) = norm.strip_prefix("./") {
+                    norm = rest;
+                }
+                let full = if norm.to_ascii_lowercase().starts_with("xl/") {
                     norm.to_string()
                 } else {
-                    format!("xl/{}", norm)
+                    format!("xl/{}", norm.trim_start_matches("../"))
                 };
                 rid_to_target.insert(id, full);
             }

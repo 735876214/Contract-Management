@@ -56,7 +56,7 @@ impl S3Config {
     pub fn normalized(mut self) -> Self {
         self.endpoint = self.endpoint.trim().trim_end_matches('/').to_string();
         self.region = if self.region.trim().is_empty() { "us-east-1".into() } else { self.region.trim().to_string() };
-        self.bucket = self.bucket.trim().to_string();
+        self.bucket = self.bucket.trim().trim_matches('/').to_string();
         self.access_key = self.access_key.trim().to_string();
         self.secret_key = self.secret_key.trim().to_string();
         self.prefix = self.prefix.trim().trim_matches('/').to_string();
@@ -304,6 +304,18 @@ impl S3Client {
         let host = url.host_str().ok_or_else(|| "S3 endpoint 缺少主机名".to_string())?.to_string();
         let base_path = url.path().trim_end_matches('/').to_string();
         Ok((scheme, host, url.port(), base_path))
+    }
+
+    pub fn cfg(&self) -> &S3Config {
+        &self.cfg
+    }
+
+    pub fn strip_prefix<'a>(&self, key: &'a str) -> &'a str {
+        if self.cfg.prefix.is_empty() {
+            return key;
+        }
+        let with_slash = format!("{}/", self.cfg.prefix);
+        key.strip_prefix(&with_slash).unwrap_or(key)
     }
 
     fn resolve_key(&self, key: &str) -> String {
@@ -819,6 +831,19 @@ mod tests {
         assert_eq!(c.resolve_key("files/a.pdf"), "cms/v1/files/a.pdf");
         assert_eq!(c.resolve_key("/files/a.pdf"), "cms/v1/files/a.pdf");
         assert_eq!(c.resolve_key("cms/v1/files/a.pdf"), "cms/v1/files/a.pdf");
+        assert_eq!(c.strip_prefix("cms/v1/files/a.pdf"), "files/a.pdf");
+
+        let slash_bucket = S3Config {
+            endpoint: "http://127.0.0.1:9000".into(),
+            region: "us-east-1".into(),
+            bucket: "/cms-bucket/".into(),
+            access_key: "ak".into(),
+            secret_key: "sk".into(),
+            prefix: "cms/v1".into(),
+            force_path_style: true,
+        }
+        .normalized();
+        assert_eq!(slash_bucket.bucket, "cms-bucket");
     }
 
     #[tokio::test]

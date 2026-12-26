@@ -136,7 +136,12 @@ async fn run() -> Result<bool, String> {
         }
         Commands::Check { kind } => match kind {
             CheckKind::TxBoundaries => {
-                let v = checks::check_tx_boundaries(std::path::Path::new("server/src"))?;
+                let root = if std::path::Path::new("server/src").exists() {
+                    std::path::Path::new("server/src")
+                } else {
+                    std::path::Path::new("reference/server/src")
+                };
+                let v = checks::check_tx_boundaries(root)?;
                 for line in &v { eprintln!("{}", line); }
                 println!("[check tx-boundaries] 违规数 {}", v.len());
                 Ok(v.is_empty())
@@ -240,38 +245,31 @@ async fn run() -> Result<bool, String> {
                 }
                 Commands::ScanLegacyAttachments { uploader } => {
                     let storage = build_storage_from_env().await?;
-                    let keys = storage.list_keys().await?;
                     let meta = MetaDb::Postgres(pool.clone());
+                    let rep = meta.verify(storage.as_ref(), false).await?;
                     let mut imported = 0usize;
-                    for k in keys {
+                    for k in rep.orphan_objects {
                         if k.starts_with(".staging/") {
                             continue;
                         }
-                        if let Ok(rep) = meta.verify(storage.as_ref(), false).await {
-                            if rep.orphan_objects.contains(&k) {
-                                let size = storage.size(&k).await?.unwrap_or(0);
-                                let sha = storage.sha256_of(&k).await?.unwrap_or_default();
-                                let pid = k.strip_prefix("p/").and_then(|r| r.split('/').next()).map(|s| s.to_string());
-                                if meta.insert_pending(
-                                    &uuid_like_id(),
-                                    &k,
-                                    &k,
-                                    storage.driver_name(),
-                                    size,
-                                    &sha,
-                                    pid.as_deref(),
-                                    Some(&uploader),
-                                    None,
-                                    Some(&k),
-                                    None,
-                                ).await.is_ok() {
-                                    let _ = sqlx::query(r#"UPDATE cms_attachment_blobs SET status='committed', committed_at=now(), updated_at=now() WHERE storage_key=$1"#)
-                                        .bind(&k)
-                                        .execute(&pool)
-                                        .await;
-                                    imported += 1;
-                                }
-                            }
+                        let size = storage.size(&k).await?.unwrap_or(0);
+                        let sha = storage.sha256_of(&k).await?.unwrap_or_default();
+                        let pid = k.strip_prefix("p/").and_then(|r| r.split('/').next()).map(|s| s.to_string());
+                        if meta.insert_pending(
+                            &uuid_like_id(),
+                            &k,
+                            &k,
+                            storage.driver_name(),
+                            size,
+                            &sha,
+                            pid.as_deref(),
+                            Some(&uploader),
+                            None,
+                            Some(&k),
+                            None,
+                        ).await.is_ok() {
+                            let _ = meta.mark_committed_by_key(&k).await;
+                            imported += 1;
                         }
                     }
                     println!("[scan-legacy] 新纳管 {} 个历史附件", imported);
@@ -294,8 +292,13 @@ fn find_tool_in_path(name: &str) -> Option<PathBuf> {
 }
 
 fn uuid_like_id() -> String {
-    let hex = format!("{:032x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
-    hex
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{:024x}{:08x}", nanos, seq & 0xffff_ffff)
 }
 
 #[tokio::main]
