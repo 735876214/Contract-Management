@@ -249,6 +249,8 @@ impl LocalStore {
         page: u32,
         page_size: u32,
     ) -> DomainResult<(Vec<DailyReport>, i64)> {
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, 5000);
         let mut cq = QueryBuilder::<Sqlite>::new(
             "SELECT COUNT(*) FROM daily_reports WHERE deleted = 0 AND project_id = ",
         );

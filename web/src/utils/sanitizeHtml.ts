@@ -8,7 +8,10 @@ import DOMPurify from 'dompurify';
  * 所有渲染用户可编辑 HTML 的位置都必须先过这里。
  */
 export function sanitizeHtml(html: unknown): string {
-  return DOMPurify.sanitize(String(html ?? ''), { USE_PROFILES: { html: true } });
+  return DOMPurify.sanitize(String(html ?? ''), {
+    USE_PROFILES: { html: true },
+    ADD_ATTR: ['contenteditable'],
+  });
 }
 
 /** 完整打印页 HTML 净化：保留 `<style>` 排版，但剥离脚本、危险标签及事件属性 */

@@ -64,12 +64,19 @@ pub fn safe_join(root: &Path, key: &str) -> Result<PathBuf, String> {
     if !is_safe_key(key) {
         return Err(format!("非法存储键: {}", key));
     }
-    let joined = root.join(key);
-    // 若路径已存在，拒绝符号链接或解析后越出 root 的路径
-    if let Ok(meta) = std::fs::symlink_metadata(&joined) {
-        if meta.file_type().is_symlink() {
-            return Err(format!("拒绝符号链接存储路径: {}", key));
+    // 逐级检查路径段，即使目标文件尚未创建也拒绝经过符号链接目录
+    let mut cur = root.to_path_buf();
+    for seg in key.split('/') {
+        cur.push(seg);
+        if let Ok(meta) = std::fs::symlink_metadata(&cur) {
+            if meta.file_type().is_symlink() {
+                return Err(format!("拒绝符号链接存储路径: {}", key));
+            }
         }
+    }
+    let joined = root.join(key);
+    // 若路径已存在，拒绝解析后越出 root 的路径
+    if std::fs::symlink_metadata(&joined).is_ok() {
         if let (Ok(canon_root), Ok(canon_target)) = (std::fs::canonicalize(root), std::fs::canonicalize(&joined)) {
             if !canon_target.starts_with(&canon_root) {
                 return Err(format!("存储路径越出根目录: {}", key));
@@ -269,9 +276,21 @@ impl AttachmentStorage for S3Storage {
         if !is_safe_key(staging_key) || !is_safe_key(final_key) {
             return Err("非法 S3 存储键".into());
         }
-        self.client.copy_object(staging_key, final_key).await?;
-        self.client.delete_object(staging_key).await?;
-        Ok(())
+        match self.client.copy_object(staging_key, final_key).await {
+            Ok(()) => {
+                // 复制已成功，删除暂存键失败不应中断提交（由后续 reconcile 兜底）
+                let _ = self.client.delete_object(staging_key).await;
+                Ok(())
+            }
+            Err(e) => {
+                if self.client.head_object(final_key).await?.is_some()
+                    && self.client.head_object(staging_key).await?.is_none()
+                {
+                    return Ok(());
+                }
+                Err(e)
+            }
+        }
     }
 
     async fn size(&self, key: &str) -> Result<Option<u64>, String> {
@@ -649,12 +668,12 @@ impl MetaDb {
                             .await
                             .unwrap_or(0);
                         if old > stale_secs * 1000 {
-                            // 先原子移除仍为 pending 的 DB 记录，再清理对应的暂存键（绝不 delete 正式 storage_key，避免与并发 promote 竞态误删成品文件）
+                            // 先查询暂存键再原子移除仍为 pending 的 DB 记录，然后清理暂存文件
+                            let stage_key: Option<String> = sqlx::query_scalar(r#"SELECT staging_key FROM cms_attachment_blobs WHERE id=$1 AND status='pending'"#)
+                                .bind(&id).fetch_optional(pool).await.ok().flatten();
                             let deleted = sqlx::query(r#"DELETE FROM cms_attachment_blobs WHERE id=$1 AND status='pending'"#)
                                 .bind(&id).execute(pool).await.map(|r| r.rows_affected()).unwrap_or(0);
                             if deleted > 0 {
-                                let stage_key: Option<String> = sqlx::query_scalar(r#"SELECT staging_key FROM cms_attachment_blobs WHERE id=$1"#)
-                                    .bind(&id).fetch_optional(pool).await.ok().flatten();
                                 if let Some(sk) = stage_key {
                                     let _ = storage.delete(&sk).await;
                                 }
@@ -676,13 +695,13 @@ impl MetaDb {
                         self.mark_committed(&id).await?;
                         fixed += 1;
                     } else if updated < cutoff_ms {
-                        // 仅清理暂存键，不触碰正式键文件
+                        // 先查询暂存键再删除 pending 记录，随后清理暂存键文件
+                        let stage_key = sqlx::query_scalar::<_, String>("SELECT staging_key FROM cms_attachment_blobs WHERE id=?1 AND status='pending'")
+                            .bind(&id).fetch_optional(pool).await.ok().flatten();
                         let deleted = sqlx::query("DELETE FROM cms_attachment_blobs WHERE id=?1 AND status='pending'")
                             .bind(&id).execute(pool).await.map(|r| r.rows_affected()).unwrap_or(0);
                         if deleted > 0 {
-                            if let Some(sk) = sqlx::query_scalar::<_, String>("SELECT staging_key FROM cms_attachment_blobs WHERE id=?1")
-                                .bind(&id).fetch_optional(pool).await.ok().flatten()
-                            {
+                            if let Some(sk) = stage_key {
                                 let _ = storage.delete(&sk).await;
                             }
                         }

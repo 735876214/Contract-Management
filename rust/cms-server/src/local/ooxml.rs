@@ -1661,11 +1661,32 @@ pub fn render_xlsx_template(
         out
     };
 
+    let wb_xml = entries
+        .iter()
+        .find(|(p, _)| p.eq_ignore_ascii_case("xl/workbook.xml"))
+        .map(|(_, d)| String::from_utf8_lossy(d).into_owned());
+    let rels_xml = entries
+        .iter()
+        .find(|(p, _)| p.eq_ignore_ascii_case("xl/_rels/workbook.xml.rels"))
+        .map(|(_, d)| String::from_utf8_lossy(d).into_owned());
+    let resolved_sheets: std::collections::HashSet<String> = wb_xml
+        .as_deref()
+        .map(|wb| {
+            parse_workbook_sheets(wb, rels_xml.as_deref())
+                .into_iter()
+                .map(|(_, p)| p.to_ascii_lowercase())
+                .collect()
+        })
+        .unwrap_or_default();
+
     for (path, data) in entries {
         let lower = path.to_ascii_lowercase();
-        if lower == "xl/sharedstrings.xml"
-            || (lower.starts_with("xl/worksheets/sheet") && lower.ends_with(".xml"))
-        {
+        let is_sheet = if !resolved_sheets.is_empty() {
+            resolved_sheets.contains(&lower)
+        } else {
+            lower.starts_with("xl/worksheets/sheet") && lower.ends_with(".xml")
+        };
+        if lower == "xl/sharedstrings.xml" || is_sheet {
             let xml = String::from_utf8_lossy(&data);
             let replaced = replace_text(&xml, &mut pending);
             out_entries.push(ZipEntryInput {
@@ -1721,5 +1742,35 @@ mod tests {
         let pdf = write_simple_pdf("Title", &["Line 1".into()]);
         assert!(pdf.starts_with(b"%PDF-1.4"));
         assert!(pdf.ends_with(b"%%EOF\n"));
+    }
+
+    #[test]
+    fn render_xlsx_template_resolves_custom_sheet_via_workbook_rels() {
+        let tpl = write_zip_bytes(&[
+            ZipEntryInput {
+                path: "xl/workbook.xml".into(),
+                data: br#"<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Summary" sheetId="1" r:id="rId1"/></sheets></workbook>"#.to_vec(),
+            },
+            ZipEntryInput {
+                path: "xl/_rels/workbook.xml.rels".into(),
+                data: br#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/custom_summary.xml"/></Relationships>"#.to_vec(),
+            },
+            ZipEntryInput {
+                path: "xl/worksheets/custom_summary.xml".into(),
+                data: br#"<worksheet><sheetData><row><c t="inlineStr"><is><t>{{projectName}} - {{missingKey}}</t></is></c></row></sheetData></worksheet>"#.to_vec(),
+            },
+        ])
+        .unwrap();
+        let mut vals = HashMap::new();
+        vals.insert("projectName".into(), "示范项目".into());
+        let (out, pending) = render_xlsx_template(&tpl, &vals).unwrap();
+        assert_eq!(pending, vec!["missingKey".to_string()]);
+        let entries = read_zip_entries(&out).unwrap();
+        let sheet = entries
+            .iter()
+            .find(|(p, _)| p == "xl/worksheets/custom_summary.xml")
+            .map(|(_, d)| String::from_utf8_lossy(d).to_string())
+            .unwrap();
+        assert!(sheet.contains("示范项目 - {{missingKey}}"));
     }
 }

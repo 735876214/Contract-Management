@@ -20,7 +20,9 @@ export function ensureOfflineWasm(): Promise<boolean> {
     try {
       const base = (import.meta as any).env?.VITE_OFFLINE_WASM_URL || '/calc-wasm/offline';
       const mod: any = await import(/* @vite-ignore */ `${base}/cms_offline.js`);
-      const resp = await fetch(`${base}/cms_offline_bg.wasm`);
+      const wasmUrl = `${base}/cms_offline_bg.wasm`;
+      const resp = await fetch(wasmUrl);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${wasmUrl}`);
       const bytes = await resp.arrayBuffer();
       mod.initSync({ module: bytes });
       _wasmOffline = mod;
@@ -38,6 +40,7 @@ export function ensureOfflineWasm(): Promise<boolean> {
 
 export function __resetOfflineEngine(engine: Engine): void {
   _engine = engine;
+  _initPromise = null;
   if (engine === 'ts') _wasmOffline = null;
 }
 

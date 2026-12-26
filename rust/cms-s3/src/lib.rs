@@ -159,13 +159,40 @@ fn compute_signature_with_hash(
     cfg: &S3Config,
     amz_date: &str,
 ) -> (String, String) {
+    compute_signature_with_headers(method, canonical_uri, cq, host_header, payload_hash, cfg, amz_date, &[])
+}
+
+fn compute_signature_with_headers(
+    method: &str,
+    canonical_uri: &str,
+    cq: &str,
+    host_header: &str,
+    payload_hash: &str,
+    cfg: &S3Config,
+    amz_date: &str,
+    extra_headers: &[(&str, &str)],
+) -> (String, String) {
     let payload_hash = payload_hash.to_string();
     let date = &amz_date[..8];
-    let canonical_headers = format!(
-        "host:{}\nx-amz-content-sha256:{}\nx-amz-date:{}\n",
-        host_header, payload_hash, amz_date
-    );
-    let signed_headers = "host;x-amz-content-sha256;x-amz-date";
+    let mut headers: Vec<(&str, &str)> = vec![
+        ("host", host_header),
+        ("x-amz-content-sha256", &payload_hash),
+        ("x-amz-date", amz_date),
+    ];
+    for &(k, v) in extra_headers {
+        headers.push((k, v));
+    }
+    headers.sort_by(|a, b| a.0.cmp(b.0));
+    let mut canonical_headers = String::new();
+    let mut signed_names = Vec::with_capacity(headers.len());
+    for (k, v) in &headers {
+        canonical_headers.push_str(k);
+        canonical_headers.push(':');
+        canonical_headers.push_str(v.trim());
+        canonical_headers.push('\n');
+        signed_names.push(*k);
+    }
+    let signed_headers = signed_names.join(";");
     let canonical_request = format!(
         "{}\n{}\n{}\n{}\n{}\n{}",
         method, canonical_uri, cq, canonical_headers, signed_headers, payload_hash
@@ -279,10 +306,23 @@ impl S3Client {
         Ok((scheme, host, url.port(), base_path))
     }
 
+    fn resolve_key(&self, key: &str) -> String {
+        let trimmed = key.trim_start_matches('/');
+        if self.cfg.prefix.is_empty()
+            || trimmed == self.cfg.prefix
+            || trimmed.starts_with(&format!("{}/", self.cfg.prefix))
+        {
+            trimmed.to_string()
+        } else {
+            format!("{}/{}", self.cfg.prefix, trimmed)
+        }
+    }
+
     fn build_target(&self, key: Option<&str>, query: &[(&str, &str)]) -> Result<(String, String, String), String> {
         let (scheme, host, port, base_path) = self.endpoint_parts()?;
         let port_suffix = port.map(|p| format!(":{}", p)).unwrap_or_default();
-        let encoded_key = key.map(|k| uri_encode(k, false)).unwrap_or_default();
+        let resolved_key = key.map(|k| self.resolve_key(k));
+        let encoded_key = resolved_key.as_deref().map(|k| uri_encode(k, false)).unwrap_or_default();
         let (host_header, canonical_uri) = if self.cfg.force_path_style {
             let host_header = format!("{}{}", host, port_suffix);
             let bucket_uri = format!("{}/{}", base_path, self.cfg.bucket);
@@ -387,7 +427,7 @@ impl S3Client {
         })
         .await
         .map_err(|e| format!("S3 HEAD {} 失败: {}", key, e))?;
-        if resp.status().as_u16() == 404 {
+        if resp.status().as_u16() == 404 || resp.status().as_u16() == 416 {
             return Ok(None);
         }
         if !resp.status().is_success() {
@@ -424,7 +464,7 @@ impl S3Client {
         })
         .await
         .map_err(|e| format!("S3 GET {} 失败: {}", key, e))?;
-        if resp.status().as_u16() == 404 {
+        if resp.status().as_u16() == 404 || resp.status().as_u16() == 416 {
             return Ok(None);
         }
         if !resp.status().is_success() && resp.status().as_u16() != 206 {
@@ -470,17 +510,29 @@ impl S3Client {
 
     pub async fn copy_object(&self, from_key: &str, to_key: &str) -> Result<(), String> {
         let (url, canonical_uri, host_header) = self.build_target(Some(to_key), &[])?;
+        let resolved_from = self.resolve_key(from_key);
         let source = format!(
             "/{}/{}",
             self.cfg.bucket,
-            uri_encode(from_key, false)
+            uri_encode(&resolved_from, false)
         );
         let resp = send_with_retry(|| {
-            let (payload_hash, auth, amz_date) = self.signed_headers("PUT", &canonical_uri, &[], &host_header, b"");
+            let amz_date = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+            let empty_hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+            let (_, auth) = compute_signature_with_headers(
+                "PUT",
+                &canonical_uri,
+                "",
+                &host_header,
+                empty_hash,
+                &self.cfg,
+                &amz_date,
+                &[("x-amz-copy-source", &source)],
+            );
             self.http
                 .put(&url)
                 .header("x-amz-date", amz_date)
-                .header("x-amz-content-sha256", payload_hash)
+                .header("x-amz-content-sha256", empty_hash)
                 .header("x-amz-copy-source", &source)
                 .header("authorization", auth)
                 .body("")
@@ -488,15 +540,22 @@ impl S3Client {
         })
         .await
         .map_err(|e| format!("S3 COPY {} -> {} 失败: {}", from_key, to_key, e))?;
-        if !resp.status().is_success() {
-            let status = resp.status().as_u16();
-            let text = resp.text().await.unwrap_or_default();
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        if !status.is_success() || text.contains("<Error>") {
+            let code = xml_tag(&text, "Code").unwrap_or_default();
+            let msg = xml_tag(&text, "Message").unwrap_or_default();
+            let detail = if !code.is_empty() || !msg.is_empty() {
+                format!("{} {}", code, msg)
+            } else {
+                text.chars().take(200).collect::<String>()
+            };
             return Err(format!(
                 "S3 COPY {} -> {} 失败: HTTP {} {}",
                 from_key,
                 to_key,
-                status,
-                text.chars().take(200).collect::<String>()
+                status.as_u16(),
+                detail.trim()
             ));
         }
         Ok(())
@@ -564,39 +623,65 @@ impl S3Client {
             hasher.update(&buf[..n]);
         }
         let payload_hash = hex::encode(hasher.finalize());
-        reader
-            .rewind()
-            .await
-            .map_err(|e| format!("重置待上传文件游标失败: {}", e))?;
-        let stream = futures_util::stream::try_unfold(reader, |mut f| async move {
-            use tokio::io::AsyncReadExt;
-            let mut buf = vec![0u8; 64 * 1024];
-            match f.read(&mut buf).await {
-                Ok(0) => Ok(None),
-                Ok(n) => {
-                    buf.truncate(n);
-                    Ok(Some((bytes::Bytes::from(buf), f)))
-                }
-                Err(e) => Err(std::io::Error::new(std::io::ErrorKind::Other, e)),
-            }
-        });
-        let body = reqwest::Body::wrap_stream(stream);
         let (url, canonical_uri, host_header) = self.build_target(Some(key), &[])?;
-        let amz_date = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
         let query: Vec<(&str, &str)> = Vec::new();
         let cq = canonical_query_string(&query);
-        let (_, auth) = compute_signature_with_hash("PUT", &canonical_uri, &cq, &host_header, &payload_hash, &self.cfg, &amz_date);
-        let mut req = self
-            .http
-            .put(&url)
-            .header("x-amz-date", &amz_date)
-            .header("x-amz-content-sha256", &payload_hash)
-            .header("authorization", &auth)
-            .header("content-length", len.to_string());
-        if let Some(ct) = content_type {
-            req = req.header("content-type", ct);
+        let delays_ms = [200u64, 500u64];
+        let mut resp_opt = None;
+        for attempt in 0..=delays_ms.len() {
+            reader
+                .rewind()
+                .await
+                .map_err(|e| format!("重置待上传文件游标失败: {}", e))?;
+            let f_attempt = reader
+                .try_clone()
+                .await
+                .map_err(|e| format!("克隆待上传文件句柄失败: {}", e))?;
+            let stream = futures_util::stream::try_unfold(f_attempt, |mut f| async move {
+                use tokio::io::AsyncReadExt;
+                let mut buf = vec![0u8; 64 * 1024];
+                match f.read(&mut buf).await {
+                    Ok(0) => Ok(None),
+                    Ok(n) => {
+                        buf.truncate(n);
+                        Ok(Some((bytes::Bytes::from(buf), f)))
+                    }
+                    Err(e) => Err(std::io::Error::new(std::io::ErrorKind::Other, e)),
+                }
+            });
+            let body = reqwest::Body::wrap_stream(stream);
+            let amz_date = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+            let (_, auth) = compute_signature_with_hash("PUT", &canonical_uri, &cq, &host_header, &payload_hash, &self.cfg, &amz_date);
+            let mut req = self
+                .http
+                .put(&url)
+                .header("x-amz-date", &amz_date)
+                .header("x-amz-content-sha256", &payload_hash)
+                .header("authorization", &auth)
+                .header("content-length", len.to_string());
+            if let Some(ct) = content_type {
+                req = req.header("content-type", ct);
+            }
+            match req.body(body).send().await {
+                Ok(r) if !is_transient_status(r.status().as_u16()) => {
+                    resp_opt = Some(r);
+                    break;
+                }
+                Ok(r) if attempt < delays_ms.len() => {
+                    let _ = r;
+                    tokio::time::sleep(Duration::from_millis(delays_ms[attempt])).await;
+                }
+                Ok(r) => {
+                    resp_opt = Some(r);
+                    break;
+                }
+                Err(e) if attempt < delays_ms.len() && (e.is_timeout() || e.is_connect()) => {
+                    tokio::time::sleep(Duration::from_millis(delays_ms[attempt])).await;
+                }
+                Err(e) => return Err(format!("S3 流式 PUT {} 失败: {}", key, e)),
+            }
         }
-        let resp = req.body(body).send().await.map_err(|e| format!("S3 流式 PUT {} 失败: {}", key, e))?;
+        let resp = resp_opt.ok_or_else(|| format!("S3 流式 PUT {} 失败: 重试耗尽", key))?;
         let status = resp.status();
         if !status.is_success() {
             let text = resp.text().await.unwrap_or_default();
@@ -717,5 +802,115 @@ mod tests {
         let (_, auth2) =
             compute_signature("GET", "/cms-bucket", &[("list-type", "2")], "127.0.0.1:9000", b"", &cfg, "20261221T000000Z");
         assert_eq!(auth1, auth2);
+    }
+
+    #[test]
+    fn resolve_key_prepends_prefix_once() {
+        let cfg = S3Config {
+            endpoint: "http://127.0.0.1:9000".into(),
+            region: "us-east-1".into(),
+            bucket: "cms-bucket".into(),
+            access_key: "minioadmin".into(),
+            secret_key: "minioadmin".into(),
+            prefix: "cms/v1".into(),
+            force_path_style: true,
+        };
+        let c = S3Client::new(cfg).unwrap();
+        assert_eq!(c.resolve_key("files/a.pdf"), "cms/v1/files/a.pdf");
+        assert_eq!(c.resolve_key("/files/a.pdf"), "cms/v1/files/a.pdf");
+        assert_eq!(c.resolve_key("cms/v1/files/a.pdf"), "cms/v1/files/a.pdf");
+    }
+
+    #[tokio::test]
+    async fn s3_client_mock_copy_416_and_put_retry() {
+        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let put_attempts = Arc::new(AtomicUsize::new(0));
+        let put_attempts_srv = put_attempts.clone();
+
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else { break };
+                let put_attempts_srv = put_attempts_srv.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 8192];
+                    let mut total = 0usize;
+                    loop {
+                        let n = sock.read(&mut buf[total..]).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        total += n;
+                        if let Some(hdr_end) = buf[..total].windows(4).position(|w| w == b"\r\n\r\n") {
+                            let hdr = String::from_utf8_lossy(&buf[..hdr_end]);
+                            let cl = hdr
+                                .lines()
+                                .find_map(|l| {
+                                    let (k, v) = l.split_once(':')?;
+                                    if k.trim().eq_ignore_ascii_case("content-length") {
+                                        v.trim().parse::<usize>().ok()
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .unwrap_or(0);
+                            if total >= hdr_end + 4 + cl {
+                                break;
+                            }
+                        }
+                    }
+                    let req = String::from_utf8_lossy(&buf[..total]).to_string();
+                    let first_line = req.lines().next().unwrap_or("");
+                    let resp = if first_line.starts_with("PUT /b/cms/v1/dst ") {
+                        assert!(req.to_ascii_lowercase().contains("x-amz-copy-source: /b/cms/v1/src"));
+                        assert!(req.contains("SignedHeaders=host;x-amz-content-sha256;x-amz-copy-source;x-amz-date"));
+                        "HTTP/1.1 200 OK\r\nContent-Length: 49\r\n\r\n<Error><Code>InternalError</Code><Message>fail</Message></Error>".to_string()
+                    } else if first_line.starts_with("GET /b/cms/v1/range ") {
+                        "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\n\r\n".to_string()
+                    } else if first_line.starts_with("PUT /b/cms/v1/upload ") {
+                        // drain remaining chunked/content body if any
+                        let attempt = put_attempts_srv.fetch_add(1, Ordering::SeqCst);
+                        if attempt == 0 {
+                            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n".to_string()
+                        } else {
+                            "HTTP/1.1 200 OK\r\nETag: \"ok-etag\"\r\nContent-Length: 0\r\n\r\n".to_string()
+                        }
+                    } else {
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_string()
+                    };
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let cfg = S3Config {
+            endpoint: format!("http://{}", addr),
+            region: "us-east-1".into(),
+            bucket: "b".into(),
+            access_key: "ak".into(),
+            secret_key: "sk".into(),
+            prefix: "cms/v1".into(),
+            force_path_style: true,
+        };
+        let client = S3Client::new(cfg).unwrap();
+
+        // 1. copy_object 200-OK XML <Error> must fail
+        let copy_err = client.copy_object("src", "dst").await.unwrap_err();
+        assert!(copy_err.contains("InternalError"), "expected InternalError, got: {}", copy_err);
+
+        // 2. get_object_stream 416 -> Ok(None)
+        let r416 = client.get_object_stream("range", Some((0, 10))).await.unwrap();
+        assert!(r416.is_none());
+
+        // 3. put_object_stream retries 503 -> 200
+        let tmp = std::env::temp_dir().join(format!("cms-s3-retry-{}.bin", std::process::id()));
+        tokio::fs::write(&tmp, b"hello s3 stream").await.unwrap();
+        let etag = client.put_object_stream("upload", &tmp, Some("text/plain")).await.unwrap();
+        assert_eq!(etag, "ok-etag");
+        assert_eq!(put_attempts.load(Ordering::SeqCst), 2);
+        let _ = tokio::fs::remove_file(&tmp).await;
     }
 }

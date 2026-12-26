@@ -200,14 +200,13 @@ pub fn off_clock_adjusted_now(local_now_ms: f64, offset_ms: f64) -> f64 {
     local_now_ms + offset_ms
 }
 
-/// 采样偏差是否超过容忍值（tolerance_ms <= 0 时使用 CLOCK_TOLERANCE_MS）。
+/// 采样偏差是否超过容忍值（None 时使用 CLOCK_TOLERANCE_MS）。
 #[wasm_bindgen]
-pub fn off_offset_looks_suspicious(offset_ms: f64, tolerance_ms: f64) -> bool {
-    let tol = if tolerance_ms > 0.0 {
-        tolerance_ms
-    } else {
-        CLOCK_TOLERANCE_MS
-    };
+pub fn off_offset_looks_suspicious(offset_ms: f64, tolerance_ms: Option<f64>) -> bool {
+    let tol = tolerance_ms.unwrap_or(CLOCK_TOLERANCE_MS);
+    if tol.is_nan() || offset_ms.is_nan() {
+        return false;
+    }
     offset_ms.abs() > tol
 }
 
@@ -340,18 +339,20 @@ pub fn off_to_enqueue_intent_json(
     serde_json::to_string(&intent).ok()
 }
 
-/// 过滤 `PENDING` 并按 `clientAt` 升序、同刻 `id` 升序排列。
+/// 过滤 `PENDING` 并按 `clientAt` 升序、同刻 `id` 升序排列（保留输入对象上的全部字段，兼容最小 `{id, clientAt, status}` 泛型）。
 #[wasm_bindgen]
 pub fn off_order_pending_json(list_json: &str) -> String {
-    let items: Vec<LocalOutboxIntentDto> = serde_json::from_str(list_json).unwrap_or_default();
-    let mut pending: Vec<LocalOutboxIntentDto> = items
+    let items: Vec<Value> = serde_json::from_str(list_json).unwrap_or_default();
+    let mut pending: Vec<Value> = items
         .into_iter()
-        .filter(|i| i.status == "PENDING")
+        .filter(|v| v.get("status").and_then(|s| s.as_str()) == Some("PENDING"))
         .collect();
     pending.sort_by(|a, b| {
-        a.client_at
-            .total_cmp(&b.client_at)
-            .then_with(|| a.id.cmp(&b.id))
+        let ca = a.get("clientAt").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let cb = b.get("clientAt").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let ia = a.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let ib = b.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        ca.total_cmp(&cb).then_with(|| ia.cmp(ib))
     });
     serde_json::to_string(&pending).unwrap_or_else(|_| "[]".to_string())
 }
@@ -388,8 +389,10 @@ mod tests {
     #[test]
     fn clock_and_outbox_helpers() {
         assert_eq!(off_clock_adjusted_now(1000.0, 250.0), 1250.0);
-        assert!(!off_offset_looks_suspicious(300_000.0, 0.0));
-        assert!(off_offset_looks_suspicious(300_001.0, 0.0));
+        assert!(!off_offset_looks_suspicious(300_000.0, None));
+        assert!(off_offset_looks_suspicious(300_001.0, None));
+        assert!(off_offset_looks_suspicious(1.0, Some(0.0)));
+        assert!(!off_offset_looks_suspicious(0.0, Some(0.0)));
 
         assert_eq!(off_normalize_op(" update "), Some("UPDATE".to_string()));
         assert_eq!(off_normalize_op("PATCH"), None);
@@ -423,5 +426,15 @@ mod tests {
         assert_eq!(arr.len(), 2);
         assert_eq!(arr[0].id, "a");
         assert_eq!(arr[1].id, "b");
+
+        // 最小泛型输入 + 额外字段应原样保留
+        let minimal = off_order_pending_json(
+            r#"[{"id":"2","clientAt":20,"status":"PENDING","extra":"keep"},{"id":"1","clientAt":10,"status":"PENDING"},{"id":"3","clientAt":5,"status":"SENT"}]"#,
+        );
+        let min_arr: Vec<Value> = serde_json::from_str(&minimal).unwrap();
+        assert_eq!(min_arr.len(), 2);
+        assert_eq!(min_arr[0]["id"], "1");
+        assert_eq!(min_arr[1]["id"], "2");
+        assert_eq!(min_arr[1]["extra"], "keep");
     }
 }

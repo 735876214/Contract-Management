@@ -65,7 +65,7 @@ function LetterPreviewModal({
     >
       <iframe
         title="授权委托书预览"
-        srcDoc={html}
+        srcDoc={sanitizePrintHtml(html)}
         style={{ width: '100%', height: '68vh', border: 'none', background: 'var(--cms-paper)' }}
       />
     </Modal>

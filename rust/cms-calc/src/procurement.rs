@@ -97,9 +97,10 @@ pub struct LowestPriceSupplier {
 
 /// 从询价情况表取「报价最低」的单位与金额（并列最低全部保留）。
 pub fn lowest_price_suppliers_json(rows_json: &str) -> String {
-    let rows: Vec<InquiryRowInput> = serde_json::from_str(rows_json).unwrap_or_default();
+    let rows: Vec<Option<InquiryRowInput>> = serde_json::from_str(rows_json).unwrap_or_default();
     let priced: Vec<LowestPriceSupplier> = rows
         .into_iter()
+        .flatten()
         .filter_map(|r| {
             let unit = val_to_str(&r.unit).trim().to_string();
             if unit.is_empty() {
@@ -170,11 +171,11 @@ pub fn derive_cost_row_json(row_json: &str) -> String {
 
 /// 表底汇总：清单收入、预计采购成本、预计效益额（效益率按合计口径计算）。
 pub fn summarize_cost_json(rows_json: &str) -> String {
-    let rows: Vec<CostRowInput> = serde_json::from_str(rows_json).unwrap_or_default();
+    let rows: Vec<Option<CostRowInput>> = serde_json::from_str(rows_json).unwrap_or_default();
     let mut income = 0.0_f64;
     let mut cost = 0.0_f64;
     let mut benefit = 0.0_f64;
-    for r in rows {
+    for r in rows.into_iter().flatten() {
         let d = derive_cost_row(&val_to_str(&r.income), &val_to_str(&r.cost));
         income = round2(Some(income + d.income));
         cost = round2(Some(cost + d.cost));
@@ -220,9 +221,10 @@ struct CostRowFromTotal {
 
 /// 由「总采购清单」明细换算成本分析表的初始行（income/cost 单位：万元）。
 pub fn cost_rows_from_total_list_json(items_json: &str) -> String {
-    let items: Vec<TotalListRowInput> = serde_json::from_str(items_json).unwrap_or_default();
+    let items: Vec<Option<TotalListRowInput>> = serde_json::from_str(items_json).unwrap_or_default();
     let out: Vec<CostRowFromTotal> = items
         .into_iter()
+        .flatten()
         .map(|i| {
             let qty = val_to_str(&i.qty);
             CostRowFromTotal {
@@ -304,6 +306,20 @@ mod tests {
                 r#"[{"materialName":"钢筋","spec":"HRB400","qty":10,"incomePrice":5000,"planPrice":4000}]"#
             ),
             r#"[{"materialName":"钢筋","spec":"HRB400","income":5.0,"cost":4.0}]"#
+        );
+
+        // null 元素应被安全跳过，不应清空整批结果
+        assert_eq!(
+            lowest_price_suppliers_json(r#"[null,{"unit":"A","totalPrice":50}]"#),
+            r#"[{"supplier":"A","amount":50.0}]"#
+        );
+        assert_eq!(
+            summarize_cost_json(r#"[null,{"income":100,"cost":80}]"#),
+            r#"{"income":100.0,"cost":80.0,"benefit":20.0,"rate":20.0}"#
+        );
+        assert_eq!(
+            cost_rows_from_total_list_json(r#"[null,{"materialName":"水泥","qty":10,"incomePrice":1000,"planPrice":800}]"#),
+            r#"[{"materialName":"水泥","spec":"","income":1.0,"cost":0.8}]"#
         );
     }
 }

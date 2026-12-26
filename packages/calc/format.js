@@ -15,7 +15,8 @@ function fmtAmount(v) {
     const n = (0, numeric_1.num)(v);
     if (n === null)
         return '';
-    return n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const r = (0, money_1.round)(n, 2) ?? n;
+    return r.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 /** 数量：整数原样、小数去掉多余的 0；空值返回空串 */
 function fmtQty(v) {

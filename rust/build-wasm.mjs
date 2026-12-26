@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 重建 `packages/calc/wasm/**` 产物（cms-calc + cms-csv）。
+ * 重建 `packages/calc/wasm/**` 产物（cms-calc + cms-csv + cms-offline）。
  *
  * 前置：Rust 工具链 + wasm32-unknown-unknown + wasm-pack（见 docs/rust-wasm-toolchain.md）。
  * 产物入库（与 calc 的 .js/.d.ts 同理）；改 `rust/` 下 Rust 源码后**必须**跑本脚本重建，
@@ -12,7 +12,7 @@
  *   - 默认两者都出
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 

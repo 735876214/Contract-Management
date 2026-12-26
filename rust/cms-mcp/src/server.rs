@@ -148,7 +148,7 @@ impl McpServer {
                 loop {
                     ticker.tick().await;
                     let cutoff = chrono::Utc::now().timestamp_millis() - ttl_ms;
-                    sessions.lock().unwrap().retain(|_, s| s.last_active_ms >= cutoff);
+                    sessions.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, s| s.last_active_ms >= cutoff);
                 }
             });
         }
@@ -242,9 +242,9 @@ async fn mcp_http_handler(
 
     if method == axum::http::Method::GET || method == axum::http::Method::DELETE {
         if let Some(id) = sid {
-            if st.server.sessions.lock().unwrap().contains_key(&id) {
+            if st.server.sessions.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&id) {
                 if method == axum::http::Method::DELETE {
-                    st.server.sessions.lock().unwrap().remove(&id);
+                    st.server.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                 }
                 return (StatusCode::OK, axum::Json(json!({}))).into_response();
             }
@@ -284,7 +284,7 @@ async fn mcp_http_handler(
     if let Some(existing_sid) = sid.as_ref() {
         let now_ms = chrono::Utc::now().timestamp_millis();
         let exists = {
-            let mut sessions = st.server.sessions.lock().unwrap();
+            let mut sessions = st.server.sessions.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(s) = sessions.get_mut(existing_sid) {
                 s.last_active_ms = now_ms;
                 true
@@ -310,7 +310,7 @@ async fn mcp_http_handler(
 
     if method == axum::http::Method::POST && is_initialize(&body) {
         let new_sid = uuid::Uuid::new_v4().to_string();
-        st.server.sessions.lock().unwrap().insert(new_sid.clone(), SessionState { last_active_ms: chrono::Utc::now().timestamp_millis() });
+        st.server.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(new_sid.clone(), SessionState { last_active_ms: chrono::Utc::now().timestamp_millis() });
         let resp = st.server.handle_rpc(&body).await.unwrap_or_else(|| json!({}));
         let mut r = (StatusCode::OK, axum::Json(resp)).into_response();
         if let Ok(hv) = HeaderValue::from_str(&new_sid) {

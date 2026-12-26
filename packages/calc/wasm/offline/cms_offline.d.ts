@@ -99,12 +99,12 @@ export function off_next_round(current_max_round: number): number;
 export function off_normalize_op(op: string): string | undefined;
 
 /**
- * 采样偏差是否超过容忍值（tolerance_ms <= 0 时使用 CLOCK_TOLERANCE_MS）。
+ * 采样偏差是否超过容忍值（None 时使用 CLOCK_TOLERANCE_MS）。
  */
-export function off_offset_looks_suspicious(offset_ms: number, tolerance_ms: number): boolean;
+export function off_offset_looks_suspicious(offset_ms: number, tolerance_ms?: number | null): boolean;
 
 /**
- * 过滤 `PENDING` 并按 `clientAt` 升序、同刻 `id` 升序排列。
+ * 过滤 `PENDING` 并按 `clientAt` 升序、同刻 `id` 升序排列（保留输入对象上的全部字段，兼容最小 `{id, clientAt, status}` 泛型）。
  */
 export function off_order_pending_json(list_json: string): string;
 
@@ -145,7 +145,7 @@ export interface InitOutput {
     readonly off_make_idempotency_key: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly off_next_round: (a: number) => number;
     readonly off_normalize_op: (a: number, b: number) => [number, number];
-    readonly off_offset_looks_suspicious: (a: number, b: number) => number;
+    readonly off_offset_looks_suspicious: (a: number, b: number, c: number) => number;
     readonly off_order_pending_json: (a: number, b: number) => [number, number];
     readonly off_pick_default: (a: number, b: number) => number;
     readonly off_to_enqueue_intent_json: (a: number, b: number, c: number, d: number) => [number, number];

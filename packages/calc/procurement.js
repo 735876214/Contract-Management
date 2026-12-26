@@ -103,7 +103,9 @@ function summarizeCost(rows = []) {
 }
 /** 由「总采购清单」明细换算成本分析表的初始行（income/cost 单位：万元） */
 function costRowsFromTotalList(items = []) {
-    return items.map((i) => ({
+    return (items ?? [])
+        .filter((i) => Boolean(i))
+        .map((i) => ({
         materialName: String(i.materialName ?? ''),
         spec: String(i.spec ?? ''),
         income: (0, exports.calcIncomeWan)(i.incomePrice, i.qty),

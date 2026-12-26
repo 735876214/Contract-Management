@@ -13,7 +13,7 @@
  *   需要秒级用 `utils/money.ts` 的 `formatDateTime`。
  */
 import dayjs from 'dayjs';
-import { formatDay } from '@cms/calc/time';
+import { formatDay } from '@/utils/calcWasm';
 
 /**
  * 业务日期 `YYYY-MM-DD`，空值/非法给占位符（默认 `-`）。

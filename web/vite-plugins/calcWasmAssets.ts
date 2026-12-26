@@ -10,7 +10,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Plugin } from 'vite';
+import { loadEnv, type Plugin } from 'vite';
 
 const CALC_WASM_DIR = path.resolve(__dirname, '..', '..', 'packages', 'calc', 'wasm', 'calc');
 const OFFLINE_WASM_DIR = path.resolve(__dirname, '..', '..', 'packages', 'calc', 'wasm', 'offline');
@@ -18,8 +18,12 @@ const CALC_PREFIX = '/calc-wasm/calc/';
 const OFFLINE_PREFIX = '/calc-wasm/offline/';
 
 export function calcWasmAssets(): Plugin {
+  let resolvedEnv: Record<string, string> = {};
   return {
     name: 'cms-calc-wasm-assets',
+    configResolved(config) {
+      resolvedEnv = loadEnv(config.mode, config.root, 'VITE_');
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = (req.url || '').split('?')[0];
@@ -41,14 +45,16 @@ export function calcWasmAssets(): Plugin {
       });
     },
     generateBundle() {
-      if (process.env.VITE_CALC_ENGINE === 'wasm' && fs.existsSync(CALC_WASM_DIR)) {
+      const calcEngine = process.env.VITE_CALC_ENGINE || resolvedEnv.VITE_CALC_ENGINE;
+      const offlineEngine = process.env.VITE_OFFLINE_ENGINE || resolvedEnv.VITE_OFFLINE_ENGINE;
+      if (calcEngine === 'wasm' && fs.existsSync(CALC_WASM_DIR)) {
         for (const name of ['cms_calc.js', 'cms_calc_bg.wasm']) {
           const file = path.join(CALC_WASM_DIR, name);
           if (!fs.existsSync(file)) continue;
           this.emitFile({ type: 'asset', fileName: `calc-wasm/calc/${name}`, source: fs.readFileSync(file) });
         }
       }
-      if (process.env.VITE_OFFLINE_ENGINE === 'wasm' && fs.existsSync(OFFLINE_WASM_DIR)) {
+      if (offlineEngine === 'wasm' && fs.existsSync(OFFLINE_WASM_DIR)) {
         for (const name of ['cms_offline.js', 'cms_offline_bg.wasm']) {
           const file = path.join(OFFLINE_WASM_DIR, name);
           if (!fs.existsSync(file)) continue;

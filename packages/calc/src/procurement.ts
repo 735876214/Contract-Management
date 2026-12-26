@@ -132,10 +132,12 @@ export interface TotalListRowLike {
 
 /** 由「总采购清单」明细换算成本分析表的初始行（income/cost 单位：万元） */
 export function costRowsFromTotalList(items: TotalListRowLike[] = []): Array<{ materialName: string; spec: string; income: number; cost: number }> {
-  return items.map((i) => ({
-    materialName: String(i.materialName ?? ''),
-    spec: String(i.spec ?? ''),
-    income: calcIncomeWan(i.incomePrice, i.qty),
-    cost: calcCostWan(i.planPrice, i.qty),
-  }));
+  return (items ?? [])
+    .filter((i): i is TotalListRowLike => Boolean(i))
+    .map((i) => ({
+      materialName: String(i.materialName ?? ''),
+      spec: String(i.spec ?? ''),
+      income: calcIncomeWan(i.incomePrice, i.qty),
+      cost: calcCostWan(i.planPrice, i.qty),
+    }));
 }

@@ -21,7 +21,7 @@ import {
   type PriceCompareRow,
 } from '@/utils/frameworkExplanation';
 // 询价最低价规则收敛到统一引擎（前后端单一实现，避免前端 Math.min 与服务端口径漂移）
-import { lowestPriceSuppliers } from '@cms/calc/procurement';
+import { lowestPriceSuppliers } from '@/utils/calcWasm';
 import { TextArea } from '@/components/controls';
 
 /** 采购任务行（列表精简） */

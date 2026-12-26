@@ -97,7 +97,7 @@ pub async fn get_s3_config(
     let store = &state.store;
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(store, &headers, &Method::GET).await?;
-    require_permission(&auth, &["system:config"], rid.clone())?;
+    require_permission(&auth, &["system:config", "offline:view"], rid.clone())?;
     let cfg = store
         .get_s3_config()
         .await
@@ -113,7 +113,7 @@ pub async fn put_s3_config(
     let store = &state.store;
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(store, &headers, &Method::PUT).await?;
-    require_permission(&auth, &["system:config"], rid.clone())?;
+    require_permission(&auth, &["system:config", "offline:view"], rid.clone())?;
     let cfg = merge_s3_config(store, &body)
         .await
         .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
@@ -135,7 +135,7 @@ pub async fn test_s3_config(
     let store = &state.store;
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(store, &headers, &Method::POST).await?;
-    require_permission(&auth, &["system:config"], rid.clone())?;
+    require_permission(&auth, &["system:config", "offline:view"], rid.clone())?;
     let cfg = merge_s3_config(store, &body)
         .await
         .map_err(|e| ApiError::from_domain(e, rid.clone()))?;
@@ -161,7 +161,7 @@ pub async fn run_sync_handler(
     let store = &state.store;
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(store, &headers, &Method::POST).await?;
-    require_permission(&auth, &["system:config"], rid.clone())?;
+    require_permission(&auth, &["system:config", "offline:view"], rid.clone())?;
     let report = run_sync(store)
         .await
         .map_err(|e| ApiError::upstream(format!("同步失败: {}", e), rid.clone()))?;
@@ -214,7 +214,7 @@ pub async fn local_backup(
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::POST).await?;
-    require_permission(&auth, &["system:config"], rid.clone())?;
+    require_permission(&auth, &["system:config", "offline:view"], rid.clone())?;
     let info = crate::local::backup::create_backup(&state.store)
         .await
         .map_err(|e| ApiError::internal(format!("本地备份失败: {}", e), rid.clone()))?;

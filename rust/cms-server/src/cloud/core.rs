@@ -194,10 +194,7 @@ fn client_ip_of(headers: &HeaderMap) -> String {
 fn check_login_throttle(key: &str, user_key: &str) -> bool {
     let now = Utc::now().timestamp();
     let window = 15 * 60;
-    let mut guard = match login_attempts().lock() {
-        Ok(g) => g,
-        Err(_) => return true,
-    };
+    let mut guard = login_attempts().lock().unwrap_or_else(|e| e.into_inner());
     if guard.len() > 10_000 {
         guard.retain(|_, ts| {
             ts.retain(|t| now - *t < window);
@@ -219,20 +216,33 @@ fn check_login_throttle(key: &str, user_key: &str) -> bool {
 
 fn record_login_fail(key: &str, user_key: &str) {
     let now = Utc::now().timestamp();
-    if let Ok(mut g) = login_attempts().lock() {
+    let window = 15 * 60;
+    let mut g = login_attempts().lock().unwrap_or_else(|e| e.into_inner());
+    if g.len() > 20_000 {
+        g.retain(|_, ts| {
+            ts.retain(|t| now - *t < window);
+            !ts.is_empty()
+        });
         if g.len() > 20_000 {
-            g.clear();
+            let mut by_age: Vec<(String, i64)> = g
+                .iter()
+                .map(|(k, ts)| (k.clone(), ts.iter().copied().max().unwrap_or(0)))
+                .collect();
+            by_age.sort_by_key(|(_, t)| *t);
+            let drop_count = g.len() - 15_000;
+            for (k, _) in by_age.into_iter().take(drop_count) {
+                g.remove(&k);
+            }
         }
-        g.entry(key.to_owned()).or_default().push(now);
-        g.entry(user_key.to_owned()).or_default().push(now);
     }
+    g.entry(key.to_owned()).or_default().push(now);
+    g.entry(user_key.to_owned()).or_default().push(now);
 }
 
 fn clear_login_fail(key: &str, user_key: &str) {
-    if let Ok(mut g) = login_attempts().lock() {
-        g.remove(key);
-        g.remove(user_key);
-    }
+    let mut g = login_attempts().lock().unwrap_or_else(|e| e.into_inner());
+    g.remove(key);
+    g.remove(user_key);
 }
 
 async fn write_login_log(pool: &sqlx::postgres::PgPool, user_id: Option<&str>, username: &str, ip: &str, result: &str) {

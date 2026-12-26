@@ -362,8 +362,26 @@ impl CmsClient {
 }
 
 fn urlencoding(s: &str) -> String {
-    let url = url::Url::parse(&format!("http://localhost/{}", s)).unwrap();
-    url.path().trim_start_matches('/').to_string()
+    let mut out = String::with_capacity(s.len());
+    for b in s.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(*b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::urlencoding;
+
+    #[test]
+    fn urlencoding_handles_reserved_and_utf8_safely() {
+        assert_eq!(urlencoding("a/b?c=1#frag"), "a%2Fb%3Fc%3D1%23frag");
+        assert_eq!(urlencoding("项目 类型"), "%E9%A1%B9%E7%9B%AE%20%E7%B1%BB%E5%9E%8B");
+    }
 }
 
 fn pick_filename_from_disposition(cd: &str) -> Option<String> {

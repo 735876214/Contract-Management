@@ -74,9 +74,13 @@ export function normalizeOp(op: string): string | null {
 /** 幂等键：deviceId:entityType:entityId:nonce（与 Rust make_idempotency_key 同拼法） */
 export function makeIdempotencyKey(deviceId: string, entityType: string, entityId: string, nonce: string): string {
   const w = getWasmOffline();
+  const d = deviceId ?? '';
+  const et = entityType ?? '';
+  const ei = entityId ?? '';
+  const n = nonce ?? '';
   return w
-    ? w.off_make_idempotency_key(deviceId, entityType, entityId, nonce)
-    : [deviceId, entityType, entityId, nonce].join(':');
+    ? w.off_make_idempotency_key(String(d), String(et), String(ei), String(n))
+    : [d, et, ei, n].join(':');
 }
 
 /** 草稿 → LocalIntent（纯函数；id 默认「deviceId-entityType-entityId-nonce」；非法 op 抛错） */

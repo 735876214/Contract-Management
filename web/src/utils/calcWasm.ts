@@ -38,6 +38,7 @@ export function ensureCalcWasm(): Promise<boolean> {
       const mod: any = await import(/* @vite-ignore */ `${base}/cms_calc.js`);
       const wasmUrl = `${base}/cms_calc_bg.wasm`;
       const resp = await fetch(wasmUrl);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching ${wasmUrl}`);
       const bytes = await resp.arrayBuffer();
       mod.initSync({ module: bytes });
       _wasmCalc = mod;
@@ -56,10 +57,15 @@ export function ensureCalcWasm(): Promise<boolean> {
 /** 供测试：强制重置引擎（未加载 wasm 时回退 ts） */
 export function __resetEngine(engine: Engine): void {
   _engine = engine;
+  _initPromise = null;
   if (engine === 'ts') _wasmCalc = null;
 }
 
-const numToStr = (v: unknown): string => (v === null || v === undefined ? '' : String(v));
+const numToStr = (v: unknown): string => {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'boolean') return v ? '1' : '0';
+  return String(v);
+};
 const onWasm = (): boolean => _engine === 'wasm' && !!_wasmCalc;
 
 // ---- money ----
@@ -94,6 +100,23 @@ export function num(v: unknown): number | null {
 
 /** 语义别名：`num` 的强调「取不到就是没有」的写法 */
 export const numOrNull = num;
+
+export function finiteOr(v: unknown, fallback = 0): number {
+  return onWasm() ? _wasmCalc.calc_finite_or(numToStr(v), fallback) : ts.finiteOr(v, fallback);
+}
+
+export function sum<T = any>(list: T[], pick: (item: T) => unknown): number {
+  if (onWasm()) {
+    return list.reduce<number>((acc, item) => acc + (num(pick(item)) || 0), 0);
+  }
+  return ts.sum(list, pick);
+}
+
+export {
+  PROCUREMENT_TASK_TYPES,
+  PROCUREMENT_TASK_STATUSES,
+  PROCUREMENT_TASK_STATUS_LABELS,
+} from '@cms/calc';
 
 // ---- amounts ----
 
@@ -234,8 +257,12 @@ function splitTimeInput(v: unknown): { dateStr?: string; epochMs?: number; tzOff
   if (v === null || v === undefined || v === '') return null;
   if (typeof v === 'string') {
     const trimmed = v.trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-      return { dateStr: trimmed, tzOffsetMin: new Date().getTimezoneOffset() };
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (m) {
+      const y = Number(m[1]);
+      const mo = Number(m[2]);
+      const d = Number(m[3]);
+      return { dateStr: trimmed, tzOffsetMin: new Date(y, mo - 1, d).getTimezoneOffset() };
     }
   }
   const d = ts.toDate(v);
@@ -382,14 +409,16 @@ function extractMonthAmountRows<T>(
   monthOf: (row: T) => unknown,
   amountOf: (row: T) => unknown,
 ) {
-  let tzOffsetMin = 0;
   const extracted = rows.map((row) => {
     const m = monthOf(row);
     const a = amountOf(row);
     const amount = a === null || a === undefined ? null : String(a);
     if (m instanceof Date) {
-      tzOffsetMin = m.getTimezoneOffset();
-      return { monthStr: null, monthMs: Number.isNaN(m.getTime()) ? null : m.getTime(), amount };
+      if (Number.isNaN(m.getTime())) {
+        return { monthStr: null, monthMs: null, amount };
+      }
+      const mk = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
+      return { monthStr: mk, monthMs: null, amount };
     }
     return {
       monthStr: m === null || m === undefined ? null : String(m),
@@ -397,7 +426,7 @@ function extractMonthAmountRows<T>(
       amount,
     };
   });
-  return { extracted, tzOffsetMin };
+  return { extracted, tzOffsetMin: 0 };
 }
 
 export function groupSumByMonth<T>(rows: readonly T[], opts: ts.GroupSumByMonthOptions<T>): Record<string, number> {

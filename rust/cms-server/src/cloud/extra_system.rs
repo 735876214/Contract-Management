@@ -430,6 +430,7 @@ pub async fn list_params(
            WHERE lower(key) NOT IN ('ai.apikey', 's3.secretkey', 's3_secret')
              AND lower(key) NOT LIKE '%secret%'
              AND lower(key) NOT LIKE '%password%'
+             AND lower(key) NOT LIKE '%apikey%'
            ORDER BY key ASC"#,
     )
         .fetch_all(pool).await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询参数失败: {}", e), rid.clone()))?;

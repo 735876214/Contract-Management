@@ -9,7 +9,8 @@ import { round } from './money';
 export function fmtAmount(v: unknown): string {
   const n = num(v);
   if (n === null) return '';
-  return n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const r = round(n, 2) ?? n;
+  return r.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /** 数量：整数原样、小数去掉多余的 0；空值返回空串 */

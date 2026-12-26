@@ -106,7 +106,7 @@ fn bind_value<'q>(
     mut qb: sqlx::QueryBuilder<'q, Postgres>,
     c: &ColumnMeta,
     val: &Value,
-) -> sqlx::QueryBuilder<'q, Postgres> {
+) -> Result<sqlx::QueryBuilder<'q, Postgres>, String> {
     if val.is_null() {
         match c.ty.as_str() {
             "Int" => { qb.push_bind(None::<i32>); }
@@ -117,18 +117,43 @@ fn bind_value<'q>(
             "Json" => { qb.push_bind(None::<Value>); }
             _ => { qb.push_bind(None::<String>); }
         }
-        return qb;
+        return Ok(qb);
     }
     match c.ty.as_str() {
-        "Int" => { qb.push_bind(val.as_i64().map(|n| n as i32)); }
-        "BigInt" => { qb.push_bind(val.as_i64()); }
-        "Float" | "Decimal" => { qb.push_bind(val.as_f64().or_else(|| val.as_str().and_then(|s| s.parse::<f64>().ok()))); }
-        "Boolean" => { qb.push_bind(val.as_bool()); }
-        "DateTime" => { qb.push_bind(val.as_str().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d| d.naive_utc())); }
+        "Int" => {
+            let n = val.as_i64().ok_or_else(|| format!("字段 {} 需为整数", c.field))?;
+            let i = i32::try_from(n).map_err(|_| format!("字段 {} 超出整数范围", c.field))?;
+            qb.push_bind(Some(i));
+        }
+        "BigInt" => {
+            let n = val.as_i64().ok_or_else(|| format!("字段 {} 需为整数", c.field))?;
+            qb.push_bind(Some(n));
+        }
+        "Float" | "Decimal" => {
+            let f = val
+                .as_f64()
+                .or_else(|| val.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+                .filter(|x| x.is_finite())
+                .ok_or_else(|| format!("字段 {} 需为有效数值", c.field))?;
+            qb.push_bind(Some(f));
+        }
+        "Boolean" => {
+            let b = val.as_bool().ok_or_else(|| format!("字段 {} 需为布尔值", c.field))?;
+            qb.push_bind(Some(b));
+        }
+        "DateTime" => {
+            let s = val.as_str().map(str::trim).filter(|s| !s.is_empty())
+                .ok_or_else(|| format!("字段 {} 需为有效日期时间", c.field))?;
+            let dt = chrono::DateTime::parse_from_rfc3339(s)
+                .map(|d| d.naive_utc())
+                .or_else(|_| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").map(|d| d.and_hms_opt(0, 0, 0).unwrap()))
+                .map_err(|_| format!("字段 {} 日期时间格式非法", c.field))?;
+            qb.push_bind(Some(dt));
+        }
         "Json" => { qb.push_bind(val.clone()); }
         _ => { qb.push_bind(val.as_str().map(str::to_owned).or_else(|| Some(val.to_string()))); }
     }
-    qb
+    Ok(qb)
 }
 
 fn sanitize_db_err(e: &sqlx::Error) -> String {
@@ -310,7 +335,10 @@ async fn create_model_row(model_name: &str, edit_perm: &str, state: AppState, he
     ));
     for (idx, (c, v)) in cols.iter().zip(vals.iter()).enumerate() {
         if idx > 0 { qb.push(", "); }
-        qb = bind_value(qb, c, v);
+        qb = match bind_value(qb, c, v) {
+            Ok(q) => q,
+            Err(msg) => return api_err(StatusCode::BAD_REQUEST, 1001, msg, rid).into_response(),
+        };
     }
     qb.push(")");
     if let Err(e) = qb.build().execute(pool).await {
@@ -406,7 +434,10 @@ async fn update_model_row(model_name: &str, edit_perm: &str, state: AppState, he
         if pushed > 0 { qb.push(", "); }
         qb.push(format!("\"{}\" = ", c.field));
         let val = obj.get(&c.field).cloned().unwrap_or(Value::Null);
-        qb = bind_value(qb, c, &val);
+        qb = match bind_value(qb, c, &val) {
+            Ok(q) => q,
+            Err(msg) => return api_err(StatusCode::BAD_REQUEST, 1001, msg, rid).into_response(),
+        };
         pushed += 1;
     }
     if has_column(&m, "version") {
@@ -634,7 +665,7 @@ pub async fn update_project_safe(
         Some(v) => v,
         None => return api_err(StatusCode::CONFLICT, 40900, "缺少或非法的 version 字段（乐观锁），请刷新后重试", rid).into_response(),
     };
-    let allowed = ["name", "nameAbbr", "codeAbbr", "branchCompany", "branchCompanyAbbr", "undertaker", "packageLeader", "projectManager", "industryType", "provinceCity", "siteLocation", "projectAddress", "materialOrigin", "status", "description", "managerId"];
+    let allowed = ["name", "nameAbbr", "codeAbbr", "branchCompany", "branchCompanyAbbr", "undertaker", "packageLeader", "projectManager", "industryType", "provinceCity", "siteLocation", "projectAddress", "materialOrigin", "status", "description", "managerId", "settlementStartDate", "startDate", "endDate"];
     let mut qb: sqlx::QueryBuilder<Postgres> = sqlx::QueryBuilder::new("UPDATE \"Project\" SET ");
     let mut pushed = 0usize;
     for (idx, field) in allowed.iter().enumerate() {

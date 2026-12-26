@@ -147,3 +147,73 @@ async fn pg_prisma_migration_bridge_and_seed_if_env_set() {
     // 幂等 Seed
     seed_postgres(&pool).await.unwrap();
 }
+
+#[tokio::test]
+async fn reconcile_pending_deletes_staging_file_in_sqlite() {
+    let dir = std::env::temp_dir().join(format!("cms-reconcile-{}", uuid::Uuid::new_v4()));
+    let storage = LocalFsStorage::new(&dir);
+    storage.ensure_ready().await.unwrap();
+
+    let src = dir.join("src.bin");
+    tokio::fs::write(&src, b"pending-data").await.unwrap();
+    let staged = storage.stage_from_file(".staging/old-1.bin", &src).await.unwrap();
+    assert!(storage.size(&staged.staging_key).await.unwrap().is_some());
+
+    let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+    sqlx::query(
+        r#"CREATE TABLE cms_attachment_blobs (
+            id TEXT PRIMARY KEY,
+            storage_key TEXT UNIQUE NOT NULL,
+            staging_key TEXT,
+            driver TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            status TEXT NOT NULL,
+            project_id TEXT,
+            uploader_id TEXT,
+            idempotency_key TEXT,
+            original_name TEXT,
+            mime_declared TEXT,
+            committed_at INTEGER,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        )"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let meta = MetaDb::Sqlite(pool.clone());
+    meta.insert_pending(
+        "id-1",
+        "files/final-1.bin",
+        &staged.staging_key,
+        "local",
+        staged.size,
+        &staged.sha256,
+        None,
+        None,
+        None,
+        Some("src.bin"),
+        None,
+    )
+    .await
+    .unwrap();
+    // 使记录过期（updated_at = 0）
+    sqlx::query("UPDATE cms_attachment_blobs SET updated_at = 0 WHERE id = 'id-1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let fixed = meta.reconcile_pending(&storage, 60).await.unwrap();
+    assert_eq!(fixed, 0);
+    // DB 记录和暂存文件都必须被清理
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cms_attachment_blobs WHERE id = 'id-1'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    assert!(storage.size(&staged.staging_key).await.unwrap().is_none());
+
+    let _ = tokio::fs::remove_dir_all(&dir).await;
+}

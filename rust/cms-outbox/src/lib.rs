@@ -201,9 +201,32 @@ impl Outbox {
         rows.collect()
     }
 
-    /// 待发（PENDING）按 clientAt 升序
+    /// 待发（PENDING）按 clientAt 升序（直接走 status 索引查询）
     pub fn list_pending(&self) -> rusqlite::Result<Vec<LocalIntent>> {
-        Ok(self.list_all()?.into_iter().filter(|i| is_sendable(&i.status)).collect())
+        let mut stmt = self.conn.prepare(
+            "SELECT id, device_id, entity_type, entity_id, op, base_version, payload, client_at, clock_offset_ms, clock_skew_known, idempotency_key, status, server_status, error_code, attempts
+             FROM outbox_intent WHERE status = 'PENDING' ORDER BY client_at ASC, id ASC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(LocalIntent {
+                id: r.get(0)?,
+                device_id: r.get(1)?,
+                entity_type: r.get(2)?,
+                entity_id: r.get(3)?,
+                op: r.get(4)?,
+                base_version: r.get(5)?,
+                payload: r.get(6)?,
+                client_at: r.get(7)?,
+                clock_offset_ms: r.get(8)?,
+                clock_skew_known: r.get::<_, i64>(9)? != 0,
+                idempotency_key: r.get(10)?,
+                status: r.get(11)?,
+                server_status: r.get(12)?,
+                error_code: r.get(13)?,
+                attempts: r.get(14)?,
+            })
+        })?;
+        rows.collect()
     }
 
     /// 回写服务端回执：server_status（APPLIED/CONFLICT/REJECTED/SUPERSEDED）→ 本地 status

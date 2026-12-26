@@ -192,21 +192,31 @@ pub async fn restore_attachments(
         }
         let staging = format!(".staging/restore-{}", uuid::Uuid::new_v4().simple());
         storage.stage_from_file(&staging, &src).await?;
-        storage.promote(&staging, &entry.storage_key).await?;
-        meta.insert_pending(
-            &uuid::Uuid::new_v4().to_string(),
-            &entry.storage_key,
-            &staging,
-            storage.driver_name(),
-            entry.size_bytes,
-            &entry.sha256,
-            None,
-            None,
-            None,
-            Some(&entry.storage_key),
-            None,
-        )
-        .await?;
+        let row_id = uuid::Uuid::new_v4().to_string();
+        if let Err(e) = meta
+            .insert_pending(
+                &row_id,
+                &entry.storage_key,
+                &staging,
+                storage.driver_name(),
+                entry.size_bytes,
+                &entry.sha256,
+                None,
+                None,
+                None,
+                Some(&entry.storage_key),
+                None,
+            )
+            .await
+        {
+            let _ = storage.delete(&staging).await;
+            return Err(e);
+        }
+        if let Err(e) = storage.promote(&staging, &entry.storage_key).await {
+            let _ = meta.mark_orphan_or_delete_row(&row_id).await;
+            let _ = storage.delete(&staging).await;
+            return Err(e);
+        }
         meta.mark_committed_by_key(&entry.storage_key).await?;
     }
 

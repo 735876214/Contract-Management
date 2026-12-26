@@ -99,12 +99,12 @@ export function off_next_round(current_max_round: number): number;
 export function off_normalize_op(op: string): string | undefined;
 
 /**
- * 采样偏差是否超过容忍值（tolerance_ms <= 0 时使用 CLOCK_TOLERANCE_MS）。
+ * 采样偏差是否超过容忍值（None 时使用 CLOCK_TOLERANCE_MS）。
  */
-export function off_offset_looks_suspicious(offset_ms: number, tolerance_ms: number): boolean;
+export function off_offset_looks_suspicious(offset_ms: number, tolerance_ms?: number | null): boolean;
 
 /**
- * 过滤 `PENDING` 并按 `clientAt` 升序、同刻 `id` 升序排列。
+ * 过滤 `PENDING` 并按 `clientAt` 升序、同刻 `id` 升序排列（保留输入对象上的全部字段，兼容最小 `{id, clientAt, status}` 泛型）。
  */
 export function off_order_pending_json(list_json: string): string;
 
