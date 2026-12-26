@@ -226,9 +226,16 @@ function LaborAuthList() {
 
   // 编辑视图挂载后再赋值（<Form> 连接后），避免赋值丢失
   useEffect(() => {
+    const s = seed as any;
+    setEditingId(s?.id ?? null);
+    setVersion(s?.version);
+    setIdCardFront(s?.idCardFront || null);
+    setIdCardBack(s?.idCardBack || null);
+    setSignedAuthFile(s?.signedAuthFile || null);
+    setSignatureScreenshot(s?.signatureScreenshot || null);
     form.resetFields();
-    if (seed) {
-      form.setFieldsValue({ ...(seed as any), subcontractId: (seed as any).subcontractId || undefined });
+    if (s) {
+      form.setFieldsValue({ ...s, subcontractId: s.subcontractId || undefined });
     }
     setDirty(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps

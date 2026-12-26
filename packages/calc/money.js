@@ -12,8 +12,8 @@ exports.round4 = exports.round2 = void 0;
 exports.amountToChineseCapital = amountToChineseCapital;
 exports.round = round;
 const DIGIT = ['零', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖'];
-// [组单位(元/万/亿/兆), 组内单位(拾/佰/仟)]
-const UNIT = [['', '万', '亿', '兆'], ['', '拾', '佰', '仟']];
+// [组单位(元/万/亿/兆/京/垓), 组内单位(拾/佰/仟)]
+const UNIT = [['', '万', '亿', '兆', '京', '垓'], ['', '拾', '佰', '仟']];
 /** 单个 4 位组转中文（组内空位合并为一个「零」，不处理跨组补零） */
 function sectionToChinese(section) {
     const digits = String(section).padStart(4, '0').split('').map(Number);
@@ -57,7 +57,7 @@ function convertInteger(num) {
         }
         if (out && (needZero || section < 1000))
             out += '零';
-        out += sectionToChinese(section) + UNIT[0][i];
+        out += sectionToChinese(section) + (UNIT[0][i] ?? '');
         needZero = false;
     }
     return out;

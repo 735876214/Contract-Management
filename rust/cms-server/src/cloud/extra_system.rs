@@ -175,7 +175,8 @@ pub async fn create_user(
     .map_err(|_| api_err(StatusCode::BAD_REQUEST, 1001, "用户名已存在或数据不合法", rid.clone()))?;
     for r in &role_ids {
         sqlx::query(r#"INSERT INTO "UserRole" (id, "userId", "roleId") SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM "UserRole" WHERE "userId"=$2 AND "roleId"=$3)"#)
-            .bind(Uuid::new_v4().to_string()).bind(&id).bind(r).execute(&mut *tx).await.ok();
+            .bind(Uuid::new_v4().to_string()).bind(&id).bind(r).execute(&mut *tx).await
+            .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("分配角色失败: {}", e), rid.clone()))?;
     }
     tx.commit().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("提交失败: {}", e), rid.clone()))?;
     write_operation_log(pool, Some(&user), "系统管理", "新增用户", "POST", "/api/system/users", Some(json!({"username": username})), None, rid.clone(), true, None).await;
@@ -248,9 +249,12 @@ pub async fn delete_user(
     let user = authenticate(Some(pool), state.jwt_secret.as_deref(), &headers, &Method::DELETE).await?;
     require_perm(&user, &["system:user"], pool, "删除用户", rid.clone()).await?;
     assert_can_operate_user(pool, &user, &id, rid.clone()).await?;
-    sqlx::query(r#"DELETE FROM "UserRole" WHERE "userId"=$1"#).bind(&id).execute(pool).await.ok();
-    sqlx::query(r#"DELETE FROM "User" WHERE id=$1"#).bind(&id).execute(pool).await
+    let mut tx = pool.begin().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("开启事务失败: {}", e), rid.clone()))?;
+    sqlx::query(r#"DELETE FROM "UserRole" WHERE "userId"=$1"#).bind(&id).execute(&mut *tx).await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("清理用户角色失败: {}", e), rid.clone()))?;
+    sqlx::query(r#"DELETE FROM "User" WHERE id=$1"#).bind(&id).execute(&mut *tx).await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("删除用户失败: {}", e), rid.clone()))?;
+    tx.commit().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("提交删除事务失败: {}", e), rid.clone()))?;
     write_operation_log(pool, Some(&user), "系统管理", "删除用户", "DELETE", &format!("/api/system/users/{}", id), None, None, rid.clone(), true, None).await;
     Ok(ok(json!(true), StatusCode::OK, rid))
 }
@@ -377,7 +381,8 @@ pub async fn update_role(
             .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("清空角色权限失败: {}", e), rid.clone()))?;
         for pid in arr.iter().filter_map(|x| x.as_str()) {
             sqlx::query(r#"INSERT INTO "RolePermission" (id, "roleId", "permissionId") SELECT $1,$2,$3 WHERE NOT EXISTS (SELECT 1 FROM "RolePermission" WHERE "roleId"=$2 AND "permissionId"=$3)"#)
-                .bind(Uuid::new_v4().to_string()).bind(&id).bind(pid).execute(&mut *tx).await.ok();
+                .bind(Uuid::new_v4().to_string()).bind(&id).bind(pid).execute(&mut *tx).await
+                .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("分配角色权限失败: {}", e), rid.clone()))?;
         }
         tx.commit().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("提交角色权限失败: {}", e), rid.clone()))?;
     }
@@ -398,10 +403,14 @@ pub async fn delete_role(
     if is_super_role {
         return Err(api_err(StatusCode::BAD_REQUEST, 1001, "内置超级管理员角色不可删除", rid));
     }
-    sqlx::query(r#"DELETE FROM "RolePermission" WHERE "roleId"=$1"#).bind(&id).execute(pool).await.ok();
-    sqlx::query(r#"DELETE FROM "UserRole" WHERE "roleId"=$1"#).bind(&id).execute(pool).await.ok();
-    sqlx::query(r#"DELETE FROM "Role" WHERE id=$1"#).bind(&id).execute(pool).await
+    let mut tx = pool.begin().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("开启事务失败: {}", e), rid.clone()))?;
+    sqlx::query(r#"DELETE FROM "RolePermission" WHERE "roleId"=$1"#).bind(&id).execute(&mut *tx).await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("清理角色权限失败: {}", e), rid.clone()))?;
+    sqlx::query(r#"DELETE FROM "UserRole" WHERE "roleId"=$1"#).bind(&id).execute(&mut *tx).await
+        .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("清理用户角色失败: {}", e), rid.clone()))?;
+    sqlx::query(r#"DELETE FROM "Role" WHERE id=$1"#).bind(&id).execute(&mut *tx).await
         .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("删除角色失败: {}", e), rid.clone()))?;
+    tx.commit().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("提交删除事务失败: {}", e), rid.clone()))?;
     Ok(ok(json!(true), StatusCode::OK, rid))
 }
 

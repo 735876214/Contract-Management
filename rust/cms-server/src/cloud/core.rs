@@ -181,7 +181,17 @@ fn login_attempts() -> &'static std::sync::Mutex<std::collections::HashMap<Strin
     MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
+fn trust_proxy_headers() -> bool {
+    matches!(
+        std::env::var("CMS_TRUST_PROXY").as_deref(),
+        Ok("1") | Ok("true") | Ok("TRUE")
+    )
+}
+
 fn client_ip_of(headers: &HeaderMap) -> String {
+    if !trust_proxy_headers() {
+        return "local".into();
+    }
     headers
         .get("x-real-ip")
         .and_then(|v| v.to_str().ok())
@@ -213,7 +223,9 @@ fn check_login_throttle(key: &str, ip_key: &str) -> bool {
         entry.retain(|t| now - *t < window);
         entry.len() < 5
     };
-    let ip_ok = {
+    let ip_ok = if ip_key == "ip:local" {
+        true
+    } else {
         let entry = guard.entry(ip_key.to_owned()).or_default();
         entry.retain(|t| now - *t < window);
         entry.len() < 30
@@ -643,6 +655,7 @@ pub async fn create_project_cloud(
     let now = Utc::now().naive_utc();
     let s = |k: &str| body.get(k).and_then(|v| v.as_str()).map(|x| x.to_string());
     let amount = body.get("selfContractAmount").and_then(|v| v.as_f64());
+    let mut tx = pool.begin().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("开启事务失败: {}", e), rid.clone()))?;
     sqlx::query(
         r#"INSERT INTO "Project" (id, code, name, "nameAbbr", "codeAbbr", description, "selfContractAmount", status, "createdAt", "updatedAt")
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)"#,
@@ -656,10 +669,22 @@ pub async fn create_project_cloud(
     .bind(amount)
     .bind(s("status"))
     .bind(now)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(|e| api_err(StatusCode::BAD_REQUEST, 1001, format!("创建项目失败: {}", e), rid.clone()))?;
-    let _ = user;
+    sqlx::query(
+        r#"INSERT INTO "ProjectMember" (id, "projectId", "userId", "roleCode", "createdAt")
+           SELECT $1, $2, $3, 'OWNER', $4
+           WHERE NOT EXISTS (SELECT 1 FROM "ProjectMember" WHERE "projectId"=$2 AND "userId"=$3)"#,
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(&id)
+    .bind(&user.user_id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("写入项目成员失败: {}", e), rid.clone()))?;
+    tx.commit().await.map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("提交项目创建失败: {}", e), rid.clone()))?;
 
     let row = sqlx::query(&format!("{} WHERE id = $1", PROJECT_SELECT))
         .bind(&id)

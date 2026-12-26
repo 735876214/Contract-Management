@@ -224,10 +224,14 @@ async fn run() -> Result<bool, String> {
                         let pg_restore_bin = find_tool_in_path("pg_restore");
                         if custom_file.exists() && pg_restore_bin.is_some() {
                             // 使用 --single-transaction 保证原子恢复；任何非零退出码立即中止整个恢复并返回失败。
+                            let (safe_url, pg_pw) = cms_storage::backup::split_pg_url_password(&url);
                             let mut cmd = tokio::process::Command::new(pg_restore_bin.unwrap());
                             cmd.arg("--clean").arg("--if-exists").arg("--single-transaction")
                                 .arg("--no-owner").arg("--no-privileges")
-                                .arg("-d").arg(&url).arg(&custom_file);
+                                .arg("-d").arg(&safe_url).arg(&custom_file);
+                            if let Some(pw) = pg_pw {
+                                cmd.env("PGPASSWORD", pw);
+                            }
                             let out = cmd.output().await.map_err(|e| format!("调用 pg_restore 失败: {}", e))?;
                             if !out.status.success() {
                                 eprintln!("[restore] pg_restore stderr: {}", String::from_utf8_lossy(&out.stderr));

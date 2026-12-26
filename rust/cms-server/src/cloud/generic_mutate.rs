@@ -206,9 +206,10 @@ fn find_model_safe(model_name: &str, rid: Option<String>) -> Result<&'static Mod
     })
 }
 
-/// 校验模型上的关键外键（如 contractId）归属当前项目。
+/// 校验模型上的关键外键（如 contractId）归属当前项目（无 projectId 列时也校验用户对合同所属项目的成员权限）。
 async fn check_model_fks(
     pool: &PgPool,
+    user: &crate::auth::AuthUser,
     m: &ModelMeta,
     body: &Map<String, Value>,
     project_id: Option<&str>,
@@ -221,10 +222,16 @@ async fn check_model_fks(
     if let Some(pid) = project_id {
         assert_fk_in_project(pool, "Contract", cid_val, pid, "关联合同", rid).await.map_err(IntoResponse::into_response)?;
     } else if let Some(cid) = cid_val.and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
-        let exists: bool = sqlx::query_scalar(r#"SELECT EXISTS(SELECT 1 FROM "Contract" WHERE id=$1)"#)
-            .bind(cid).fetch_one(pool).await.unwrap_or(false);
-        if !exists {
+        let contract_pid: Option<String> = sqlx::query_scalar(r#"SELECT "projectId" FROM "Contract" WHERE id=$1"#)
+            .bind(cid)
+            .fetch_optional(pool)
+            .await
+            .map_err(|e| api_err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("校验关联合同失败: {}", e), rid.clone()).into_response())?;
+        let Some(cpid) = contract_pid else {
             return Err(api_err(StatusCode::BAD_REQUEST, 1001, "关联合同不存在", rid).into_response());
+        };
+        if !user.is_super_admin {
+            assert_project_member(pool, user, &cpid, rid).await.map_err(IntoResponse::into_response)?;
         }
     }
     Ok(())
@@ -292,7 +299,7 @@ async fn create_model_row(model_name: &str, edit_perm: &str, state: AppState, he
         None
     };
 
-    if let Err(r) = check_model_fks(pool, &m, obj, target_pid.as_deref(), rid.clone()).await {
+    if let Err(r) = check_model_fks(pool, &user, &m, obj, target_pid.as_deref(), rid.clone()).await {
         return r;
     }
 
@@ -441,7 +448,7 @@ async fn update_model_row(model_name: &str, edit_perm: &str, state: AppState, he
     } else {
         None
     };
-    if let Err(r) = check_model_fks(pool, &m, obj, target_pid.as_deref(), rid.clone()).await {
+    if let Err(r) = check_model_fks(pool, &user, &m, obj, target_pid.as_deref(), rid.clone()).await {
         return r;
     }
 

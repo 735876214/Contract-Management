@@ -654,6 +654,9 @@ impl MetaDb {
                         deduplicated: true,
                     });
                 }
+                if existing.storage_key != final_key {
+                    let _ = self.mark_orphan_or_delete_row(&existing.id).await;
+                }
             }
         }
 

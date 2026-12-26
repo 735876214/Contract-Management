@@ -64,21 +64,25 @@ impl LocalStore {
         if material_ids.is_empty() {
             return Err(DomainError::BadRequest("请选择要导入的物资".into()));
         }
-        let mut q = QueryBuilder::<Sqlite>::new(
-            "SELECT id FROM material_bases WHERE status = 1 AND deleted = 0 AND id IN (",
-        );
-        for (i, mid) in material_ids.iter().enumerate() {
-            if i > 0 {
-                q.push(", ");
+        let mut base_ids: Vec<String> = Vec::new();
+        for chunk in material_ids.chunks(500) {
+            let mut q = QueryBuilder::<Sqlite>::new(
+                "SELECT id FROM material_bases WHERE status = 1 AND deleted = 0 AND id IN (",
+            );
+            for (i, mid) in chunk.iter().enumerate() {
+                if i > 0 {
+                    q.push(", ");
+                }
+                q.push_bind(mid.clone());
             }
-            q.push_bind(mid.clone());
+            q.push(")");
+            let rows: Vec<String> = q
+                .build_query_scalar()
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db_err)?;
+            base_ids.extend(rows);
         }
-        q.push(")");
-        let base_ids: Vec<String> = q
-            .build_query_scalar()
-            .fetch_all(&self.pool)
-            .await
-            .map_err(db_err)?;
         if base_ids.is_empty() {
             return Err(DomainError::BadRequest("所选物资不存在或已停用".into()));
         }
@@ -244,23 +248,27 @@ impl LocalStore {
                 "请先在「物料编码清单」中勾选物资".into(),
             ));
         }
-        let mut q = QueryBuilder::<Sqlite>::new(
-            "SELECT material_base_id FROM contract_material_pools WHERE contract_id = ",
-        );
-        q.push_bind(contract_id.to_string());
-        q.push(" AND material_base_id IN (");
-        for (i, mid) in material_base_ids.iter().enumerate() {
-            if i > 0 {
-                q.push(", ");
+        let mut pool_ids: Vec<String> = Vec::new();
+        for chunk in material_base_ids.chunks(500) {
+            let mut q = QueryBuilder::<Sqlite>::new(
+                "SELECT material_base_id FROM contract_material_pools WHERE contract_id = ",
+            );
+            q.push_bind(contract_id.to_string());
+            q.push(" AND material_base_id IN (");
+            for (i, mid) in chunk.iter().enumerate() {
+                if i > 0 {
+                    q.push(", ");
+                }
+                q.push_bind(mid.clone());
             }
-            q.push_bind(mid.clone());
+            q.push(") ORDER BY sort_order ASC");
+            let rows: Vec<String> = q
+                .build_query_scalar()
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db_err)?;
+            pool_ids.extend(rows);
         }
-        q.push(") ORDER BY sort_order ASC");
-        let pool_ids: Vec<String> = q
-            .build_query_scalar()
-            .fetch_all(&self.pool)
-            .await
-            .map_err(db_err)?;
         if pool_ids.is_empty() {
             return Err(DomainError::BadRequest(
                 "所选物资不在本合同的物料编码清单中".into(),
@@ -331,23 +339,26 @@ impl LocalStore {
             .filter_map(|r| str_field(r, "id"))
             .collect();
         if !row_ids.is_empty() {
-            let mut q = QueryBuilder::<Sqlite>::new(
-                "SELECT COUNT(*) FROM contract_draft_materials WHERE contract_id = ",
-            );
-            q.push_bind(contract_id.to_string());
-            q.push(" AND id IN (");
-            for (i, rid) in row_ids.iter().enumerate() {
-                if i > 0 {
-                    q.push(", ");
+            let mut owned_cnt: i64 = 0;
+            for chunk in row_ids.chunks(500) {
+                let mut q = QueryBuilder::<Sqlite>::new(
+                    "SELECT COUNT(*) FROM contract_draft_materials WHERE contract_id = ",
+                );
+                q.push_bind(contract_id.to_string());
+                q.push(" AND id IN (");
+                for (i, rid) in chunk.iter().enumerate() {
+                    if i > 0 {
+                        q.push(", ");
+                    }
+                    q.push_bind(rid.clone());
                 }
-                q.push_bind(rid.clone());
+                q.push(")");
+                owned_cnt += q
+                    .build_query_scalar::<i64>()
+                    .fetch_one(&self.pool)
+                    .await
+                    .map_err(db_err)?;
             }
-            q.push(")");
-            let owned_cnt: i64 = q
-                .build_query_scalar()
-                .fetch_one(&self.pool)
-                .await
-                .map_err(db_err)?;
             if owned_cnt != row_ids.len() as i64 {
                 return Err(DomainError::NotFound("清单行不存在".into()));
             }
@@ -477,17 +488,21 @@ impl LocalStore {
         contract_id: &str,
         material_ids: &[String],
     ) -> DomainResult<()> {
-        let mut q = QueryBuilder::<Sqlite>::new(
-            "SELECT id, unit FROM material_bases WHERE status = 1 AND deleted = 0 AND id IN (",
-        );
-        for (i, mid) in material_ids.iter().enumerate() {
-            if i > 0 {
-                q.push(", ");
+        let mut bases = Vec::new();
+        for chunk in material_ids.chunks(500) {
+            let mut q = QueryBuilder::<Sqlite>::new(
+                "SELECT id, unit FROM material_bases WHERE status = 1 AND deleted = 0 AND id IN (",
+            );
+            for (i, mid) in chunk.iter().enumerate() {
+                if i > 0 {
+                    q.push(", ");
+                }
+                q.push_bind(mid.clone());
             }
-            q.push_bind(mid.clone());
+            q.push(")");
+            let rows = q.build().fetch_all(&self.pool).await.map_err(db_err)?;
+            bases.extend(rows);
         }
-        q.push(")");
-        let bases = q.build().fetch_all(&self.pool).await.map_err(db_err)?;
         if bases.is_empty() {
             return Ok(());
         }

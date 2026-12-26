@@ -78,13 +78,18 @@ pub async fn backup_all(
     let mut extra_note = String::from("-- PostgreSQL logical snapshot: db-snapshot.json (由 cms-admin restore --restore-db 单事务恢复)\n");
     match (which_pg_dump(), std::env::var("DATABASE_URL")) {
         (Some(pg_dump), Ok(db_url)) => {
-            let out = tokio::process::Command::new(&pg_dump)
-                .arg("--format=custom")
+            let (safe_url, pg_pw) = split_pg_url_password(&db_url);
+            let mut cmd = tokio::process::Command::new(&pg_dump);
+            cmd.arg("--format=custom")
                 .arg("--no-owner")
                 .arg("--no-privileges")
                 .arg("-f")
                 .arg(out_dir.join("db.pgdump"))
-                .arg(&db_url)
+                .arg(&safe_url);
+            if let Some(pw) = pg_pw {
+                cmd.env("PGPASSWORD", pw);
+            }
+            let out = cmd
                 .output()
                 .await
                 .map_err(|e| format!("调用 pg_dump 失败: {}", e))?;
@@ -272,6 +277,7 @@ pub async fn restore_db_from_snapshot(pool: &PgPool, backup_dir: &Path) -> Resul
             .join(", ");
         sqlx::query(&format!("TRUNCATE TABLE {} RESTART IDENTITY CASCADE", list_sql))
             .execute(&mut *conn).await.map_err(|e| format!("TRUNCATE 目标表失败: {}", e))?;
+        let _ = sqlx::query("DELETE FROM cms_attachment_blobs").execute(&mut *conn).await;
 
         let mut total_inserted = 0usize;
         for (tname, table_rows) in &rows {
@@ -338,14 +344,76 @@ fn push_pg_json_value<'a>(
         qb.push("NULL");
         return;
     }
-    // 通过参数绑定文本后显式转换类型（安全且兼容 JSON 数字/字符串混合表达）
-    let text = match v {
-        serde_json::Value::String(s) => s.clone(),
-        other => other.to_string(),
+    let text = if dtype == "json" || dtype == "jsonb" {
+        serde_json::to_string(v).unwrap_or_else(|_| "null".into())
+    } else if dtype.ends_with("[]") {
+        if let Some(arr) = v.as_array() {
+            let mut lit = String::from("{");
+            for (i, item) in arr.iter().enumerate() {
+                if i > 0 {
+                    lit.push(',');
+                }
+                if item.is_null() {
+                    lit.push_str("NULL");
+                } else {
+                    let s = match item {
+                        serde_json::Value::String(st) => st.clone(),
+                        other => other.to_string(),
+                    };
+                    lit.push('"');
+                    for ch in s.chars() {
+                        if ch == '\\' || ch == '"' {
+                            lit.push('\\');
+                        }
+                        lit.push(ch);
+                    }
+                    lit.push('"');
+                }
+            }
+            lit.push('}');
+            lit
+        } else {
+            match v {
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            }
+        }
+    } else {
+        match v {
+            serde_json::Value::String(s) => s.clone(),
+            other => other.to_string(),
+        }
     };
     qb.push("CAST(");
     qb.push_bind(text);
     qb.push(format!(" AS {})", dtype));
+}
+
+pub fn split_pg_url_password(db_url: &str) -> (String, Option<String>) {
+    let Some(scheme_end) = db_url.find("://") else {
+        return (db_url.to_string(), None);
+    };
+    let rest = &db_url[scheme_end + 3..];
+    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let auth_and_host = &rest[..auth_end];
+    let Some(at_pos) = auth_and_host.rfind('@') else {
+        return (db_url.to_string(), None);
+    };
+    let userinfo = &auth_and_host[..at_pos];
+    let Some(colon_pos) = userinfo.find(':') else {
+        return (db_url.to_string(), None);
+    };
+    let pw = &userinfo[colon_pos + 1..];
+    if pw.is_empty() {
+        return (db_url.to_string(), None);
+    }
+    let clean = format!(
+        "{}{}{}",
+        &db_url[..scheme_end + 3],
+        &userinfo[..colon_pos],
+        &rest[at_pos..]
+    );
+    (clean, Some(pw.to_string()))
 }
 
 fn which_pg_dump() -> Option<PathBuf> {

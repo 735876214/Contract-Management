@@ -302,13 +302,14 @@ impl LocalStore {
         let tasks: Vec<_> = rows.iter().map(row_to_proc_task).collect();
         let mut total_yuan_by_task: std::collections::HashMap<String, f64> =
             std::collections::HashMap::new();
-        if !tasks.is_empty() {
+        let task_ids: Vec<String> = tasks.iter().map(|t| t.id.clone()).collect();
+        for chunk in task_ids.chunks(500) {
             let mut qb = sqlx::QueryBuilder::new(
                 "SELECT task_id, qty, plan_price FROM procurement_total_items WHERE deleted = 0 AND task_id IN (",
             );
             let mut sep = qb.separated(", ");
-            for t in &tasks {
-                sep.push_bind(&t.id);
+            for tid in chunk {
+                sep.push_bind(tid);
             }
             sep.push_unseparated(")");
             let item_rows = qb.build().fetch_all(&self.pool).await.unwrap_or_default();

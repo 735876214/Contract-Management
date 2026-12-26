@@ -111,7 +111,7 @@ pub fn off_clock_suspicious(
     } else {
         CLOCK_TOLERANCE_MS
     };
-    let adjusted = client_at_ms - offset_ms;
+    let adjusted = client_at_ms + offset_ms;
     let diff = (adjusted - received_at_ms).abs();
     diff > tol
 }
@@ -454,6 +454,9 @@ mod tests {
     fn nan_and_huge_float_guards() {
         assert!(off_clock_suspicious(f64::NAN, 0.0, 1000.0, 0.0));
         assert!(off_clock_suspicious(1000.0, f64::NAN, 1000.0, 0.0));
+        // offset = serverNow - localNow (+600_000 ms), client_at + offset == 602_000 == received_at -> not suspicious
+        assert!(!off_clock_suspicious(2000.0, 600_000.0, 602_000.0, 300_000.0));
+        assert!(off_clock_suspicious(2000.0, -600_000.0, 602_000.0, 300_000.0));
         assert_eq!(off_claim_state("u1", f64::NAN, 1000.0, "u1"), CLAIM_FREE);
         assert_eq!(off_claim_state("u1", 2000.0, f64::NAN, "u2"), CLAIM_FREE);
         assert_eq!(off_judge(Some(1e20), Some(1e20 + 1.0), true), JUDGE_INVALID);

@@ -602,19 +602,23 @@ impl LocalStore {
         .map_err(db_err)?;
 
         let rows = if !ledger_ids.is_empty() {
-            let mut q = QueryBuilder::<Sqlite>::new(
-                "SELECT id, COALESCE(code, contract_code) AS code, name, type_code, supplier_id FROM contracts WHERE deleted = 0 AND project_id = ",
-            );
-            q.push_bind(project_id.to_string());
-            q.push(" AND id IN (");
-            for (i, cid) in ledger_ids.iter().enumerate() {
-                if i > 0 {
-                    q.push(", ");
+            let mut out = Vec::new();
+            for chunk in ledger_ids.chunks(500) {
+                let mut q = QueryBuilder::<Sqlite>::new(
+                    "SELECT id, COALESCE(code, contract_code) AS code, name, type_code, supplier_id FROM contracts WHERE deleted = 0 AND project_id = ",
+                );
+                q.push_bind(project_id.to_string());
+                q.push(" AND id IN (");
+                for (i, cid) in chunk.iter().enumerate() {
+                    if i > 0 {
+                        q.push(", ");
+                    }
+                    q.push_bind(cid.clone());
                 }
-                q.push_bind(cid.clone());
+                q.push(") ORDER BY created_at DESC, id DESC");
+                out.extend(q.build().fetch_all(&self.pool).await.map_err(db_err)?);
             }
-            q.push(") ORDER BY created_at DESC, id DESC");
-            q.build().fetch_all(&self.pool).await.map_err(db_err)?
+            out
         } else {
             sqlx::query(
                 "SELECT id, COALESCE(code, contract_code) AS code, name, type_code, supplier_id FROM contracts WHERE deleted = 0 AND project_id = ? AND type_code IN ('LEASE_EXEC', 'LEASE') ORDER BY created_at DESC, id DESC",
@@ -1521,21 +1525,34 @@ impl LocalStore {
             .await
             .map_err(db_err)?;
         } else {
-            let mut q = QueryBuilder::<Sqlite>::new(
-                "UPDATE asset_ledgers SET deleted = 1, version = version + 1, synced = 0, updated_at = ",
-            );
-            q.push_bind(now);
-            q.push(" WHERE receipt_order_id = ");
-            q.push_bind(order_id.to_string());
-            q.push(" AND deleted = 0 AND receipt_detail_id NOT IN (");
-            for (i, kid) in keep_ids.iter().enumerate() {
-                if i > 0 {
-                    q.push(", ");
+            let keep_set: HashSet<&str> = keep_ids.iter().map(|s| s.as_str()).collect();
+            let existing: Vec<(String, Option<String>)> = sqlx::query_as(
+                "SELECT id, receipt_detail_id FROM asset_ledgers WHERE receipt_order_id = ? AND deleted = 0",
+            )
+            .bind(order_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(db_err)?;
+            let to_delete: Vec<String> = existing
+                .into_iter()
+                .filter(|(_, rd)| !rd.as_deref().is_some_and(|id| keep_set.contains(id)))
+                .map(|(id, _)| id)
+                .collect();
+            for chunk in to_delete.chunks(500) {
+                let mut q = QueryBuilder::<Sqlite>::new(
+                    "UPDATE asset_ledgers SET deleted = 1, version = version + 1, synced = 0, updated_at = ",
+                );
+                q.push_bind(now);
+                q.push(" WHERE id IN (");
+                for (i, lid) in chunk.iter().enumerate() {
+                    if i > 0 {
+                        q.push(", ");
+                    }
+                    q.push_bind(lid.clone());
                 }
-                q.push_bind(kid.clone());
+                q.push(")");
+                q.build().execute(&self.pool).await.map_err(db_err)?;
             }
-            q.push(")");
-            q.build().execute(&self.pool).await.map_err(db_err)?;
         }
         Ok(())
     }

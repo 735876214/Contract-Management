@@ -654,24 +654,27 @@ impl LocalStore {
         if tc.is_empty() || ids.is_empty() {
             return Err(DomainError::BadRequest("缺少 typeCode 或 ids".into()));
         }
-        let uniq: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
-        let mut qb: QueryBuilder<'_, Sqlite> =
-            QueryBuilder::new("SELECT COUNT(*) FROM dict_items WHERE deleted = 0 AND type_code = ");
-        qb.push_bind(tc.to_string());
-        qb.push(" AND id IN (");
-        for (idx, id) in uniq.iter().enumerate() {
-            if idx > 0 {
-                qb.push(", ");
+        let uniq_vec: Vec<&str> = ids.iter().map(|s| s.as_str()).collect::<HashSet<_>>().into_iter().collect();
+        let mut owned: i64 = 0;
+        for chunk in uniq_vec.chunks(500) {
+            let mut qb: QueryBuilder<'_, Sqlite> =
+                QueryBuilder::new("SELECT COUNT(*) FROM dict_items WHERE deleted = 0 AND type_code = ");
+            qb.push_bind(tc.to_string());
+            qb.push(" AND id IN (");
+            for (idx, id) in chunk.iter().enumerate() {
+                if idx > 0 {
+                    qb.push(", ");
+                }
+                qb.push_bind((*id).to_string());
             }
-            qb.push_bind((*id).to_string());
+            qb.push(")");
+            owned += qb
+                .build_query_scalar::<i64>()
+                .fetch_one(&self.pool)
+                .await
+                .map_err(db_err)?;
         }
-        qb.push(")");
-        let owned: i64 = qb
-            .build_query_scalar()
-            .fetch_one(&self.pool)
-            .await
-            .map_err(db_err)?;
-        if owned as usize != uniq.len() {
+        if owned as usize != uniq_vec.len() {
             return Err(DomainError::BadRequest("ids 中有不属于该字典类型的项".into()));
         }
 

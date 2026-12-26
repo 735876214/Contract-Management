@@ -143,12 +143,14 @@ pub async fn list_suppliers(
             }
         }
     }
-    let total: i64 = cq.build_query_scalar::<i64>().fetch_one(pool).await.unwrap_or(0);
+    let total: i64 = cq.build_query_scalar::<i64>().fetch_one(pool).await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询供应商总数失败: {}", e), rid.clone()))?;
     lq.push(r#" ORDER BY "createdAt" DESC, id DESC LIMIT "#);
     lq.push_bind(page_size);
     lq.push(" OFFSET ");
     lq.push_bind(skip);
-    let rows = lq.build().fetch_all(pool).await.unwrap_or_default();
+    let rows = lq.build().fetch_all(pool).await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询供应商列表失败: {}", e), rid.clone()))?;
     let list: Vec<Value> = rows.iter().map(supplier_to_json).collect();
     Ok(envelope(StatusCode::OK, json!({ "list": list, "total": total, "page": page, "pageSize": page_size }), rid))
 }
@@ -177,10 +179,7 @@ pub async fn get_supplier(
         if scope == "PROJECT" {
             let owner_pid: Option<String> = row.try_get("projectId").ok().flatten();
             if let Some(op) = owner_pid.filter(|s| !s.trim().is_empty()) {
-                let ctx_pid = headers.get("x-project-id").and_then(|v| v.to_str().ok()).map(str::trim).filter(|s| !s.is_empty());
-                if ctx_pid != Some(op.as_str()) {
-                    assert_member(&state, &user.user_id, false, &op, rid.clone()).await?;
-                }
+                assert_member(&state, &user.user_id, false, &op, rid.clone()).await?;
             }
         }
     }
@@ -275,7 +274,8 @@ pub async fn list_import_tasks(
             qb.push_bind(st.clone());
         }
     }
-    let total: i64 = cq.build_query_scalar::<i64>().fetch_one(pool).await.unwrap_or(0);
+    let total: i64 = cq.build_query_scalar::<i64>().fetch_one(pool).await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询导入任务总数失败: {}", e), rid.clone()))?;
     lq.push(r#" ORDER BY "createdAt" DESC LIMIT "#);
     lq.push_bind(page_size);
     lq.push(" OFFSET ");
@@ -324,16 +324,20 @@ pub async fn list_dict_types(
     let (page, page_size, skip) = crate::cloud::schema::paginate(&query);
     let kw = query.get("keyword").filter(|s| !s.is_empty());
     let total: i64 = if let Some(k) = kw {
-        sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "DictType" WHERE code ILIKE $1 OR name ILIKE $1"#).bind(format!("%{}%", k)).fetch_one(pool).await.unwrap_or(0)
+        sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "DictType" WHERE code ILIKE $1 OR name ILIKE $1"#).bind(format!("%{}%", k)).fetch_one(pool).await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询字典类型总数失败: {}", e), rid.clone()))?
     } else {
-        sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "DictType""#).fetch_one(pool).await.unwrap_or(0)
+        sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "DictType""#).fetch_one(pool).await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询字典类型总数失败: {}", e), rid.clone()))?
     };
     let rows = if let Some(k) = kw {
         sqlx::query(r#"SELECT *, (SELECT COUNT(*) FROM "DictItem" di WHERE di."typeCode" = t.code)::int AS "itemCount" FROM "DictType" t WHERE code ILIKE $1 OR name ILIKE $1 ORDER BY sort ASC, "createdAt" ASC LIMIT $2 OFFSET $3"#)
-            .bind(format!("%{}%", k)).bind(page_size).bind(skip).fetch_all(pool).await.unwrap_or_default()
+            .bind(format!("%{}%", k)).bind(page_size).bind(skip).fetch_all(pool).await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询字典类型列表失败: {}", e), rid.clone()))?
     } else {
         sqlx::query(r#"SELECT *, (SELECT COUNT(*) FROM "DictItem" di WHERE di."typeCode" = t.code)::int AS "itemCount" FROM "DictType" t ORDER BY sort ASC, "createdAt" ASC LIMIT $1 OFFSET $2"#)
-            .bind(page_size).bind(skip).fetch_all(pool).await.unwrap_or_default()
+            .bind(page_size).bind(skip).fetch_all(pool).await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询字典类型列表失败: {}", e), rid.clone()))?
     };
     let list: Vec<Value> = rows.iter().map(|r| json!({
         "id": r.get::<String, _>("id"),
@@ -366,15 +370,19 @@ pub async fn list_dict_items(
     let tc = query.get("typeCode").filter(|s| !s.is_empty());
     let (total, rows) = if let Some(t) = tc {
         let total: i64 = sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "DictItem" WHERE "typeCode"=$1"#)
-            .bind(t).fetch_one(pool).await.unwrap_or(0);
+            .bind(t).fetch_one(pool).await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询字典项总数失败: {}", e), rid.clone()))?;
         let rows = sqlx::query(r#"SELECT * FROM "DictItem" WHERE "typeCode"=$1 ORDER BY "sortOrder" ASC, "createdAt" ASC LIMIT $2 OFFSET $3"#)
-            .bind(t).bind(page_size).bind(skip).fetch_all(pool).await.unwrap_or_default();
+            .bind(t).bind(page_size).bind(skip).fetch_all(pool).await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询字典项列表失败: {}", e), rid.clone()))?;
         (total, rows)
     } else {
         let total: i64 = sqlx::query_scalar(r#"SELECT COUNT(*)::bigint FROM "DictItem""#)
-            .fetch_one(pool).await.unwrap_or(0);
+            .fetch_one(pool).await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询字典项总数失败: {}", e), rid.clone()))?;
         let rows = sqlx::query(r#"SELECT * FROM "DictItem" ORDER BY "sortOrder" ASC, "createdAt" ASC LIMIT $1 OFFSET $2"#)
-            .bind(page_size).bind(skip).fetch_all(pool).await.unwrap_or_default();
+            .bind(page_size).bind(skip).fetch_all(pool).await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询字典项列表失败: {}", e), rid.clone()))?;
         (total, rows)
     };
     let list: Vec<Value> = rows.iter().map(|r| json!({
@@ -438,12 +446,14 @@ pub async fn list_contracts_cloud(
             qb.push_bind(st.clone());
         }
     }
-    let total: i64 = cq.build_query_scalar::<i64>().fetch_one(pool).await.unwrap_or(0);
+    let total: i64 = cq.build_query_scalar::<i64>().fetch_one(pool).await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询合同总数失败: {}", e), rid.clone()))?;
     lq.push(r#" ORDER BY c."createdAt" DESC, c.id DESC LIMIT "#);
     lq.push_bind(page_size);
     lq.push(" OFFSET ");
     lq.push_bind(skip);
-    let rows = lq.build().fetch_all(pool).await.unwrap_or_default();
+    let rows = lq.build().fetch_all(pool).await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, 1500, format!("查询合同列表失败: {}", e), rid.clone()))?;
     let list: Vec<Value> = rows.iter().map(|r| json!({
         "id": r.get::<String, _>("id"),
         "projectId": r.get::<String, _>("projectId"),

@@ -49,10 +49,12 @@ function decimalOf(value: unknown): DecimalParts | null {
   if (!intPart && !fracPart) return null;
   const digitsStr = `${intPart || '0'}${fracPart}`;
   let mantissa = BigInt(digitsStr || '0');
+  if (mantissa === 0n) return { sign: 1, mantissa: 0n, scale: 0 };
+  if (Math.abs(exp) > 400) return null;
   let scale = fracPart.length - exp;
+  if (Math.abs(scale) > 400) return null;
   // 负指数位数超出尾数（如 5e-3 已在 fracPart，这里只处理 exp 带来的额外放大）
   if (scale < 0) { mantissa *= 10n ** BigInt(-scale); scale = 0; }
-  if (mantissa === 0n) return { sign: 1, mantissa: 0n, scale: 0 };
   return { sign, mantissa, scale };
 }
 

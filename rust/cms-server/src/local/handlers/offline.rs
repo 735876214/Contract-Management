@@ -304,7 +304,7 @@ pub async fn purge_expired_claims(
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
     let rid = request_id_from_headers(&headers);
     let auth = authenticate_local(&state.store, &headers, &Method::POST).await?;
-    require_permission(&auth, &["offline:view", "system:config"], rid.clone())?;
+    require_permission(&auth, &["system:config"], rid.clone())?;
     let res = state
         .store
         .purge_expired_claims()

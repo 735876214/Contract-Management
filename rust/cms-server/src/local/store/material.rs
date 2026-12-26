@@ -276,24 +276,26 @@ impl LocalStore {
         }
 
         if !ids.is_empty() {
-            let mut rqb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
-                "SELECT material_base_id, COUNT(*) as cnt FROM contract_materials WHERE deleted = 0 AND material_base_id IN (",
-            );
-            for (idx, id) in ids.iter().enumerate() {
-                if idx > 0 {
-                    rqb.push(", ");
-                }
-                rqb.push_bind(id.clone());
-            }
-            rqb.push(") GROUP BY material_base_id");
-            let ref_rows = rqb.build().fetch_all(&self.pool).await.map_err(db_err)?;
             let mut ref_map: HashMap<String, i64> = HashMap::new();
-            for rr in ref_rows {
-                if let (Ok(mid), Ok(cnt)) = (
-                    rr.try_get::<String, _>("material_base_id"),
-                    rr.try_get::<i64, _>("cnt"),
-                ) {
-                    ref_map.insert(mid, cnt);
+            for chunk in ids.chunks(500) {
+                let mut rqb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
+                    "SELECT material_base_id, COUNT(*) as cnt FROM contract_materials WHERE deleted = 0 AND material_base_id IN (",
+                );
+                for (idx, id) in chunk.iter().enumerate() {
+                    if idx > 0 {
+                        rqb.push(", ");
+                    }
+                    rqb.push_bind(id.clone());
+                }
+                rqb.push(") GROUP BY material_base_id");
+                let ref_rows = rqb.build().fetch_all(&self.pool).await.map_err(db_err)?;
+                for rr in ref_rows {
+                    if let (Ok(mid), Ok(cnt)) = (
+                        rr.try_get::<String, _>("material_base_id"),
+                        rr.try_get::<i64, _>("cnt"),
+                    ) {
+                        *ref_map.entry(mid).or_insert(0) += cnt;
+                    }
                 }
             }
             for item in &mut list {
@@ -1357,20 +1359,24 @@ impl LocalStore {
         }
 
         if let Some(pid) = project_id {
-            let mut qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
-                "SELECT cm.id FROM contract_materials cm JOIN contracts c ON c.id = cm.contract_id WHERE cm.deleted = 0 AND c.deleted = 0 AND c.project_id = ",
-            );
-            qb.push_bind(pid.to_string());
-            qb.push(" AND cm.id IN (");
-            for (idx, id) in uniq_ids.iter().enumerate() {
-                if idx > 0 {
-                    qb.push(", ");
+            let uniq_vec: Vec<String> = uniq_ids.iter().cloned().collect();
+            let mut owned_count = 0usize;
+            for chunk in uniq_vec.chunks(500) {
+                let mut qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
+                    "SELECT cm.id FROM contract_materials cm JOIN contracts c ON c.id = cm.contract_id WHERE cm.deleted = 0 AND c.deleted = 0 AND c.project_id = ",
+                );
+                qb.push_bind(pid.to_string());
+                qb.push(" AND cm.id IN (");
+                for (idx, id) in chunk.iter().enumerate() {
+                    if idx > 0 {
+                        qb.push(", ");
+                    }
+                    qb.push_bind(id.clone());
                 }
-                qb.push_bind(id.clone());
+                qb.push(")");
+                owned_count += qb.build().fetch_all(&self.pool).await.map_err(db_err)?.len();
             }
-            qb.push(")");
-            let owned_rows = qb.build().fetch_all(&self.pool).await.map_err(db_err)?;
-            if owned_rows.len() != uniq_ids.len() {
+            if owned_count != uniq_ids.len() {
                 return Err(DomainError::NotFound("合同物资清单行不存在".into()));
             }
         }

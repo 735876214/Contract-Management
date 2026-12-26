@@ -269,16 +269,21 @@ function AssetForm({
   // 数量/单价联动展示各项金额
   const qtyV = Form.useWatch('qty', form);
   const priceV = Form.useWatch('price', form);
-  const [statusQty, setStatusQty] = useState<Record<string, number>>({});
+  const inUseQtyV = Form.useWatch('inUseQty', form);
+  const idleQtyV = Form.useWatch('idleQty', form);
+  const scrapQtyV = Form.useWatch('scrapQty', form);
+  const lostQtyV = Form.useWatch('lostQty', form);
   const derived = useMemo(() => {
     const q = Number(qtyV);
     const total = qtyV != null && priceV != null ? calcAmount(qtyV, priceV, 2) : null;
-    const statusTotal = Object.values(statusQty).reduce((s, n) => s + (Number(n) || 0), 0);
+    const statusVals = [inUseQtyV, idleQtyV, scrapQtyV, lostQtyV];
+    const hasStatusQty = statusVals.some((v) => v != null && v !== '');
+    const statusTotal = statusVals.reduce<number>((s, n) => s + (Number(n) || 0), 0);
     return {
       total: total != null ? total.toFixed(2) : null,
-      mismatch: statusTotal > 0 && q > 0 && Math.abs(statusTotal - q) > 0.0001 ? statusTotal : null,
+      mismatch: hasStatusQty && q > 0 && Math.abs(statusTotal - q) > 0.0001 ? statusTotal : null,
     };
-  }, [qtyV, priceV, statusQty]);
+  }, [qtyV, priceV, inUseQtyV, idleQtyV, scrapQtyV, lostQtyV]);
 
   const qtyRules = feeMode ? [] : [{ required: true, message: '请填写数量' }];
 
@@ -346,7 +351,6 @@ function AssetForm({
                 style={{ width: '100%' }}
                 precision={2}
                 disabled={feeMode}
-                onChange={(v) => setStatusQty((s) => ({ ...s, [k]: Number(v) || 0 }))}
               />
             </Form.Item>
           </Col>

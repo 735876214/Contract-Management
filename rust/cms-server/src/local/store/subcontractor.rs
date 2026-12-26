@@ -131,29 +131,32 @@ impl LocalStore {
         .await
         .map_err(db_err)?;
         if has_ledger_tbl.is_some() && !list.is_empty() {
-            let mut lqb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
-                "SELECT subcontractor_id, COUNT(*) as cnt FROM labor_auth_ledgers WHERE subcontractor_id IN (",
-            );
-            for (idx, s) in list.iter().enumerate() {
-                if idx > 0 {
-                    lqb.push(", ");
+            let mut map: HashMap<String, i64> = HashMap::new();
+            let sub_ids: Vec<String> = list.iter().map(|s| s.id.clone()).collect();
+            for chunk in sub_ids.chunks(500) {
+                let mut lqb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
+                    "SELECT subcontractor_id, COUNT(*) as cnt FROM labor_auth_ledgers WHERE subcontractor_id IN (",
+                );
+                for (idx, sid) in chunk.iter().enumerate() {
+                    if idx > 0 {
+                        lqb.push(", ");
+                    }
+                    lqb.push_bind(sid.clone());
                 }
-                lqb.push_bind(s.id.clone());
-            }
-            lqb.push(") GROUP BY subcontractor_id");
-            if let Ok(lrows) = lqb.build().fetch_all(&self.pool).await {
-                let mut map: HashMap<String, i64> = HashMap::new();
-                for lr in lrows {
-                    if let (Ok(sid), Ok(cnt)) = (
-                        lr.try_get::<String, _>("subcontractor_id"),
-                        lr.try_get::<i64, _>("cnt"),
-                    ) {
-                        map.insert(sid, cnt);
+                lqb.push(") GROUP BY subcontractor_id");
+                if let Ok(lrows) = lqb.build().fetch_all(&self.pool).await {
+                    for lr in lrows {
+                        if let (Ok(sid), Ok(cnt)) = (
+                            lr.try_get::<String, _>("subcontractor_id"),
+                            lr.try_get::<i64, _>("cnt"),
+                        ) {
+                            *map.entry(sid).or_insert(0) += cnt;
+                        }
                     }
                 }
-                for s in &mut list {
-                    s.ledger_count = Some(*map.get(&s.id).unwrap_or(&0));
-                }
+            }
+            for s in &mut list {
+                s.ledger_count = Some(*map.get(&s.id).unwrap_or(&0));
             }
         } else {
             for s in &mut list {
